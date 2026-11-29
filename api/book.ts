@@ -211,7 +211,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const { data: addonsForValidation, error: addonValidationError } =
         await supabase
           .from("addon")
-          .select("id, duration_min")
+          .select("id, slug, duration_min")
           .in("id", normalizedAddons.map((addon) => addon.id));
       if (addonValidationError) throw addonValidationError;
 
@@ -224,7 +224,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       requestedAddonDuration = normalizedAddons.reduce((total, selected) => {
         const addon = addonsForValidation?.find((row) => row.id === selected.id);
-        return total + scheduledAddonMinutes(Number(addon?.duration_min ?? 0) || 0, extraStaff) * selected.quantity;
+        return total + scheduledAddonMinutes(Number(addon?.duration_min ?? 0) || 0, extraStaff, addon?.slug) * selected.quantity;
       }, 0);
     }
 
@@ -314,7 +314,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           id: string;
           name: string;
           base_price: number | null;
-          duration_min: number;
+          scheduled_minutes: number;
           quantity: number;
         }[]
       | [] = [];
@@ -331,7 +331,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const ids = normalizedAddons.map((a) => a.id);
       const { data: addonMeta, error: aMetaErr } = await supabase
         .from("addon")
-        .select("id, name, base_price, duration_min")
+        .select("id, slug, name, base_price, duration_min")
         .in("id", ids);
       if (aMetaErr) throw aMetaErr;
 
@@ -343,10 +343,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             id: meta.id,
             name: meta.name,
             base_price: meta.base_price != null ? Number(meta.base_price) : null,
-            duration_min:
-              (meta as any).duration_min != null
-                ? Number((meta as any).duration_min)
-                : 0,
+            scheduled_minutes: scheduledAddonMinutes(
+              Number(meta.duration_min ?? 0) || 0, extraStaff, meta.slug,
+            ),
             quantity: sel.quantity,
           };
         })
@@ -361,7 +360,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               const qty = a.quantity > 1 ? ` &times;${a.quantity}` : "";
               const price =
                 a.base_price != null ? `${a.base_price.toFixed(2)}€` : "—";
-              const minutes = scheduledAddonMinutes(a.duration_min, extraStaff);
+              const minutes = a.scheduled_minutes;
               const dur = minutes ? ` • +${minutes}m` : "";
               return `<li>${escapeHtml(a.name)}${qty} — ${escapeHtml(
                 price,

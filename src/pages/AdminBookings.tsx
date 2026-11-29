@@ -119,6 +119,7 @@ type BookingRow = {
   booking_addon: {
     quantity: number | null;
     addon: {
+      slug: string | null;
       name: string;
       base_price: string | null;
       duration_min: number | null;
@@ -292,7 +293,7 @@ export default function AdminBookings() {
           ? supabase.from("service").select("id, name, base_price, duration_min, min_minutes").in("id", serviceIds)
           : Promise.resolve({ data: [], error: null }),
         addonIds.length
-          ? supabase.from("addon").select("id, name, base_price, duration_min").in("id", addonIds)
+          ? supabase.from("addon").select("id, slug, name, base_price, duration_min").in("id", addonIds)
           : Promise.resolve({ data: [], error: null }),
       ]);
 
@@ -577,7 +578,7 @@ export default function AdminBookings() {
     const addonMinutes = resBooking.booking_addon.reduce(
       (total, item) =>
         total +
-        scheduledAddonMinutes(Number(item.addon?.duration_min ?? 0) || 0, extraStaff) * (item.quantity ?? 1),
+        scheduledAddonMinutes(Number(item.addon?.duration_min ?? 0) || 0, extraStaff, item.addon?.slug) * (item.quantity ?? 1),
       0,
     );
     const completion = addWorkingDuration(

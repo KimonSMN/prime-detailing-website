@@ -18,9 +18,10 @@ export function isExtraStaffPeriod(appointmentDate: string | Date) {
 }
 
 export function scheduledServiceMinutes(minutes: number, extraStaff: boolean) {
-  return extraStaff ? Math.ceil(minutes / 2) : minutes;
+  return extraStaff ? Math.ceil(minutes / 120) * 60 : minutes;
 }
 
-export function scheduledAddonMinutes(minutes: number, extraStaff: boolean) {
+export function scheduledAddonMinutes(minutes: number, extraStaff: boolean, slug: string | null | undefined) {
+  if (slug === "engineBay" || slug === "headlightRestoration" || slug === "windowCoating") return minutes;
   return extraStaff && minutes <= 60 ? 0 : scheduledServiceMinutes(minutes, extraStaff);
 }

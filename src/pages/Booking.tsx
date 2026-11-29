@@ -416,7 +416,7 @@ const Booking = () => {
     const extraStaff = isExtraStaffPeriod(date);
     const serviceMinutes = scheduledServiceMinutes(Number(selectedService?.duration_min ?? 0) || 0, extraStaff);
     return selectedAddons.reduce(
-      (sum, addon) => sum + scheduledAddonMinutes(Number(addon.duration_min ?? 0) || 0, extraStaff),
+      (sum, addon) => sum + scheduledAddonMinutes(Number(addon.duration_min ?? 0) || 0, extraStaff, addon.slug),
       serviceMinutes,
     );
   }, [selectedService, selectedAddons]);

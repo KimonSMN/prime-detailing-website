@@ -2,6 +2,7 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { createClient } from "@supabase/supabase-js";
 import { Resend } from "resend";
+import { isExtraStaffPeriod, scheduledAddonMinutes, scheduledServiceMinutes } from "../src/lib/bookingDuration.js";
 
 const SUPABASE_URL = process.env.SUPABASE_URL!;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;
@@ -186,6 +187,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             .map((id) => ({ id, quantity: 1 }))
         : [];
 
+    const startMinutes = getAthensStartMinutes(preferred_at);
+    const extraStaff = startMinutes !== null && isExtraStaffPeriod(new Date(preferred_at));
+
     // Validate the hard closing time from database durations before creating rows.
     let requestedServiceDuration = 0;
     if (serviceId) {
@@ -220,12 +224,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       requestedAddonDuration = normalizedAddons.reduce((total, selected) => {
         const addon = addonsForValidation?.find((row) => row.id === selected.id);
-        return total + (Number(addon?.duration_min ?? 0) || 0) * selected.quantity;
+        return total + scheduledAddonMinutes(Number(addon?.duration_min ?? 0) || 0, extraStaff) * selected.quantity;
       }, 0);
     }
 
-    const startMinutes = getAthensStartMinutes(preferred_at);
-    const totalRequestedDuration = requestedServiceDuration + requestedAddonDuration;
+    const totalRequestedDuration = scheduledServiceMinutes(requestedServiceDuration, extraStaff) + requestedAddonDuration;
     if (
       startMinutes === null ||
       addWorkingDurationMinutes(startMinutes, totalRequestedDuration) > 20 * 60
@@ -284,7 +287,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // Link selected service (booking_service) + fetch meta for email/estimates
     let serviceName: string | null = null;
     let serviceBasePrice: number | null = null;
-    let serviceDurationMin: number = 0;
 
     if (serviceId) {
       const { error: bsErr } = await supabase.from("booking_service").insert({
@@ -296,7 +298,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       const { data: svcRow, error: svcErr } = await supabase
         .from("service")
-        .select("name, base_price, duration_min")
+        .select("name, base_price")
         .eq("id", serviceId)
         .maybeSingle();
       if (svcErr) throw svcErr;
@@ -304,10 +306,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       serviceName = svcRow?.name ?? null;
       serviceBasePrice =
         svcRow?.base_price != null ? Number(svcRow.base_price) : null;
-      serviceDurationMin =
-        (svcRow as any)?.duration_min != null
-          ? Number((svcRow as any).duration_min)
-          : 0;
     }
 
     // Link selected add-ons (booking_addon) + build details for email
@@ -363,7 +361,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               const qty = a.quantity > 1 ? ` &times;${a.quantity}` : "";
               const price =
                 a.base_price != null ? `${a.base_price.toFixed(2)}€` : "—";
-              const dur = a.duration_min ? ` • +${a.duration_min}m` : "";
+              const minutes = scheduledAddonMinutes(a.duration_min, extraStaff);
+              const dur = minutes ? ` • +${minutes}m` : "";
               return `<li>${escapeHtml(a.name)}${qty} — ${escapeHtml(
                 price,
               )}${escapeHtml(dur)}</li>`;
@@ -381,25 +380,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return sum + price * (a.quantity ?? 1);
     }, 0);
 
-    const addonsTotalDuration = addonRowsForEmail.reduce((sum, a) => {
-      const dur = a.duration_min != null ? a.duration_min : 0;
-      return sum + dur * (a.quantity ?? 1);
-    }, 0);
-
     const totalPrice =
       (serviceBasePrice != null ? serviceBasePrice : 0) + addonsTotalPrice;
-
-    const totalDurationMin = (serviceDurationMin ?? 0) + addonsTotalDuration;
 
     const estimatedPrice =
       serviceBasePrice == null && addonRowsForEmail.length === 0
         ? null
         : `${totalPrice.toFixed(2)}€`;
 
-    const estimatedDuration =
-      (serviceDurationMin === 0 && addonsTotalDuration === 0)
-        ? null
-        : formatDuration(totalDurationMin);
+    const estimatedDuration = totalRequestedDuration
+      ? formatDuration(totalRequestedDuration)
+      : null;
 
     // -----------------------------
     // 1) ADMIN email (keep your existing behavior)

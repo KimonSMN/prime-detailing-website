@@ -1,3 +1,4 @@
+import { isExtraStaffPeriod, scheduledAddonMinutes, scheduledServiceMinutes } from "@/lib/bookingDuration";
 import { useEffect, useMemo, useState, useCallback, memo } from "react";
 import { format, parseISO } from "date-fns";
 import { supabase } from "@/integrations/supabase/client";
@@ -567,15 +568,16 @@ export default function AdminBookings() {
     const newStart = new Date(resDate);
     newStart.setHours(h, m, 0, 0);
 
+    const extraStaff = isExtraStaffPeriod(newStart);
     const serviceMinutes = resBooking.booking_service.reduce(
       (total, item) =>
-        total + (Number(item.service.duration_min ?? 0) || 0) * item.quantity,
+        total + scheduledServiceMinutes(Number(item.service.duration_min ?? 0) || 0, extraStaff) * item.quantity,
       0,
     );
     const addonMinutes = resBooking.booking_addon.reduce(
       (total, item) =>
         total +
-        (Number(item.addon?.duration_min ?? 0) || 0) * (item.quantity ?? 1),
+        scheduledAddonMinutes(Number(item.addon?.duration_min ?? 0) || 0, extraStaff) * (item.quantity ?? 1),
       0,
     );
     const completion = addWorkingDuration(

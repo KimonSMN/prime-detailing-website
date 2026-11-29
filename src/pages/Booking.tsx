@@ -24,6 +24,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useTranslation } from "react-i18next";
 import { Helmet } from "react-helmet-async";
 import { Checkbox } from "@/components/ui/checkbox";
+import { isExtraStaffPeriod, scheduledAddonMinutes, scheduledServiceMinutes } from "@/lib/bookingDuration";
 import { cn } from "@/lib/utils";
 
 // OLD time selection UI
@@ -129,6 +130,11 @@ function addBlockedRange(blocked: Set<string>, startISO: string, minutes: number
     if (iter < e) blocked.add(format(iter, "HH:mm"));
     else break;
   }
+}
+
+function reservedBookingMinutes(booking: AvailabilityRow) {
+  const minutes = Number(booking.total_minutes ?? 0);
+  return isExtraStaffPeriod(new Date(booking.preferred_at)) ? minutes : Math.max(1, minutes);
 }
 
 function dayKey(date: Date) {
@@ -406,27 +412,16 @@ const Booking = () => {
     [addons, selectedAddonIds],
   );
 
-  // total minutes from selected add-ons
-  const totalAddonMinutes = useMemo(
-    () =>
-      selectedAddons.reduce(
-        (sum, a) => sum + (Number(a.duration_min ?? 0) || 0),
-        0,
-      ),
-    [selectedAddons],
-  );
+  const getSelectedMinutes = useCallback((date: string) => {
+    const extraStaff = isExtraStaffPeriod(date);
+    const serviceMinutes = scheduledServiceMinutes(Number(selectedService?.duration_min ?? 0) || 0, extraStaff);
+    return selectedAddons.reduce(
+      (sum, addon) => sum + scheduledAddonMinutes(Number(addon.duration_min ?? 0) || 0, extraStaff),
+      serviceMinutes,
+    );
+  }, [selectedService, selectedAddons]);
 
-  // base service minutes
-  const serviceMinutes = useMemo(
-    () => Number(selectedService?.duration_min ?? 0) || 0,
-    [selectedService],
-  );
-
-  // TOTAL minutes for the *new* booking being composed
-  const totalSelectedMinutes = useMemo(
-    () => serviceMinutes + totalAddonMinutes,
-    [serviceMinutes, totalAddonMinutes],
-  );
+  const totalSelectedMinutes = getSelectedMinutes(formData.date);
 
   // --- price helpers ---
   const servicePrice = useMemo(
@@ -495,7 +490,7 @@ const Booking = () => {
 
     const [availResult, blocksResult] = await Promise.all([
       supabase
-        .from("booking_availability")
+        .from("scheduled_booking_availability")
         .select("preferred_at, status, total_minutes")
         .gte("preferred_at", previousMonthStart.toISOString())
         .lt("preferred_at", nextNextMonthStart.toISOString())
@@ -533,10 +528,8 @@ const Booking = () => {
     };
 
     for (const booking of availResult.data ?? []) {
-      markRange(
-        booking.preferred_at,
-        Math.max(1, Number(booking.total_minutes ?? 0)) || 180,
-      );
+      const minutes = reservedBookingMinutes(booking);
+      if (minutes > 0) markRange(booking.preferred_at, minutes);
     }
 
     for (const block of blocksResult.data ?? []) {
@@ -545,7 +538,8 @@ const Booking = () => {
 
     const nextStatusMap: Record<string, DayStatus> = {};
     for (const [yyyyMmDd, blocked] of blockedByDay.entries()) {
-      if (totalSelectedMinutes <= 0) {
+      const selectedMinutes = getSelectedMinutes(yyyyMmDd);
+      if (selectedMinutes <= 0) {
         nextStatusMap[yyyyMmDd] = statusFromBlockedCount(blocked.size);
         continue;
       }
@@ -554,7 +548,7 @@ const Booking = () => {
       let blockedCandidateCount = 0;
       for (const time of availableTimes) {
         const start = localDateTime(yyyyMmDd, time);
-        const end = addWorkingDuration(start, totalSelectedMinutes);
+        const end = addWorkingDuration(start, selectedMinutes);
         if (
           end.getDate() !== start.getDate() ||
           end.getHours() > 20 ||
@@ -588,7 +582,7 @@ const Booking = () => {
     }
 
     setDayStatusMap(nextStatusMap);
-  }, [availableTimes, totalSelectedMinutes]);
+  }, [availableTimes, getSelectedMinutes]);
 
   useEffect(() => {
     void loadCalendarMonthStatus(calendarMonth);
@@ -647,7 +641,7 @@ const Booking = () => {
       const { start, end } = localDayRange(yyyyMmDd);
 
       const { data: avail, error: availErr } = await supabase
-        .from("booking_availability")
+        .from("scheduled_booking_availability")
         .select("preferred_at, status, total_minutes")
         .gte("preferred_at", start.toISOString())
         .lt("preferred_at", end.toISOString())
@@ -681,29 +675,13 @@ const Booking = () => {
 
       const blocked = new Set<string>();
 
-      function blockRange(startISO: string, minutes: number) {
-        const s = new Date(startISO);
-        const e = addWorkingDuration(s, minutes);
-
-        const iter = new Date(s);
-        iter.setMinutes(0, 0, 0);
-        blocked.add(format(iter, "HH:mm"));
-
-        while (true) {
-          iter.setHours(iter.getHours() + 1);
-          if (iter < e) blocked.add(format(iter, "HH:mm"));
-          else break;
-        }
+      for (const booking of avail ?? []) {
+        const minutes = reservedBookingMinutes(booking);
+        if (minutes > 0) addBlockedRange(blocked, booking.preferred_at, minutes);
       }
 
-      for (const b of avail ?? []) {
-        const mins = Math.max(1, Number(b.total_minutes ?? 0)) || 180;
-        blockRange(b.preferred_at, mins);
-      }
-
-      for (const blk of blocks ?? []) {
-        const mins = Math.max(1, Number(blk.minutes ?? 0));
-        blockRange(blk.start_at, mins);
+      for (const block of blocks ?? []) {
+        addBlockedRange(blocked, block.start_at, Math.max(1, Number(block.minutes ?? 0)));
       }
 
       setUnavailableTimes(blocked);

@@ -21,10 +21,12 @@ import {
   Sparkles,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { useSearchParams } from "react-router-dom";
+import { isChristmasOfferAvailable, isFullDetail, qualifiesForChristmasOffer } from "@/lib/christmasOffer";
 import { useTranslation } from "react-i18next";
 import { Helmet } from "react-helmet-async";
 import { Checkbox } from "@/components/ui/checkbox";
-import { isExtraStaffPeriod, scheduledAddonMinutes, scheduledServiceMinutes } from "@/lib/bookingDuration";
+import { getBookingStartTimes, isExtraStaffPeriod, scheduledAddonMinutes, scheduledServiceMinutes } from "@/lib/bookingDuration";
 import { cn } from "@/lib/utils";
 
 // OLD time selection UI
@@ -103,15 +105,6 @@ type DayStatus = "normal" | "partial" | "full";
 
 const BUSINESS_OPEN_MINUTES = 8 * 60;
 const BUSINESS_CLOSE_MINUTES = 20 * 60;
-const STANDARD_BOOKABLE_TIMES = Array.from({ length: 7 }, (_, index) => {
-  const hour = String(8 + index).padStart(2, "0");
-  return `${hour}:00`;
-});
-const MAINTENANCE_EXTRA_TIMES = ["17:00"];
-const BOOKABLE_TIMES = [
-  ...STANDARD_BOOKABLE_TIMES,
-  ...MAINTENANCE_EXTRA_TIMES,
-];
 
 function isMaintenanceService(serviceName?: string) {
   return serviceName?.toLowerCase().includes("maintenance") ?? false;
@@ -141,9 +134,9 @@ function dayKey(date: Date) {
   return format(date, "yyyy-MM-dd");
 }
 
-function statusFromBlockedCount(blockedCount: number): DayStatus {
-  if (blockedCount >= BOOKABLE_TIMES.length) return "full";
-  if (blockedCount > BOOKABLE_TIMES.length / 2) return "partial";
+function statusFromBlockedCount(blockedCount: number, slotCount: number): DayStatus {
+  if (blockedCount >= slotCount) return "full";
+  if (blockedCount > slotCount / 2) return "partial";
   return "normal";
 }
 
@@ -158,6 +151,8 @@ function isValidEmail(value: string) {
 /* ============================ Component ============================ */
 
 const Booking = () => {
+  const [searchParams] = useSearchParams();
+  const preselectFullDetail = searchParams.get("service") === "full-detail";
   const { t, i18n } = useTranslation();
   const { toast } = useToast();
   const [loading, setLoading] = useState(false);
@@ -402,9 +397,7 @@ const Booking = () => {
     [selectedService?.name],
   );
 
-  const availableTimes = isMaintenanceSelected
-    ? BOOKABLE_TIMES
-    : STANDARD_BOOKABLE_TIMES;
+  const availableTimes = getBookingStartTimes(formData.date, isMaintenanceSelected);
 
   // selected add-ons resolved to objects
   const selectedAddons = useMemo(
@@ -412,14 +405,27 @@ const Booking = () => {
     [addons, selectedAddonIds],
   );
 
+  const spraySealant = addonBySlug.get("spraySealant");
+  const complimentarySealant = Boolean(
+    spraySealant && qualifiesForChristmasOffer(selectedService?.name, formData.date),
+  );
+  const previewComplimentarySealant = !formData.date &&
+    isFullDetail(selectedService?.name) && isChristmasOfferAvailable();
   const getSelectedMinutes = useCallback((date: string) => {
     const extraStaff = isExtraStaffPeriod(date);
     const serviceMinutes = scheduledServiceMinutes(Number(selectedService?.duration_min ?? 0) || 0, extraStaff);
-    return selectedAddons.reduce(
+    const includeSealant = spraySealant &&
+      qualifiesForChristmasOffer(selectedService?.name, date) &&
+      !selectedAddons.some((addon) => addon.slug === "spraySealant" || addon.slug === "fullProtection");
+    const addonMinutes = selectedAddons.reduce(
       (sum, addon) => sum + scheduledAddonMinutes(Number(addon.duration_min ?? 0) || 0, extraStaff, addon.slug),
-      serviceMinutes,
+      0,
     );
-  }, [selectedService, selectedAddons]);
+    const sealantMinutes = includeSealant
+      ? scheduledAddonMinutes(Number(spraySealant.duration_min ?? 0) || 0, extraStaff, spraySealant.slug)
+      : 0;
+    return serviceMinutes + addonMinutes + sealantMinutes;
+  }, [selectedService, selectedAddons, spraySealant]);
 
   const totalSelectedMinutes = getSelectedMinutes(formData.date);
 
@@ -432,12 +438,12 @@ const Booking = () => {
   const addonsTotalPrice = useMemo(
     () =>
       selectedAddons
-        .filter((a) => fullProtectionRow?.id !== a.id) // Exclude full protection from addons price
+        .filter((a) => fullProtectionRow?.id !== a.id && !(complimentarySealant && a.slug === "spraySealant"))
         .reduce(
           (sum, a) => sum + (Number(a.base_price ?? 0) || 0),
           0,
         ),
-    [selectedAddons, fullProtectionRow],
+    [selectedAddons, fullProtectionRow, complimentarySealant],
   );
 
   const fullProtectionPrice = useMemo(
@@ -539,14 +545,16 @@ const Booking = () => {
     const nextStatusMap: Record<string, DayStatus> = {};
     for (const [yyyyMmDd, blocked] of blockedByDay.entries()) {
       const selectedMinutes = getSelectedMinutes(yyyyMmDd);
+      const startTimes = getBookingStartTimes(yyyyMmDd, isMaintenanceSelected);
       if (selectedMinutes <= 0) {
-        nextStatusMap[yyyyMmDd] = statusFromBlockedCount(blocked.size);
+        const blockedStarts = startTimes.filter((time) => blocked.has(time)).length;
+        nextStatusMap[yyyyMmDd] = statusFromBlockedCount(blockedStarts, startTimes.length);
         continue;
       }
 
       let candidateCount = 0;
       let blockedCandidateCount = 0;
-      for (const time of availableTimes) {
+      for (const time of startTimes) {
         const start = localDateTime(yyyyMmDd, time);
         const end = addWorkingDuration(start, selectedMinutes);
         if (
@@ -582,7 +590,7 @@ const Booking = () => {
     }
 
     setDayStatusMap(nextStatusMap);
-  }, [availableTimes, getSelectedMinutes]);
+  }, [isMaintenanceSelected, getSelectedMinutes]);
 
   useEffect(() => {
     void loadCalendarMonthStatus(calendarMonth);
@@ -605,9 +613,13 @@ const Booking = () => {
         });
       } else {
         setServices(data ?? []);
+        const fullDetail = preselectFullDetail ? data?.find((service) => isFullDetail(service.name)) : undefined;
+        if (fullDetail) {
+          setFormData((previous) => previous.serviceId ? previous : { ...previous, serviceId: fullDetail.id });
+        }
       }
     })();
-  }, [toast, t]);
+  }, [toast, t, preselectFullDetail]);
 
   /* ---------------- load addons (WITH duration_min) ---------------- */
   useEffect(() => {
@@ -1177,7 +1189,9 @@ const Booking = () => {
                 {protectionRows.length > 0 && (
                   <div className="grid sm:grid-cols-2 gap-3">
                       {protectionRows.map((a) => {
-                      const active = Boolean(a.id && selectedAddonIds.has(a.id));
+                      const included = a.slug === "spraySealant" &&
+                        (complimentarySealant || previewComplimentarySealant);
+                      const active = included || selectedAddonIds.has(a.id);
                       const Icon =
                         a.slug === "liquidWax"
                           ? Droplets
@@ -1191,6 +1205,8 @@ const Booking = () => {
                         <button
                           key={a.id}
                           type="button"
+                          disabled={included}
+                          aria-pressed={active}
                           onClick={() => a.slug && onPickProtection(a.slug)}
                           className={cn(
                             "rounded-2xl border p-4 text-left transition hover:border-secondary-hover/40",
@@ -1205,9 +1221,11 @@ const Booking = () => {
                                 <Icon className="h-4 w-4 text-secondary" />
                                 {ADDON_DETAILS[a.slug ?? ""]?.name ?? a.name}
                               </div>
-                              <div className="text-sm text-muted-foreground mt-1">
-                                {formatEuro(a.base_price)} · {fmtHours(a.duration_min)}
-                              </div>
+                              {!included && (
+                                <div className="mt-1 text-sm text-muted-foreground">
+                                  {formatEuro(a.base_price)} · {fmtHours(a.duration_min)}
+                                </div>
+                              )}
                               {ADDON_DETAILS[a.slug ?? ""]?.desc && (
                                 <div className="text-xs text-muted-foreground mt-1">
                                   {ADDON_DETAILS[a.slug ?? ""]?.desc}
@@ -1221,9 +1239,15 @@ const Booking = () => {
                                 </div>
                               )}
                             </div>
-                                  <div className="pt-0.5">
-                                    <Checkbox checked={active} />
-                                  </div>
+                            <span
+                              aria-hidden="true"
+                              className={cn(
+                                "mt-0.5 grid size-4 shrink-0 place-items-center rounded-sm border border-secondary",
+                                active && "bg-secondary text-black",
+                              )}
+                            >
+                              {active && <Check className="size-3" />}
+                            </span>
                           </div>
                         </button>
                       );
@@ -1502,8 +1526,9 @@ const Booking = () => {
                     </SelectTrigger>
                     <SelectContent className="bg-background border-border">
                       {availableTimes.map((tm) => {
-                        const takenByStart = unavailableTimes.has(tm);
                         const allowed = isSelectableTime(tm);
+                        if (!allowed && isExtraStaffPeriod(formData.date)) return null;
+                        const takenByStart = unavailableTimes.has(tm);
                         const overlap = allowed && !takenByStart && wouldOverlap(tm);
                         const disabled = takenByStart || !allowed || overlap;
                         return (
@@ -1666,7 +1691,7 @@ const Booking = () => {
                   </span>
                 </div>
 
-                {selectedAddons.length > 0 && (
+                {(selectedAddons.length > 0 || complimentarySealant) && (
                   <div className="pt-2">
                     <div className="text-muted-foreground mb-2">
                       {t("booking.summary.addons")}
@@ -1677,7 +1702,10 @@ const Booking = () => {
                           {fullProtectionRow.name}
                         </span>
                       ) : (
-                        selectedAddons.map((a) => (
+                        (complimentarySealant && spraySealant && !selectedAddonIds.has(spraySealant.id)
+                          ? [...selectedAddons, spraySealant]
+                          : selectedAddons
+                        ).map((a) => (
                           <span
                             key={a.id}
                             className="text-xs rounded-full border border-secondary/30 bg-secondary/5 px-2 py-1"

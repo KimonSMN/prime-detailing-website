@@ -8,7 +8,7 @@ import { buildCanonical, localeFor, BASE_URL } from "@/lib/seo";
 import Hero from "@/components/Hero";
 import Footer from "@/components/Footer";
 import BeforeAfterStrip from "@/components/BeforeAfterStrip";
-import SummerClosurePopup from "@/components/SummerClosurePopup";
+import { isChristmasOfferAvailable } from "@/lib/christmasOffer";
 
 type Importer<T> = () => Promise<{ default: React.ComponentType<T> }>;
 
@@ -129,10 +129,7 @@ const Index = () => {
 
       <Hreflang />
 
-      {/* <SummerClosurePopup/> */}
-
-
-      <Hero />
+      <Hero showChristmasOffer={isChristmasOfferAvailable()} />
 
       {/* Reviews carousel */}
       <ImportWhenVisible

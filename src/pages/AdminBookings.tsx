@@ -117,6 +117,7 @@ type BookingRow = {
     };
   }[];
   booking_addon: {
+    price_at_booking: string | number | null;
     quantity: number | null;
     addon: {
       slug: string | null;
@@ -273,7 +274,7 @@ export default function AdminBookings() {
           ? supabase.from("booking_service").select("booking_id, quantity, price_at_booking, service_id").in("booking_id", bookingIds)
           : Promise.resolve({ data: [], error: null }),
         bookingIds.length
-          ? supabase.from("booking_addon").select("booking_id, quantity, addon_id").in("booking_id", bookingIds)
+          ? supabase.from("booking_addon").select("booking_id, quantity, addon_id, price_at_booking").in("booking_id", bookingIds)
           : Promise.resolve({ data: [], error: null }),
       ]);
 
@@ -319,6 +320,7 @@ export default function AdminBookings() {
           .filter((ba: any) => ba.booking_id === row.id)
           .map((ba: any) => ({
             quantity: ba.quantity,
+            price_at_booking: ba.price_at_booking,
             addon: addonById.get(ba.addon_id) ?? null,
           }));
 
@@ -821,7 +823,7 @@ const BookingCard = memo(function BookingCard({
     }, 0);
 
     const addons = (row.booking_addon || []).reduce((sum, ba) => {
-      const price = Number(ba.addon?.base_price ?? 0);
+      const price = Number(ba.price_at_booking ?? ba.addon?.base_price ?? 0);
       const qty = Number(ba.quantity ?? 1);
       return sum + price * qty;
     }, 0);

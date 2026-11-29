@@ -2,7 +2,8 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { createClient } from "@supabase/supabase-js";
 import { Resend } from "resend";
-import { isExtraStaffPeriod, scheduledAddonMinutes, scheduledServiceMinutes } from "../src/lib/bookingDuration.js";
+import { qualifiesForChristmasOffer } from "../src/lib/christmasOffer.js";
+import { getBookingStartTimes, isExtraStaffPeriod, scheduledAddonMinutes, scheduledServiceMinutes } from "../src/lib/bookingDuration.js";
 
 const SUPABASE_URL = process.env.SUPABASE_URL!;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;
@@ -172,7 +173,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     // Normalize add-on selection to an array of { id, quantity }
-    const normalizedAddons: { id: string; quantity: number }[] = Array.isArray(
+    let normalizedAddons: { id: string; quantity: number }[] = Array.isArray(
       addons,
     )
       ? addons
@@ -188,15 +189,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         : [];
 
     const startMinutes = getAthensStartMinutes(preferred_at);
-    const extraStaff = startMinutes !== null && isExtraStaffPeriod(new Date(preferred_at));
+    const appointment = new Date(preferred_at);
+    const extraStaff = startMinutes !== null && isExtraStaffPeriod(appointment);
+    if (extraStaff && !getBookingStartTimes(appointment).some((time) => {
+      const [hour, minute] = time.split(":").map(Number);
+      return hour * 60 + minute === startMinutes;
+    })) {
+      return res.status(400).json({ error: "Invalid appointment start time" });
+    }
 
     // Validate the hard closing time from database durations before creating rows.
     let requestedServiceDuration = 0;
+    let christmasOffer = false;
     if (serviceId) {
       const { data: serviceForValidation, error: serviceValidationError } =
         await supabase
           .from("service")
-          .select("duration_min")
+          .select("name, duration_min")
           .eq("id", serviceId)
           .maybeSingle();
       if (serviceValidationError) throw serviceValidationError;
@@ -204,9 +213,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(400).json({ error: "Invalid service" });
       }
       requestedServiceDuration = Number(serviceForValidation.duration_min ?? 0) || 0;
+      christmasOffer = startMinutes !== null &&
+        qualifiesForChristmasOffer(serviceForValidation.name, appointment);
     }
 
     let requestedAddonDuration = 0;
+    let complimentaryAddonId: string | undefined;
+    let fullProtectionSelected = false;
     if (normalizedAddons.length > 0) {
       const { data: addonsForValidation, error: addonValidationError } =
         await supabase
@@ -222,10 +235,29 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(400).json({ error: "Invalid add-on" });
       }
 
+      fullProtectionSelected = addonsForValidation?.some((addon) => addon.slug === "fullProtection") ?? false;
       requestedAddonDuration = normalizedAddons.reduce((total, selected) => {
         const addon = addonsForValidation?.find((row) => row.id === selected.id);
+        if (christmasOffer && addon?.slug === "spraySealant") return total;
         return total + scheduledAddonMinutes(Number(addon?.duration_min ?? 0) || 0, extraStaff, addon?.slug) * selected.quantity;
       }, 0);
+    }
+
+    if (christmasOffer) {
+      const { data: sealant, error: sealantError } = await supabase
+        .from("addon")
+        .select("id, duration_min, active")
+        .eq("slug", "spraySealant")
+        .maybeSingle();
+      if (sealantError) throw sealantError;
+      if (sealant) {
+        normalizedAddons = normalizedAddons.filter((addon) => addon.id !== sealant.id);
+        if (!fullProtectionSelected && sealant.active) {
+          complimentaryAddonId = sealant.id;
+          normalizedAddons.push({ id: sealant.id, quantity: 1 });
+          requestedAddonDuration += scheduledAddonMinutes(Number(sealant.duration_min ?? 0) || 0, extraStaff, "spraySealant");
+        }
+      }
     }
 
     const totalRequestedDuration = scheduledServiceMinutes(requestedServiceDuration, extraStaff) + requestedAddonDuration;
@@ -324,6 +356,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         booking_id: booking.id,
         addon_id: a.id,
         quantity: a.quantity,
+        ...(a.id === complimentaryAddonId ? { price_at_booking: 0 } : {}),
       }));
       const { error: baErr } = await supabase.from("booking_addon").insert(rows);
       if (baErr) throw baErr;
@@ -342,7 +375,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           return {
             id: meta.id,
             name: meta.name,
-            base_price: meta.base_price != null ? Number(meta.base_price) : null,
+            base_price: meta.id === complimentaryAddonId ? 0 : meta.base_price != null ? Number(meta.base_price) : null,
             scheduled_minutes: scheduledAddonMinutes(
               Number(meta.duration_min ?? 0) || 0, extraStaff, meta.slug,
             ),

@@ -5,13 +5,13 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
 import { SpeedInsights } from "@vercel/speed-insights/react";
 import TopNavbar from "./components/TopNavbar";
 import { Hreflang } from "./components/Hreflang";
 
 // Home stays eager
-import Index from "./pages/Index";
+import HomePage from "./pages/HomePage";
 import CoolServices from "./pages/CoolServices";
 
 // Route-split everything else
@@ -31,6 +31,11 @@ const Ultimate = React.lazy(() => import("./pages/information/Ultimate"));
 
 const queryClient = new QueryClient();
 
+function LegacyNavigation() {
+  const { pathname } = useLocation();
+  return pathname === "/" ? null : <TopNavbar />;
+}
+
 const App = () => {
   return (
     <QueryClientProvider client={queryClient}>
@@ -40,12 +45,12 @@ const App = () => {
 
         <BrowserRouter>
           <Hreflang />
-          <TopNavbar />
+          <LegacyNavigation />
 
           {/* Keep route suspense minimal */}
           <Suspense fallback={null}>
             <Routes>
-              <Route path="/" element={<Index />} />
+              <Route path="/" element={<HomePage />} />
 
               <Route path="/admin" element={<AdminBookings />} />
               <Route path="/booking" element={<Booking />} />

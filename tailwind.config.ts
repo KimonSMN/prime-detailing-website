@@ -110,6 +110,13 @@ export default {
           "0%, 100%": { boxShadow: "var(--shadow-glow)" },
           "50%": { boxShadow: "0 0 60px hsl(45 96% 65% / 0.4)" },
         },
+        "scroll-cue": {
+          "0%, 100%": { transform: "translateY(0)" },
+          "28%": { transform: "translateY(-7px)" },
+          "42%": { transform: "translateY(1px)" },
+          "54%": { transform: "translateY(-2px)" },
+          "66%": { transform: "translateY(0)" },
+        },
       },
       animation: {
         "accordion-down": "accordion-down 0.2s ease-out",
@@ -117,6 +124,7 @@ export default {
         "fade-in": "fade-in 0.6s ease-out",
         "slide-up": "slide-up 0.8s ease-out",
         "glow-pulse": "glow-pulse 3s ease-in-out infinite",
+        "scroll-cue": "scroll-cue 2.8s cubic-bezier(0.36, 0, 0.66, -0.56) infinite",
       },
     },
   },

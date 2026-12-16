@@ -8,6 +8,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
 import { SpeedInsights } from "@vercel/speed-insights/react";
 import TopNavbar from "./components/TopNavbar";
+import SiteNavigation from "./components/SiteNavigation";
+import SmoothScrollProvider from "./components/SmoothScrollProvider";
 import { Hreflang } from "./components/Hreflang";
 
 // Home stays eager
@@ -15,14 +17,25 @@ import HomePage from "./pages/HomePage";
 import CoolServices from "./pages/CoolServices";
 
 // Route-split everything else
+const TestingHomePage = React.lazy(() => import("./pages/TestingHomePage"));
+const TestingServicesPage = React.lazy(
+  () => import("./pages/TestingServicesPage"),
+);
 const AdminBookings = React.lazy(() => import("./pages/AdminBookings"));
 const Booking = React.lazy(() => import("./pages/Booking"));
+const TestingBookingPage = React.lazy(
+  () => import("./pages/TestingBookingPage"),
+);
 const Gallery = React.lazy(() => import("./pages/Gallery"));
 const ServicesNew = React.lazy(() => import("./pages/ServicesNew"));
 const NotFound = React.lazy(() => import("./pages/NotFound"));
 const Services = React.lazy(() => import("./pages/Services"));
-const PaintCorrection = React.lazy(() => import("./pages/information/PaintCorrection"));
-const PaintCorrectionBooking = React.lazy(() => import("./pages/PaintCorrectionBooking"));
+const PaintCorrection = React.lazy(
+  () => import("./pages/information/PaintCorrection"),
+);
+const PaintCorrectionBooking = React.lazy(
+  () => import("./pages/PaintCorrectionBooking"),
+);
 const FullDetail = React.lazy(() => import("./pages/information/FullDetail"));
 const Maintenance = React.lazy(() => import("./pages/information/Maintenance"));
 const Ultimate = React.lazy(() => import("./pages/information/Ultimate"));
@@ -33,7 +46,11 @@ const queryClient = new QueryClient();
 
 function LegacyNavigation() {
   const { pathname } = useLocation();
-  return pathname === "/" ? null : <TopNavbar />;
+  const pageHasNavigation =
+    /^\/(?:testing-home-page|testing-homepage|testing-services(?:-2)?|testing-booking|testing-collection)\/*$/.test(
+      pathname.toLowerCase(),
+    ) || pathname === "/";
+  return pageHasNavigation ? null : <TopNavbar />;
 }
 
 const App = () => {
@@ -44,6 +61,7 @@ const App = () => {
         <Sonner />
 
         <BrowserRouter>
+          <SmoothScrollProvider>
           <Hreflang />
           <LegacyNavigation />
 
@@ -51,16 +69,32 @@ const App = () => {
           <Suspense fallback={null}>
             <Routes>
               <Route path="/" element={<HomePage />} />
-
+              <Route path="/testing-home-page" element={<TestingHomePage />} />
+              <Route
+                path="/testing-services"
+                element={<TestingServicesPage />}
+              />
               <Route path="/admin" element={<AdminBookings />} />
               <Route path="/booking" element={<Booking />} />
+              <Route path="/testing-booking" element={<TestingBookingPage />} />
+              <Route
+                path="/testing-collection"
+                element={
+                  <div className="min-h-screen bg-[#0d0d0d] text-white">
+                    <SiteNavigation />
+                    <Gallery />
+                  </div>
+                }
+              />
               <Route path="/gallery" element={<Gallery />} />
               <Route path="/services" element={<Services />} />
               {/* <Route path="/services-cool" element={<CoolServices />} /> */}
               {/* <Route path="/services" element={<ServicesNew />} /> */}
 
-              <Route path="/paint-correction-booking" element={<PaintCorrectionBooking />} />
-
+              <Route
+                path="/paint-correction-booking"
+                element={<PaintCorrectionBooking />}
+              />
 
               {/* <Route path="/paint-correction" element={<PaintCorrection />} /> */}
               <Route path="/ultimate-detail" element={<Ultimate />} />
@@ -68,10 +102,10 @@ const App = () => {
               <Route path="/maintenance-wash" element={<Maintenance />} />
 
               <Route path="*" element={<NotFound />} />
-
             </Routes>
           </Suspense>
           <SpeedInsights />
+          </SmoothScrollProvider>
         </BrowserRouter>
       </TooltipProvider>
     </QueryClientProvider>

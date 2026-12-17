@@ -8,6 +8,7 @@ import { ClientEditor, ClientProfileModal } from "./ClientDetailsModal";
 import { BookingDetailsModal } from "./BookingDetailsModal";
 import { formatPhone, phoneKey } from "@/lib/clientContact";
 import { durationLabelMinutes } from "@/lib/bookingSchedule";
+import { ClientReviewQueue, type ReviewHandler } from "./ClientReviewQueue";
 
 type ViewProps = { data: AdminData; setData: Dispatch<SetStateAction<AdminData>> };
 const clientFor = (data: AdminData, id: string) => data.clients.find((client) => client.id === id);
@@ -182,7 +183,8 @@ export function ClientsView({ data, setData }: ViewProps) {
     <div className={panel + " overflow-x-auto"}><table className="w-full min-w-[650px] text-left text-sm">
       <thead className="text-xs uppercase text-[#999]"><tr>{["Full name", "Vehicles", "Visits", "Lifetime revenue", "Average ticket", "Last visit"].map((s) => <th key={s} className="px-4 py-4">{s}</th>)}</tr></thead>
       <tbody>{clients.map(({ client, visits, revenue }) => <tr key={client.id} onClick={() => setSelectedClient(client.id)} className="cursor-pointer border-t border-[#303030] hover:bg-[#292929]">
-        <td className="px-4 py-3"><button onClick={(e) => { e.stopPropagation(); setSelectedClient(client.id); }} className="text-left font-medium hover:underline">{client.name}</button><p className="text-xs text-[#999]">{client.email}</p></td>
+        <td className="px-4 py-3"><button onClick={(e) => { e.stopPropagation(); setSelectedClient(client.id); }} className="text-left font-medium hover:underline">{client.name}</button><p className="text-xs text-[#999]">{client.email}</p>
+          {!client.email && !phoneKey(client.phone) && !client.emails?.some(Boolean) && !client.phones?.some((p) => !!phoneKey(p)) && <span className="text-xs text-amber-400">Missing contact</span>}</td>
         <td className="px-4 text-[#aaa]">{clientVehicles(client).length}</td><td className="px-4">{visits.length}</td><td className="px-4">{money(revenue)}</td>
         <td className="px-4">{money(visits.length ? revenue / visits.length : 0)}</td><td className="px-4 text-[#aaa]">{visits[0] ? displayDate(visits[0].date) : "—"}</td>
       </tr>)}</tbody>
@@ -216,18 +218,31 @@ function CatalogEditor({ item, type, catalog, onClose, onSave }: { item: Catalog
   </form></Modal>;
 }
 
-export function CatalogView({ data, setData }: ViewProps) {
+export function CatalogView({ data, setData, onReview }: ViewProps & { onReview?: ReviewHandler }) {
   const [type, setType] = useState<CatalogItem["type"]>("addon");
+  const [review, setReview] = useState(false);
   const [editing, setEditing] = useState<CatalogItem | null | undefined>(undefined);
   const [deleting, setDeleting] = useState<CatalogItem | null>(null);
   const items = data.catalog.filter((item) => item.type === type);
+  const reviewClient: ReviewHandler = onReview ?? (async (action, source, target) => {
+    setData((d) => {
+      if (action === "dismiss") return { ...d, dismissedClientMatches: [...(d.dismissedClientMatches ?? []), [source, target]] };
+      if (action === "resolve_import" || action === "keep_import_separate") return { ...d, clientImportReviews: d.clientImportReviews?.filter((r) => r.id !== source) };
+      const from = d.clients.find((c) => c.id === source);
+      return { ...d, clients: d.clients.filter((c) => c.id !== source).map((c) => c.id === target && from
+        ? { ...c, vehicles: [...clientVehicles(c), ...clientVehicles(from)], emails: [...(c.emails ?? []), from.email, ...(from.emails ?? [])], phones: [...(c.phones ?? []), from.phone, ...(from.phones ?? [])] } : c),
+        bookings: d.bookings.map((b) => b.clientId === source ? { ...b, clientId: target } : b) };
+    });
+  });
   return <>
     <h1 className={heading}>Catalog &amp; Services</h1>
     <div className="my-5 flex flex-wrap items-center gap-2">
       {([["addon", "Add-ons Management"], ["service", "Core Services & Pricing"]] as const).map(([key, label]) =>
-        <button key={key} onClick={() => setType(key)} className={type === key ? secondary : "px-3 py-2 text-sm text-[#999] hover:text-white"}>{label}</button>)}
-      <button onClick={() => setEditing(null)} className={secondary + " ml-auto"}><Plus size={16} /> Add {type === "addon" ? "add-on" : "service"}</button>
+        <button key={key} onClick={() => { setType(key); setReview(false); }} className={!review && type === key ? secondary : "px-3 py-2 text-sm text-[#999] hover:text-white"}>{label}</button>)}
+      <button onClick={() => setReview(true)} className={review ? secondary : "px-3 py-2 text-sm text-[#999] hover:text-white"}>Client review</button>
+      {!review && <button onClick={() => setEditing(null)} className={secondary + " ml-auto"}><Plus size={16} /> Add {type === "addon" ? "add-on" : "service"}</button>}
     </div>
+    {review ? <ClientReviewQueue data={data} onReview={reviewClient} onSaveClient={(client) => setData((d) => ({ ...d, clients: d.clients.map((c) => c.id === client.id ? client : c) }))} /> : <>
     <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
       {items.map((item) => <article key={item.id} className={panel + " flex flex-col p-5"}>
         <div className="flex items-start justify-between gap-3"><h2 className="text-lg font-semibold">{item.name}</h2>
@@ -254,8 +269,8 @@ export function CatalogView({ data, setData }: ViewProps) {
       setData((d) => ({ ...d, catalog: editing ? d.catalog.map((c) => c.id === item.id ? item : c) : [...d.catalog, item] }));
       setEditing(undefined);
     }} />}
-    {deleting && <Modal title="Delete catalog item?" onClose={() => setDeleting(null)}><p className="mb-5 text-sm text-[#aaa]">Remove {deleting.name} from this demo catalog?</p>
+    {deleting && <Modal title="Delete catalog item?" onClose={() => setDeleting(null)}><p className="mb-5 text-sm text-[#aaa]">Remove {deleting.name} from the catalog?</p>
       <button className={primary} onClick={() => { setData((d) => ({ ...d, catalog: d.catalog.filter((c) => c.id !== deleting.id).map((c) => ({ ...c, compatible: c.compatible.filter((id) => id !== deleting.id) })) })); setDeleting(null); }}>Delete item</button>
-    </Modal>}
+    </Modal>}</>}
   </>;
 }

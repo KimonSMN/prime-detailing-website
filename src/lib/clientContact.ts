@@ -15,6 +15,11 @@ export function emailKey(value: string | null | undefined): string {
   return (value ?? "").trim().toLowerCase();
 }
 
+export function clientNameKey(value: string | null | undefined): string {
+  return (value ?? "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/ς/g, "σ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(/\s+/).filter(Boolean).sort().join(" ");
+}
+
 export function matchingClient<T extends { email: string; phone: string; emails?: string[]; phones?: string[]; deleted?: boolean }>(
   clients: T[], email: string, phone: string,
 ): T | undefined {

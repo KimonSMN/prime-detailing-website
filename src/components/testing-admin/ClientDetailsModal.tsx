@@ -39,7 +39,7 @@ function ClientForm({ client, onClose, onSave }: { client: AdminClient | null; o
   }}>
     <Field label="Full name"><input required name="name" defaultValue={client?.name} className={control} /></Field>
     <Field label="Email (optional)"><input type="email" name="email" defaultValue={client?.email} className={control} /></Field>
-    <Field label="Phone"><input required type="tel" name="phone" defaultValue={client?.phone ? formatPhone(client.phone) : ""}
+    <Field label="Phone (optional)"><input type="tel" name="phone" defaultValue={client?.phone ? formatPhone(client.phone) : ""}
       onBlur={(e) => { if (phoneKey(e.currentTarget.value).length === 10) e.currentTarget.value = formatPhone(e.currentTarget.value); }} className={control} /></Field>
     {!client && <Field label="Vehicle"><input name="vehicle" className={control} /></Field>}
     <div className="flex gap-2"><button className={primary}>Save client</button><button type="button" className={secondary} onClick={onClose}>Cancel</button></div>

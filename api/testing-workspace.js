@@ -1,7 +1,7 @@
-// api/testing-workspace.ts
+// ../.codex/worktrees/client-review/prime-detailing-website/server/testingWorkspaceHandler.ts
 import { z as z2 } from "zod";
 
-// server/testingNotifications.ts
+// ../.codex/worktrees/client-review/prime-detailing-website/server/testingNotifications.ts
 import { Resend } from "resend";
 var escape = (v) => String(v ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 async function notifyBooking(input) {
@@ -16,7 +16,7 @@ async function notifyBooking(input) {
   return results.every((r) => r.status === "fulfilled" && !r.value.error);
 }
 
-// server/testingWorkspaceAuth.ts
+// ../.codex/worktrees/client-review/prime-detailing-website/server/testingWorkspaceAuth.ts
 import { createClient } from "@supabase/supabase-js";
 function serverSupabase() {
   const url = process.env.SUPABASE_URL;
@@ -37,15 +37,15 @@ async function workspaceIdentity(req) {
   return null;
 }
 
-// server/testingWorkspace.ts
+// ../.codex/worktrees/client-review/prime-detailing-website/server/testingWorkspace.ts
 import { formatInTimeZone as formatInTimeZone2, zonedTimeToUtc as zonedTimeToUtc3 } from "date-fns-tz";
 import { z } from "zod";
 
-// server/testingSchedule.ts
+// ../.codex/worktrees/client-review/prime-detailing-website/server/testingSchedule.ts
 import { zonedTimeToUtc as zonedTimeToUtc2 } from "date-fns-tz";
 import { parseISO as parseISO2 } from "date-fns";
 
-// src/lib/bookingDuration.ts
+// ../.codex/worktrees/client-review/prime-detailing-website/src/lib/bookingDuration.ts
 var athensDate = new Intl.DateTimeFormat("en", {
   timeZone: "Europe/Athens",
   year: "numeric",
@@ -74,7 +74,7 @@ var morningBookingTimes = ["08:00", "09:00", "10:00", "11:00", "12:00", "13:00",
 var maintenanceBookingTimes = [...morningBookingTimes, "17:00"];
 var extraStaffBookingTimes = [...maintenanceBookingTimes, "18:00", "19:00"];
 
-// src/lib/bookingSchedule.ts
+// ../.codex/worktrees/client-review/prime-detailing-website/src/lib/bookingSchedule.ts
 import { formatInTimeZone, zonedTimeToUtc } from "date-fns-tz";
 import { addDays, format, parseISO } from "date-fns";
 var zone = "Europe/Athens";
@@ -112,7 +112,7 @@ function appointmentWindow(date, time, serviceMinutes, addons, overrideMinutes) 
   throw new Error("Appointment duration is too long");
 }
 
-// server/testingWorkspace.ts
+// ../.codex/worktrees/client-review/prime-detailing-website/server/testingWorkspace.ts
 var studioZone = "Europe/Athens";
 var emptyEmployee = () => ({ attendance: [], corrections: [], notifications: true });
 async function allRows(db, table, columns = "*") {
@@ -125,7 +125,7 @@ async function allRows(db, table, columns = "*") {
   }
 }
 async function readWorkspace(db) {
-  const [customers, bookings, services, addons, bs, ba, meta, contacts] = await Promise.all([
+  const [customers, bookings, services, addons, bs, ba, meta, contacts, imports, dismissals] = await Promise.all([
     allRows(db, "customer", "id,full_name,email,phone"),
     allRows(db, "booking", "id,customer_id,preferred_at,status,vehicle_info,notes"),
     allRows(db, "service", "id,name,base_price,duration_min,active"),
@@ -133,7 +133,9 @@ async function readWorkspace(db) {
     allRows(db, "booking_service", "booking_id,service_id,quantity,price_at_booking"),
     allRows(db, "booking_addon", "booking_id,addon_id,quantity,price_at_booking"),
     allRows(db, "testing_workspace_meta", "kind,entity_id,payload"),
-    allRows(db, "testing_client_contacts", "kind,value,client_id")
+    allRows(db, "testing_client_contacts", "kind,value,client_id"),
+    allRows(db, "testing_client_imports", "id,status,payload,candidate_ids"),
+    allRows(db, "testing_client_review_dismissals", "first_id,second_id")
   ]);
   const metadata = new Map(meta.map((m) => [m.kind + ":" + m.entity_id, m.payload]));
   const catalog = meta.filter((m) => m.kind === "catalog" && m.payload?.testingManaged).map((m) => ({
@@ -210,7 +212,17 @@ async function readWorkspace(db) {
     };
   });
   const employee = metadata.get("employee:Haris") ?? emptyEmployee();
-  return { data: { clients, bookings: result, catalog }, employee };
+  const clientImportReviews = imports.filter((i) => i.status === "pending").map((i) => ({
+    id: i.id,
+    name: i.payload?.name ?? "",
+    email: i.payload?.email ?? "",
+    phone: i.payload?.phone ?? "",
+    vehicle: i.payload?.vehicle ?? "",
+    plate: i.payload?.plate ?? "",
+    candidateIds: i.candidate_ids ?? []
+  }));
+  const dismissedClientMatches = dismissals.map((d) => [d.first_id, d.second_id]);
+  return { data: { clients, bookings: result, catalog, clientImportReviews, dismissedClientMatches }, employee };
 }
 function employeeProjection(data) {
   const bookings = data.bookings.filter((b) => b.assignedTo && b.status !== "Pending");
@@ -368,7 +380,7 @@ function validateEmployeeUpdate(previous, next) {
   return priorRequests.size === 0;
 }
 
-// api/testing-workspace.ts
+// ../.codex/worktrees/client-review/prime-detailing-website/server/testingWorkspaceHandler.ts
 async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (!["GET", "POST"].includes(req.method ?? "")) return res.status(405).json({ error: "Method not allowed." });
@@ -380,7 +392,20 @@ async function handler(req, res) {
       const snapshot = await readWorkspace(db);
       return res.status(200).json({ ...snapshot, data: identity.role === "admin" ? snapshot.data : employeeProjection(snapshot.data), role: identity.role });
     }
-    const body = z2.object({ changes: z2.unknown().optional(), employee: employeeSchema.optional(), previousEmployee: employeeSchema.optional() }).parse(req.body);
+    const body = z2.object({
+      changes: z2.unknown().optional(),
+      employee: employeeSchema.optional(),
+      previousEmployee: employeeSchema.optional(),
+      review: z2.object({ action: z2.enum(["merge", "dismiss", "resolve_import", "keep_import_separate"]), source: z2.string().uuid(), target: z2.string().uuid() }).optional()
+    }).parse(req.body);
+    if (body.review) {
+      if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
+      if (body.changes !== void 0 || body.employee !== void 0) return res.status(400).json({ error: "Provide one update." });
+      const { action, source, target } = body.review;
+      const { error } = action === "keep_import_separate" ? await db.rpc("testing_keep_import_separate", { p_source: source }) : await db.rpc("testing_review_client", { p_action: action, p_source: source, p_target: target });
+      if (error) return res.status(409).json({ error: "This client review is no longer available. Refresh and try again." });
+      return res.status(200).json({ ok: true });
+    }
     if (body.changes !== void 0 === (body.employee !== void 0)) return res.status(400).json({ error: "Provide one update." });
     if (body.changes !== void 0) {
       if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });

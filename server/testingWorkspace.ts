@@ -21,7 +21,7 @@ async function allRows(db: Db, table: string, columns = "*") {
 }
 
 export async function readWorkspace(db: Db) {
-  const [customers, bookings, services, addons, bs, ba, meta, contacts] = await Promise.all([
+  const [customers, bookings, services, addons, bs, ba, meta, contacts, imports, dismissals] = await Promise.all([
     allRows(db, "customer", "id,full_name,email,phone"),
     allRows(db, "booking", "id,customer_id,preferred_at,status,vehicle_info,notes"),
     allRows(db, "service", "id,name,base_price,duration_min,active"),
@@ -30,6 +30,8 @@ export async function readWorkspace(db: Db) {
     allRows(db, "booking_addon", "booking_id,addon_id,quantity,price_at_booking"),
     allRows(db, "testing_workspace_meta", "kind,entity_id,payload"),
     allRows(db, "testing_client_contacts", "kind,value,client_id"),
+    allRows(db, "testing_client_imports", "id,status,payload,candidate_ids"),
+    allRows(db, "testing_client_review_dismissals", "first_id,second_id"),
   ]);
   const metadata = new Map<string, any>(meta.map((m) => [m.kind + ":" + m.entity_id, m.payload]));
   const catalog: CatalogItem[] = meta.filter((m) => m.kind === "catalog" && m.payload?.testingManaged).map((m) => ({
@@ -73,7 +75,12 @@ export async function readWorkspace(db: Db) {
       estimatedMinutes: extra.estimatedMinutes ?? workMinutes, tip: extra.tip ?? 0, vehicleId: extra.vehicleId, vehicleName: b.vehicle_info ?? extra.vehicleName };
   });
   const employee: EmployeeData = metadata.get("employee:Haris") ?? emptyEmployee();
-  return { data: { clients, bookings: result, catalog } as AdminData, employee };
+  const clientImportReviews = imports.filter((i) => i.status === "pending").map((i) => ({
+    id: i.id, name: i.payload?.name ?? "", email: i.payload?.email ?? "", phone: i.payload?.phone ?? "",
+    vehicle: i.payload?.vehicle ?? "", plate: i.payload?.plate ?? "", candidateIds: i.candidate_ids ?? [],
+  }));
+  const dismissedClientMatches = dismissals.map((d) => [d.first_id, d.second_id] as [string, string]);
+  return { data: { clients, bookings: result, catalog, clientImportReviews, dismissedClientMatches } as AdminData, employee };
 }
 
 export function employeeProjection(data: AdminData): AdminData {

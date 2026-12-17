@@ -55,6 +55,8 @@ export type AdminData = {
   clients: AdminClient[];
   bookings: AdminBooking[];
   catalog: CatalogItem[];
+  clientImportReviews?: { id: string; name: string; email: string; phone: string; vehicle: string; plate: string; candidateIds: string[] }[];
+  dismissedClientMatches?: [string, string][];
   employeeSamplesAdded?: boolean;
   bookingAddonsUpdated?: boolean;
 };

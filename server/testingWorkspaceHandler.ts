@@ -1,0 +1,76 @@
+// Bundle this handler to api/testing-workspace.js with esbuild, using --platform=node --format=esm --packages=external --target=node22.
+import type { VercelRequest, VercelResponse } from "@vercel/node";
+import { z } from "zod";
+import type { EmployeeData } from "../src/lib/testingEmployeeData";
+import { notifyBooking } from "./testingNotifications";
+import { serverSupabase, workspaceIdentity } from "./testingWorkspaceAuth";
+import { employeeProjection, employeeSchema, normalizeChanges, readWorkspace, validateEmployeeUpdate } from "./testingWorkspace";
+
+export default async function handler(req: VercelRequest, res: VercelResponse) {
+  res.setHeader("Cache-Control", "no-store");
+  if (!["GET", "POST"].includes(req.method ?? "")) return res.status(405).json({ error: "Method not allowed." });
+  try {
+    const identity = await workspaceIdentity(req);
+    if (!identity) return res.status(401).json({ error: "A workspace account is required." });
+    const db = serverSupabase();
+    if (req.method === "GET") {
+      const snapshot = await readWorkspace(db);
+      return res.status(200).json({ ...snapshot, data: identity.role === "admin" ? snapshot.data : employeeProjection(snapshot.data), role: identity.role });
+    }
+    const body = z.object({ changes: z.unknown().optional(), employee: employeeSchema.optional(), previousEmployee: employeeSchema.optional(),
+      review: z.object({ action: z.enum(["merge", "dismiss", "resolve_import", "keep_import_separate"]), source: z.string().uuid(), target: z.string().uuid() }).optional() }).parse(req.body);
+    if (body.review) {
+      if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
+      if (body.changes !== undefined || body.employee !== undefined) return res.status(400).json({ error: "Provide one update." });
+      const { action, source, target } = body.review;
+      const { error } = action === "keep_import_separate"
+        ? await db.rpc("testing_keep_import_separate", { p_source: source })
+        : await db.rpc("testing_review_client", { p_action: action, p_source: source, p_target: target });
+      if (error) return res.status(409).json({ error: "This client review is no longer available. Refresh and try again." });
+      return res.status(200).json({ ok: true });
+    }
+    if ((body.changes !== undefined) === (body.employee !== undefined)) return res.status(400).json({ error: "Provide one update." });
+    if (body.changes !== undefined) {
+      if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
+      const changes = await normalizeChanges(body.changes, db);
+      const { error } = await db.rpc("testing_workspace_apply", { p_changes: changes });
+      if (error) throw error;
+      const created = changes.filter((c) => c.kind === "booking" && c.op === "create" &&
+        !(c.value as { suppressEmail?: boolean }).suppressEmail && (c.value as { status?: string }).status !== "Completed");
+      if (created.length) {
+        let data;
+        try { data = (await readWorkspace(db)).data; }
+        catch { return res.status(200).json({ ok: true, emailSent: false }); }
+        let emailSent = true;
+        for (const change of created) {
+          const booking = data.bookings.find((b) => b.id === change.id);
+          const client = data.clients.find((c) => c.id === booking?.clientId);
+          if (!booking || !client) { emailSent = false; continue; }
+          try {
+            const sent = await notifyBooking({ name: client.name, email: client.email, phone: client.phone,
+              vehicle: booking.vehicleName ?? client.vehicle, notes: booking.notes, date: booking.date, time: booking.time,
+              service: booking.service, confirmed: booking.status === "Confirmed", addons: booking.addonDetails?.map((a) => a.name) ?? [] });
+            emailSent = emailSent && sent;
+          } catch { emailSent = false; }
+        }
+        return res.status(200).json({ ok: true, emailSent });
+      }
+    } else if (body.employee) {
+      if (!body.previousEmployee) return res.status(400).json({ error: "Previous attendance data is required." });
+      const previous = body.previousEmployee as EmployeeData;
+      if (identity.role === "employee" && !validateEmployeeUpdate(previous, body.employee as EmployeeData))
+        return res.status(403).json({ error: "This attendance change is not allowed." });
+      const { error } = await db.rpc("testing_workspace_save_employee", { p_previous: previous, p_next: body.employee });
+      if (error) throw error;
+    }
+    return res.status(200).json({ ok: true });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String((error as { message?: string })?.message ?? "");
+    if (message.includes("Catalog item is used")) return res.status(409).json({ error: "This item is used by bookings. Disable it instead." });
+    if (message.includes("Employee data changed")) return res.status(409).json({ error: "Attendance changed elsewhere. The workspace has been refreshed." });
+    if (message.includes("no longer available") || message.includes("studio block")) return res.status(409).json({ error: "That appointment time is no longer available." });
+    if (error instanceof z.ZodError || message.startsWith("Invalid")) return res.status(400).json({ error: "Invalid workspace data." });
+    console.error("Testing workspace request failed", message);
+    return res.status(500).json({ error: "Could not save or load workspace data." });
+  }
+}

@@ -22,6 +22,7 @@ const TestingServicesPage = React.lazy(
   () => import("./pages/TestingServicesPage"),
 );
 const AdminBookings = React.lazy(() => import("./pages/AdminBookings"));
+const TestingAdminPage = React.lazy(() => import("./pages/TestingAdminPage"));
 const Booking = React.lazy(() => import("./pages/Booking"));
 const TestingBookingPage = React.lazy(
   () => import("./pages/TestingBookingPage"),
@@ -47,7 +48,7 @@ const queryClient = new QueryClient();
 function LegacyNavigation() {
   const { pathname } = useLocation();
   const pageHasNavigation =
-    /^\/(?:testing-home-page|testing-homepage|testing-services(?:-2)?|testing-booking|testing-collection)\/*$/.test(
+    /^\/(?:testing-home-page|testing-homepage|testing-services(?:-2)?|testing-booking|testing-collection|testing-admin)\/*$/.test(
       pathname.toLowerCase(),
     ) || pathname === "/";
   return pageHasNavigation ? null : <TopNavbar />;
@@ -75,6 +76,7 @@ const App = () => {
                 element={<TestingServicesPage />}
               />
               <Route path="/admin" element={<AdminBookings />} />
+              <Route path="/testing-admin" element={<TestingAdminPage />} />
               <Route path="/booking" element={<Booking />} />
               <Route path="/testing-booking" element={<TestingBookingPage />} />
               <Route

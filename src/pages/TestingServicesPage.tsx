@@ -22,6 +22,7 @@ export type Service = {
   included: { title: string; items: string[] }[];
   price?: string;
   priceFrom?: boolean;
+  duration?: string;
   action: { label: string; to: string };
 };
 
@@ -33,7 +34,6 @@ export type ServiceSection = {
 };
 
 const reserve = { label: "Reserve appointment slot", to: "/testing-booking" };
-const quote = { label: "Request a quote", to: "/paint-correction-booking" };
 
 export const sections: ServiceSection[] = [
   {
@@ -196,105 +196,74 @@ export const sections: ServiceSection[] = [
   {
     slug: "paint-enhancement-correction",
     title: "Paint Enhancement & Correction",
-    description: "Gloss polishing, paint correction, and ceramic protection.",
+    description: "Gloss enhancement, paint correction, and ceramic protection.",
     services: [
       {
         slug: "gloss-enhancement",
         tabTitle: "Gloss Enhancement",
         title: "Gloss Enhancement",
         image: paintPhoto,
-        description:
-          "A paint polishing service focused on enhancing gloss. The final scope depends on the condition of the paintwork.",
+        description: "A single-stage finishing polish to bring out maximum gloss.",
+        price: "300€",
+        duration: "1–2 Working Days",
         included: [
-          {
-            title: "Service",
-            items: ["Paint inspection", "Gloss enhancement polishing"],
-          },
+          { title: "Included work", items: [
+            "Exterior Detail · 1h",
+            "Deep Wheel & Wheel Well Cleaning · 1h",
+            "Chemical and Mechanical Decontamination · 1h",
+            "Single-Stage Finishing Polish · 4h",
+            "3-Month Spray Sealant, Exterior Glass Cleaning and Tyre and Trim Dressing · 1h combined",
+          ] },
         ],
-        price: "250€",
-        action: quote,
+        action: { label: "Book Gloss Enhancement", to: "/testing-booking?service=gloss-enhancement" },
       },
       {
-        slug: "one-step-correction",
-        tabTitle: "One-Step Correction",
-        title: "One-Step Paint Correction",
+        slug: "paint-enhancement",
+        tabTitle: "Paint Enhancement",
+        title: "Paint Enhancement",
         image: paintPhoto,
-        description:
-          "A single polishing step to improve paint clarity and reduce visible defects. Final results depend on paint condition.",
+        description: "Two-stage paint correction finished with a 12-month ceramic sealant.",
+        price: "600€",
+        duration: "2–3 Working Days",
         included: [
-          {
-            title: "Service",
-            items: [
-              "Paint inspection",
-              "One-step machine polishing",
-              "Final finish check",
-            ],
-          },
+          { title: "Included work", items: [
+            "Exterior Detail · 1h",
+            "Wheel Removal and Deep Wheel & Wheel Well Detailing · 2h",
+            "Chemical and Mechanical Decontamination · 1h",
+            "Two-Stage Paint Correction · 12h",
+            "12-Month Ceramic Sealant, Exterior Glass Cleaning and Tyre and Trim Dressing · 1h combined",
+          ] },
+          { title: "Optional upgrades", items: [
+            "18-Month Wheel Ceramic Coating",
+            "2–5 Year Paint Ceramic Coating",
+            "2-Year Window Ceramic Coating",
+          ] },
         ],
-        price: "350€",
-        action: quote,
+        action: { label: "Book Paint Enhancement", to: "/testing-booking?service=paint-enhancement" },
       },
       {
-        slug: "two-step-correction",
-        tabTitle: "Two-Step Correction",
-        title: "Two-Step Paint Correction",
-        image: paintPhoto,
-        description:
-          "A two-step polishing process for a more substantial improvement in paint clarity and finish.",
-        included: [
-          {
-            title: "Service",
-            items: [
-              "Paint inspection",
-              "Two-step machine polishing",
-              "Final finish check",
-            ],
-          },
-        ],
-        price: "700€",
-        action: quote,
-      },
-      {
-        slug: "multi-stage-correction",
-        tabTitle: "Multi-Stage Correction",
-        title: "Multi-Stage Paint Correction",
-        image: paintPhoto,
-        description:
-          "The number of polishing stages and the scope of correction are determined after inspecting the vehicle.",
-        included: [
-          {
-            title: "Service",
-            items: [
-              "Paint inspection",
-              "Correction plan based on paint condition",
-              "Final finish check",
-            ],
-          },
-        ],
-        price: "Upon inspection",
-        priceFrom: false,
-        action: quote,
-      },
-      {
-        slug: "ceramic-coatings",
-        tabTitle: "Ceramic Coatings",
-        title: "Gyeon Ceramic Coatings",
+        slug: "paint-correction-ceramic",
+        tabTitle: "Correction & Ceramic",
+        title: "Paint Correction And Ceramic Coating",
         image: ceramicPhoto,
-        description:
-          "Ceramic coating options for paint, wheels, trim, glass, and leather. Contact us for details and availability.",
+        description: "Multi-stage paint correction with a 2–5 year paint ceramic coating.",
+        price: "1500€",
+        duration: "4–6 Working Days",
         included: [
-          {
-            title: "Available coatings",
-            items: [
-              "Gyeon Infinite — 5+ years",
-              "Gyeon Rim Coating",
-              "Gyeon Plastics and Rubber Coating",
-              "Gyeon Window Coating",
-              "Gyeon Leather Coating",
-            ],
-          },
+          { title: "Included work", items: [
+            "Interior & Exterior Detail · 3h",
+            "Wheel Removal and Deep Wheel, Wheel Well, Brake Caliper and Suspension Spring Detailing · 2h",
+            "Chemical and Mechanical Decontamination · 1h",
+            "Multi-Stage Paint Correction · 30–40h",
+            "2–5 Year Paint Ceramic Coating · 1h",
+            "Exterior Glass Cleaning and Tyre and Trim Dressing · 1h combined",
+          ] },
+          { title: "Optional upgrades", items: [
+            "18-Month Wheel Ceramic Coating",
+            "2-Year Window Ceramic Coating",
+          ] },
         ],
-        action: quote,
+        action: { label: "Book Correction & Ceramic", to: "/testing-booking?service=paint-correction-ceramic" },
       },
     ],
   },
@@ -495,6 +464,7 @@ export function ServiceDetails({
             </span>
           </div>
         )}
+        {service.duration && <p className="mt-3 text-base text-[#aaa]">{service.duration}</p>}
         <p className="mt-5 max-w-3xl text-lg leading-relaxed text-[#9f9f9f]">
           {service.description}
         </p>

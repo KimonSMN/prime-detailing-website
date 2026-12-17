@@ -1,12 +1,17 @@
-import { useId, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { requestJson, testingBackendEnabled } from "@/lib/testingBackend";
+import { bookingServiceCategory } from "@/lib/testingBookingAddons";
 import { addMonths, eachDayOfInterval, endOfMonth, format, isBefore, startOfMonth, startOfWeek, endOfWeek, subMonths } from "date-fns";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { Helmet } from "react-helmet-async";
+import { useSearchParams } from "react-router-dom";
 import SiteNavigation from "@/components/SiteNavigation";
-import { vehicleModels } from "@/lib/vehicleSuggestions";
+import { availableBookingAddons, filterBookingAddons } from "@/lib/testingBookingAddons";
+import { formatPhone, phoneKey } from "@/lib/clientContact";
 import "@fontsource-variable/inter";
 
 type Service = {
+  id?: string;
   name: string;
   description: string;
   price?: number;
@@ -46,47 +51,32 @@ const services: Service[] = [
   },
   {
     name: "Gloss Enhancement",
-    description: "Improve gloss and paint clarity.",
-    price: 250,
-    duration: "UPON INSPECTION",
+    description: "Single-stage finishing polish with a 3-month spray sealant.",
+    price: 300,
+    duration: "1–2 Working Days",
   },
   {
-    name: "One-Step Paint Correction",
-    description: "Reduce visible paint defects with one polishing step.",
-    price: 350,
-    duration: "UPON INSPECTION",
+    name: "Paint Enhancement",
+    description: "Two-stage paint correction with a 12-month ceramic sealant.",
+    price: 600,
+    duration: "2–3 Working Days",
   },
   {
-    name: "Two-Step Paint Correction",
-    description: "Restore clarity with a two-step polishing process.",
-    price: 700,
-    duration: "UPON INSPECTION",
+    name: "Paint Correction And Ceramic Coating",
+    description: "Multi-stage paint correction with a 2–5 year paint ceramic coating.",
+    price: 1500,
+    duration: "4–6 Working Days",
   },
-  {
-    name: "Multi-Stage Paint Correction",
-    description: "Correction planned after inspecting the paint.",
-    quote: true,
-    duration: "UPON INSPECTION",
-  },
-  {
-    name: "Gyeon Ceramic Coatings",
-    description: "Professional long-term protection for polished paintwork.",
-    quote: true,
-    duration: "1–7 DAYS",
-  },
-];
-const addons: { name: string; description: string; price: number; from?: boolean }[] = [
-  { name: "Spray Sealant", description: "Quick gloss and hydrophobic protection. Lasts 3 months.", price: 30 },
-  { name: "Exterior Trim Ceramic Coating", description: "UV protection and color restoration. Lasts 3 years.", price: 100, from: true },
-  { name: "Window Ceramic Coating", description: "Water repellency for clearer rain driving. Lasts 18 months.", price: 150, from: true },
-  { name: "Wheel Ceramic Coating", description: "Protects wheel surfaces and makes cleaning easier.", price: 150, from: true },
-  { name: "Headlight Restoration & Ceramic Coating", description: "Remove oxidation and seal for crisp night visibility.", price: 100, from: true },
 ];
 const steps = ["SERVICE", "SELECT DATE & TIME", "ENHANCEMENTS", "YOUR DETAILS"];
-const categories = [
+const previewCategories = [
   { title: "Detailing & Cleaning", services: services.slice(0, 5) },
   { title: "Paint Enhancement & Correction", services: services.slice(5) },
 ];
+type LiveCatalog = {
+  services: { id: string; name: string; description: string; base_price: number | null; duration_min: number | null; quote: boolean }[];
+  addons: { id: string; name: string; description: string; base_price: number | null; duration_min: number | null; quote: boolean; compatible: string[] }[];
+};
 const slots = ["08:00 AM", "10:00 AM", "12:00 PM", "02:00 PM", "04:00 PM", "06:00 PM"];
 const receiptEdge = "polygon(0 0, 100% 0, 100% calc(100% - 12px), " +
   Array.from({ length: 41 }, (_, i) =>
@@ -102,32 +92,99 @@ function initialDate() {
 }
 
 export default function TestingBookingPage() {
+  const [searchParams] = useSearchParams();
+  const requestedService = ({
+    "gloss-enhancement": services[5],
+    "paint-enhancement": services[6],
+    "paint-correction-ceramic": services[7],
+  } as Record<string, Service>)[searchParams.get("service") ?? ""] ?? null;
   const [step, setStep] = useState(0);
-  const [category, setCategory] = useState<number | null>(null);
-  const [service, setService] = useState<Service | null>(null);
+  const [category, setCategory] = useState<number | null>(() => requestedService ? 1 : null);
+  const [service, setService] = useState<Service | null>(requestedService);
   const [selectedAddons, setSelectedAddons] = useState<string[]>([]);
   const [date, setDate] = useState(initialDate);
   const [calendarMonth, setCalendarMonth] = useState(() => startOfMonth(new Date(initialDate() + "T12:00:00")));
   const [time, setTime] = useState("");
   const [details, setDetails] = useState({ first: "", last: "", email: "", phone: "", brand: "", model: "", notes: "" });
   const [complete, setComplete] = useState(false);
+  const requestId = useRef<string | null>(null);
+  const [catalog, setCatalog] = useState<LiveCatalog | null>(null);
+  const [liveTimes, setLiveTimes] = useState<string[] | null>(null);
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [availabilityError, setAvailabilityError] = useState("");
+  useEffect(() => {
+    if (!testingBackendEnabled) return;
+    let active = true;
+    requestJson<{ catalog: LiveCatalog }>("/api/testing-booking").then(({ catalog: loaded }) => {
+      if (!active) return;
+      setCatalog(loaded);
+      if (requestedService) {
+        const match = loaded.services.find((s) => s.name === requestedService.name);
+        if (match) setService({ id: match.id, name: match.name, description: match.description || requestedService.description,
+          price: match.base_price ?? undefined, quote: match.quote, duration: String(match.duration_min ?? 0) + " minutes" });
+        else { setService(null); setCategory(null); }
+      }
+    }).catch((e) => { if (active) setError(e.message); });
+    return () => { active = false; };
+  }, []);
+  const categories = useMemo(() => {
+    if (!testingBackendEnabled) return previewCategories;
+    const liveServices: Service[] = (catalog?.services ?? []).map((s) => ({
+      id: s.id, name: s.name, description: s.description || services.find((p) => p.name === s.name)?.description || "",
+      price: s.base_price ?? undefined, quote: s.quote || s.base_price == null,
+      duration: services.find((p) => p.name === s.name)?.duration ?? String(s.duration_min ?? 0) + " minutes",
+    }));
+    return previewCategories.map((c, i) => ({ ...c, services: liveServices.filter((s) => bookingServiceCategory(s.name) === i) }));
+  }, [catalog]);
+  const defaultAddons = availableBookingAddons(service?.name, category);
+  const availableAddons = testingBackendEnabled ? filterBookingAddons(catalog?.addons ?? [], service, category)
+    .map((a) => ({ name: a.name, description: a.description || defaultAddons.find((d) => d.name === a.name)?.description || "",
+      price: a.quote ? undefined : a.base_price ?? undefined, from: true })) : defaultAddons;
+  useEffect(() => {
+    if (!testingBackendEnabled || !service?.id || !catalog || !date) return;
+    let active = true;
+    setLiveTimes(null); setAvailabilityError("");
+    const ids = catalog.addons.filter((a) => selectedAddons.includes(a.name)).map((a) => a.id);
+    const query = new URLSearchParams({ date, serviceId: service.id, addonIds: ids.join(",") });
+    requestJson<{ times: string[] }>("/api/testing-booking?" + query).then(({ times }) => {
+      if (!active) return;
+      setLiveTimes(times);
+      setTime((current) => times.includes(current) ? current : "");
+    }).catch((e) => { if (active) { setAvailabilityError(e.message); setLiveTimes([]); setTime(""); } });
+    return () => { active = false; };
+  }, [date, service?.id, catalog, selectedAddons]);
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const canContinue = step === 0 ? Boolean(service)
-    : step === 1 ? Boolean(date && time)
-    : step === 2 ? true
-    : Boolean(details.first && details.last && details.email && details.phone && details.brand && details.model);
+    : step === 1 ? Boolean(date && time && (!testingBackendEnabled || liveTimes?.includes(time)))
+    : step === 2 ? (!testingBackendEnabled || Boolean(liveTimes?.includes(time)))
+    : Boolean(details.first && details.last && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(details.email) && details.phone && details.brand && details.model &&
+      (!testingBackendEnabled || liveTimes?.includes(time)));
 
   function toggleAddon(addon: string) {
     setSelectedAddons(values => values.includes(addon) ? values.filter(x => x !== addon) : [...values, addon]);
   }
-  function next() {
-    if (!canContinue) return;
-    if (step === 3) setComplete(true);
-    else setStep(s => s + 1);
+  async function next() {
+    if (!canContinue || submitting) return;
+    setError("");
+    if (step !== 3) { setStep(s => s + 1); return; }
+    if (!testingBackendEnabled) { setComplete(true); return; }
+    if (!service?.id || !catalog) return;
+    setSubmitting(true);
+    try {
+      requestId.current ??= crypto.randomUUID();
+      await requestJson("/api/testing-booking", { method: "POST", body: JSON.stringify({
+        requestId: requestId.current, name: details.first.trim() + " " + details.last.trim(), email: details.email.trim(), phone: details.phone,
+        vehicle: details.brand.trim() + " " + details.model.trim(), notes: details.notes, date, time,
+        serviceId: service.id, addonIds: catalog.addons.filter((a) => selectedAddons.includes(a.name)).map((a) => a.id),
+      }) });
+      setComplete(true);
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not submit booking."); }
+    finally { setSubmitting(false); }
   }
   function reset() {
-    setComplete(false); setStep(0); setCategory(null); setService(null);
+    requestId.current = null; setComplete(false); setError(""); setStep(0); setCategory(null); setService(null);
     setSelectedAddons([]); setDate(initialDate()); setTime("");
     setCalendarMonth(startOfMonth(new Date(initialDate() + "T12:00:00")));
     setDetails({ first: "", last: "", email: "", phone: "", brand: "", model: "", notes: "" });
@@ -150,7 +207,7 @@ export default function TestingBookingPage() {
           <section className="min-w-0">
             {complete ? (
               <div><h2 className="text-2xl">Thank you, {details.first}.</h2>
-                <p className="mt-3 text-[#aaa]">Your appointment preview is complete.</p>
+                <p className="mt-3 text-[#aaa]">{testingBackendEnabled ? "Your appointment request has been received." : "Your appointment preview is complete."}</p>
                 <button onClick={reset} className="mt-6 border border-[#777] px-5 py-3">Start another request</button>
               </div>
             ) : <>
@@ -167,12 +224,12 @@ export default function TestingBookingPage() {
                 </div>
               ) : (
                 <div className="space-y-2">
-                  <button onClick={() => { setCategory(null); setService(null); }} className="mb-2 inline-flex items-center gap-2 text-sm text-[#aaa] hover:text-white"><ArrowLeft size={16} /> Change category</button>
-                  {categories[category].services.map(item => <button key={item.name} aria-pressed={service === item}
-                    onClick={() => setService(item)} className={cardStyle + (service === item ? " border-white bg-white text-black" : " border-[#4b4b4b] hover:border-white")}>
+                  <button onClick={() => { setCategory(null); setService(null); setSelectedAddons([]); }} className="mb-2 inline-flex items-center gap-2 text-sm text-[#aaa] hover:text-white"><ArrowLeft size={16} /> Change category</button>
+                  {categories[category].services.map(item => <button key={item.name} aria-pressed={service?.name === item.name}
+                    onClick={() => { if (service?.name !== item.name) setSelectedAddons([]); setService(item); }} className={cardStyle + (service?.name === item.name ? " border-white bg-white text-black" : " border-[#4b4b4b] hover:border-white")}>
                     <span className="flex items-center justify-between gap-4"><span><span className="block text-xl">{item.name}</span>
                       <span className="mt-2 block text-base opacity-70">{item.description}</span></span>
-                      <span className="shrink-0 text-base">{item.quote ? "Quote" : item.price + " €"}</span></span>
+                      <span className="shrink-0 text-right text-base">{item.quote ? "Quote" : "From " + item.price + " €"}<span className="mt-1 block text-xs opacity-70">{item.duration}</span></span></span>
                   </button>)}
                 </div>
               ))}
@@ -191,8 +248,8 @@ export default function TestingBookingPage() {
                     const closed = day.getDay() === 0 || isBefore(day, today);
                     const selected = date === key && !closed;
                     // Preview availability until the booking calendar is connected to live data.
-                    const full = day.getDate() % 11 === 0 && key !== format(today, "yyyy-MM-dd");
-                    const limited = day.getDate() % 5 === 0 && key !== format(today, "yyyy-MM-dd");
+                    const full = !testingBackendEnabled && day.getDate() % 11 === 0 && key !== format(today, "yyyy-MM-dd");
+                    const limited = !testingBackendEnabled && day.getDate() % 5 === 0 && key !== format(today, "yyyy-MM-dd");
                     return <button key={key} type="button" disabled={outside || closed || full} aria-pressed={selected}
                       aria-label={format(day, "EEEE, MMMM d, yyyy")}
                       onClick={() => { setDate(key); setTime(""); }}
@@ -205,35 +262,40 @@ export default function TestingBookingPage() {
                 </div>
                 <p className="mb-3 mt-5 text-xs text-[#aaa]">AVAILABLE TIMES</p>
                 <div className="grid grid-cols-3 gap-2 sm:gap-3">
-                  {slots.map(slot => <button key={slot} disabled={!date} aria-pressed={time === slot} onClick={() => setTime(slot)}
+                  {(testingBackendEnabled ? liveTimes ?? [] : slots).map(slot => <button key={slot} disabled={!date} aria-pressed={time === slot} onClick={() => setTime(slot)}
                     className={"min-h-11 border text-sm sm:text-base " + (time === slot ? "border-white bg-white text-black" : "border-[#666] hover:border-white")}>{slot}</button>)}
                 </div>
+                {testingBackendEnabled && liveTimes === null && <p className="mt-3 text-sm text-[#aaa]">Loading availability…</p>}
+                {testingBackendEnabled && liveTimes?.length === 0 && <p className="mt-3 text-sm text-[#aaa]">No times available. Please choose another date.</p>}
+                {availabilityError && <p role="alert" className="mt-3 text-sm text-red-400">{availabilityError}</p>}
               </div>}
               {step === 2 && <div className="space-y-2">
-                {addons.map(addon => <button key={addon.name} aria-pressed={selectedAddons.includes(addon.name)}
+                {availableAddons.length === 0 && <p className="text-base text-[#aaa]">No optional upgrades for this service. Continue to your details.</p>}
+                {availableAddons.map(addon => <button key={addon.name} aria-pressed={selectedAddons.includes(addon.name)}
                   onClick={() => toggleAddon(addon.name)} className={cardStyle + (selectedAddons.includes(addon.name) ? " border-white bg-white text-black" : " border-[#4b4b4b] hover:border-white")}>
                   <span className="flex items-center justify-between gap-4"><span><span className="block text-xl">{addon.name}</span>
-                    <span className="mt-2 block text-base opacity-70">{addon.description}</span></span><span className="shrink-0 text-base">{addon.from ? "From " : ""}{addon.price} €</span></span>
+                    <span className="mt-2 block text-base opacity-70">{addon.description}</span></span><span className="shrink-0 text-base">{addon.price === undefined ? "Quote" : (addon.from ? "From " : "") + addon.price + " €"}</span></span>
                 </button>)}
               </div>}
               {step === 3 && <div className="grid gap-x-5 gap-y-7 sm:grid-cols-2">
-                {([["first", "FIRST NAME"], ["last", "LAST NAME"], ["email", "EMAIL"], ["phone", "PHONE NUMBER"]] as const).map(([key, label]) =>
+                {([["first", "FIRST NAME"], ["last", "LAST NAME"], ["email", "EMAIL"], ["phone", "PHONE NUMBER"], ["brand", "CAR BRAND"], ["model", "CAR MODEL"]] as const).map(([key, label]) =>
                   <label key={key} className="relative block">
                     <input className={fieldStyle} type={key === "email" ? "email" : key === "phone" ? "tel" : "text"}
-                      placeholder=" " value={details[key]} onChange={e => setDetails(d => ({ ...d, [key]: e.target.value }))} />
+                      placeholder=" " autoComplete={key === "brand" || key === "model" ? "off" : undefined} value={details[key]} onChange={e => setDetails(d => ({ ...d, [key]: e.target.value }))}
+                      onBlur={() => { if (key === "phone" && phoneKey(details.phone).length === 10) setDetails(d => ({ ...d, phone: formatPhone(d.phone) })); }} />
                     <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-[#aaa] transition-all peer-focus:-top-0 peer-focus:bg-[#111212] peer-focus:px-1 peer-[:not(:placeholder-shown)]:-top-0 peer-[:not(:placeholder-shown)]:bg-[#111212] peer-[:not(:placeholder-shown)]:px-1">{label}</span>
                   </label>)}
-                <VehicleField label="CAR BRAND" value={details.brand} options={Object.keys(vehicleModels)} onChange={brand => setDetails(d => ({ ...d, brand }))} />
-                <VehicleField label="CAR MODEL" value={details.model} options={vehicleModels[Object.keys(vehicleModels).find(b => b.toLowerCase() === details.brand.trim().toLowerCase()) ?? ""] ?? []} onChange={model => setDetails(d => ({ ...d, model }))} />
                 <label className="relative block sm:col-span-2">
                   <textarea placeholder=" " value={details.notes} onChange={e => setDetails(d => ({ ...d, notes: e.target.value }))}
                     className="peer min-h-28 w-full border border-[#4b4b4b] bg-transparent px-5 py-4 text-lg text-white outline-none focus:border-white" />
                   <span className="pointer-events-none absolute left-3 top-4 text-xs text-[#aaa] transition-all peer-focus:-top-2 peer-focus:bg-[#111212] peer-focus:px-1 peer-[:not(:placeholder-shown)]:-top-2 peer-[:not(:placeholder-shown)]:bg-[#111212] peer-[:not(:placeholder-shown)]:px-1">OPTIONAL NOTES</span>
                 </label>
               </div>}
+              {error && <p role="alert" className="mt-4 text-sm text-red-400">{error}</p>}
+              {testingBackendEnabled && step >= 2 && liveTimes && !liveTimes.includes(time) && <p role="alert" className="mt-4 text-sm text-red-400">This time is unavailable for the selected enhancements. Go back and choose another time.</p>}
               <div className="mt-7 flex justify-end gap-3 border-t border-[#777] pt-5">
                 <button disabled={step === 0} onClick={() => setStep(s => s - 1)} className="inline-flex min-h-12 items-center gap-2 border border-[#555] px-5 text-sm disabled:opacity-30"><ArrowLeft size={16} /> BACK</button>
-                <button disabled={!canContinue} onClick={next} className="inline-flex min-h-12 items-center gap-2 bg-white px-6 text-sm text-black disabled:opacity-40">{step === 3 ? "BOOK NOW" : "CONTINUE"} <ArrowRight size={16} /></button>
+                <button disabled={!canContinue || submitting} onClick={next} className="inline-flex min-h-12 items-center gap-2 bg-white px-6 text-sm text-black disabled:opacity-40">{submitting ? "SENDING…" : step === 3 ? "BOOK NOW" : "CONTINUE"} <ArrowRight size={16} /></button>
               </div>
             </>}
           </section>
@@ -261,60 +323,4 @@ export default function TestingBookingPage() {
 
 function SummaryRow({ label, value }: { label: string; value: string }) {
   return <div className="flex justify-between gap-3"><span className="shrink-0 text-[#888]">{label}</span><span className="text-right">{value}</span></div>;
-}
-
-function VehicleField({ label, value, options, onChange }: {
-  label: string;
-  value: string;
-  options: string[];
-  onChange: (value: string) => void;
-}) {
-  const id = useId();
-  const [open, setOpen] = useState(false);
-  const [active, setActive] = useState(-1);
-  const matches = options.filter(option => option.toLowerCase().startsWith(value.trim().toLowerCase())).slice(0, 8);
-  const show = open && matches.length > 0 && !matches.some(option => option.toLowerCase() === value.trim().toLowerCase());
-
-  function choose(option: string) {
-    onChange(option);
-    setOpen(false);
-    setActive(-1);
-  }
-
-  return (
-    <div className="relative">
-      <label className="relative block">
-        <input
-          className={fieldStyle}
-          placeholder=" "
-          autoComplete="off"
-          role="combobox"
-          aria-autocomplete="list"
-          aria-expanded={show}
-          aria-controls={show ? id : undefined}
-          aria-activedescendant={show && active >= 0 ? id + "-" + active : undefined}
-          value={value}
-          onFocus={() => setOpen(true)}
-          onBlur={() => { setOpen(false); setActive(-1); }}
-          onChange={event => { onChange(event.target.value); setOpen(true); setActive(-1); }}
-          onKeyDown={event => {
-            if (event.key === "Escape") { setOpen(false); setActive(-1); }
-            else if (show && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
-              event.preventDefault();
-              setActive(index => event.key === "ArrowDown" ? (index + 1) % matches.length : (index <= 0 ? matches.length - 1 : index - 1));
-            } else if (show && event.key === "Enter" && active >= 0) {
-              event.preventDefault();
-              choose(matches[active]);
-            }
-          }}
-        />
-        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-[#aaa] transition-all peer-focus:-top-0 peer-focus:bg-[#111212] peer-focus:px-1 peer-[:not(:placeholder-shown)]:-top-0 peer-[:not(:placeholder-shown)]:bg-[#111212] peer-[:not(:placeholder-shown)]:px-1">{label}</span>
-      </label>
-      {show && <div id={id} role="listbox" aria-label={label + " suggestions"} className="absolute inset-x-0 top-full z-20 mt-1 max-h-56 overflow-y-auto border border-[#555] bg-[#191a1a] shadow-lg">
-        {matches.map((option, index) => <div key={option} id={id + "-" + index} role="option" aria-selected={active === index}
-          onMouseDown={event => event.preventDefault()} onClick={() => choose(option)}
-          className={"cursor-pointer px-4 py-3 text-base hover:bg-white/10 " + (active === index ? "bg-white/10" : "")}>{option}</div>)}
-      </div>}
-    </div>
-  );
 }

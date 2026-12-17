@@ -21,7 +21,7 @@ async function allRows(db: Db, table: string, columns = "*") {
 }
 
 export async function readWorkspace(db: Db) {
-  const [customers, bookings, services, addons, bs, ba, meta, contacts, imports, dismissals, hiddenBookings] = await Promise.all([
+  const [customers, bookings, services, addons, bs, ba, meta, contacts, imports, dismissals, hiddenBookings, archivedClients] = await Promise.all([
     allRows(db, "customer", "id,full_name,email,phone"),
     allRows(db, "booking", "id,customer_id,preferred_at,status,vehicle_info,notes"),
     allRows(db, "service", "id,name,base_price,duration_min,active"),
@@ -33,7 +33,9 @@ export async function readWorkspace(db: Db) {
     allRows(db, "testing_client_imports", "id,status,payload,candidate_ids"),
     allRows(db, "testing_client_review_dismissals", "first_id,second_id"),
     allRows(db, "testing_hidden_bookings", "booking_id"),
+    allRows(db, "testing_archived_clients", "client_id"),
   ]);
+  const archivedIds = new Set(archivedClients.map((row) => row.client_id));
   const hiddenIds = new Set(hiddenBookings.map((row) => row.booking_id));
   const metadata = new Map<string, any>(meta.map((m) => [m.kind + ":" + m.entity_id, m.payload]));
   const catalog: CatalogItem[] = meta.filter((m) => m.kind === "catalog" && m.payload?.testingManaged).map((m) => ({
@@ -47,9 +49,10 @@ export async function readWorkspace(db: Db) {
     const latest = bookings.filter((b) => b.customer_id === c.id && b.vehicle_info).sort((a, b) => b.preferred_at.localeCompare(a.preferred_at))[0];
     const vehicle = extra?.vehicle ?? latest?.vehicle_info ?? "";
     const aliases = contacts.filter((contact) => contact.client_id === c.id);
-    return { id: c.id, name: c.full_name ?? "", email: c.email ?? "", phone: c.phone ?? "", deleted: !!extra?.deleted,
-      emails: aliases.filter((a) => a.kind === "email").map((a) => a.value),
-      phones: aliases.filter((a) => a.kind === "phone").map((a) => a.value), vehicle,
+    return { id: c.id, name: c.full_name ?? "", email: extra?.reentry ? (extra.email ?? "") : (c.email ?? ""), phone: extra?.reentry ? (extra.phone ?? "") : (c.phone ?? ""),
+      reentry: !!extra?.reentry, deleted: !!extra?.deleted, archived: archivedIds.has(c.id),
+      emails: extra?.reentry ? (extra.emails ?? []) : aliases.filter((a) => a.kind === "email").map((a) => a.value),
+      phones: extra?.reentry ? (extra.phones ?? []) : aliases.filter((a) => a.kind === "phone").map((a) => a.value), vehicle,
       profession: extra?.profession ?? "", vehicles: extra?.vehicles ?? (vehicle ? [{ id: "legacy-" + c.id, name: vehicle, color: "", plate: "", notes: "" }] : []) };
   });
   const result: AdminBooking[] = bookings.filter((b) => ["pending", "confirmed", "completed"].includes(String(b.status).toLowerCase())).map((b) => {
@@ -98,7 +101,7 @@ export function employeeProjection(data: AdminData): AdminData {
 }
 
 const vehicleSchema = z.object({ id: z.string().min(1), name: z.string().max(200), color: z.string().max(100), plate: z.string().max(100), notes: z.string().max(5000) });
-const clientSchema = z.object({ id: z.string().min(1), name: z.string().min(1).max(200),
+const clientSchema = z.object({ reentry: z.boolean().optional(), id: z.string().min(1), name: z.string().min(1).max(200),
   email: z.union([z.string().email().max(320), z.literal("")]).transform((value) => value || null),
   phone: z.string().max(100), emails: z.array(z.string().email().max(320)).max(100).optional(),
   phones: z.array(z.string().min(1).max(100)).max(100).optional(),

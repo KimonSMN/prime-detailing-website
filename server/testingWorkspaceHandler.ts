@@ -21,13 +21,29 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     const body = z.object({ changes: z.unknown().optional(), employee: employeeSchema.optional(), previousEmployee: employeeSchema.optional(),
       review: z.object({ action: z.enum(["merge", "dismiss", "resolve_import", "keep_import_separate"]), source: z.string().uuid(), target: z.string().uuid() }).optional(),
+      clientArchive: z.object({ action: z.enum(["restore", "restore_all", "promote_reentry"]), id: z.string().uuid().optional() }).optional(),
+      deleteCompleted: z.string().uuid().optional(),
       visibility: z.object({ action: z.enum(["restore", "restore_all"]), id: z.string().uuid().optional() }).optional(),
       quickEntry: z.object({ id: z.string().uuid(), name: z.string().trim().min(1).max(200), vehicle: z.string().trim().min(1).max(200),
         phone: z.string().trim().max(100), email: z.union([z.string().email().max(320), z.literal("")]),
         date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), price: z.number().finite().nonnegative(), tip: z.number().finite().nonnegative(),
-        service: z.string().trim().max(200), serviceId: z.string().uuid().optional() }).optional() }).parse(req.body);
-    if ([body.review, body.visibility, body.quickEntry, body.changes, body.employee].filter((v) => v !== undefined).length !== 1)
+        service: z.string().trim().max(200), serviceId: z.string().uuid().optional(), reentry: z.boolean().optional() }).optional() }).parse(req.body);
+    if ([body.review, body.visibility, body.quickEntry, body.clientArchive, body.deleteCompleted, body.changes, body.employee].filter((v) => v !== undefined).length !== 1)
       return res.status(400).json({ error: "Provide one update." });
+    if (body.clientArchive || body.deleteCompleted) {
+      if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
+      if (body.clientArchive?.action === "restore" && !body.clientArchive.id) return res.status(400).json({ error: "Client ID required." });
+      const { error } = body.clientArchive?.action === "promote_reentry"
+        ? await db.rpc("testing_promote_reentry_clients")
+        : body.clientArchive
+          ? await db.rpc("testing_client_archive", { p_action: body.clientArchive.action, p_id: body.clientArchive.id ?? null })
+          : await db.rpc("testing_delete_completed_booking", { p_id: body.deleteCompleted });
+      if (error?.message.includes("Re-entry contact conflict") || error?.code === "23505")
+        return res.status(409).json({ error: "Some re-entry contacts still match existing clients. Resolve those records before activating the group." });
+      if (error?.message.includes("no longer completed")) return res.status(409).json({ error: "This booking is no longer completed. Refresh and try again." });
+      if (error) throw error;
+      return res.status(200).json({ ok: true });
+    }
     if (body.visibility || body.quickEntry) {
       if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
       if (body.visibility) {
@@ -42,7 +58,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           id: v.id, clientId, serviceId: v.serviceId, service: v.service || "Unspecified service", addons: [], date: v.date, time: "12:00",
           price: v.price, tip: v.tip, duration: "Not recorded", status: "Completed", receipt: false, notes: "", suppressEmail: true, dateOnly: true, vehicleName: v.vehicle,
         } }], db))[0];
-        const { error } = await db.rpc("testing_log_completed_booking", { p_client: { id: clientId, name: v.name, email: v.email, phone: v.phone,
+        if (v.reentry && !v.date.startsWith("2026-")) return res.status(400).json({ error: "Re-entry dates must be in 2026." });
+        const { error } = await db.rpc(v.reentry ? "testing_log_reentry_booking" : "testing_log_completed_booking", { p_client: { id: clientId, name: v.name, email: v.email, phone: v.phone,
           vehicle: v.vehicle, vehicleId: randomUUID() }, p_booking: booking.value });
         if (error?.message.includes("Conflicting client contacts")) return res.status(409).json({ error: "The phone and email match different clients. Check the contact details before saving." });
         if (error) throw error;

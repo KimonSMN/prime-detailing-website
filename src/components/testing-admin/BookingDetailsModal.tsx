@@ -10,8 +10,8 @@ type Addon = { id: string; name: string; price: number };
 const card = "rounded-md border border-[#303030] bg-[#1a1b1b] p-4";
 const label = "text-xs uppercase text-[#999]";
 
-export function BookingDetailsModal({ booking, data, setData, onClose }: {
-  booking: AdminBooking; data: AdminData; setData: Dispatch<SetStateAction<AdminData>>; onClose: () => void;
+export function BookingDetailsModal({ booking, data, setData, onClose, onDeleteCompleted }: {
+  booking: AdminBooking; data: AdminData; setData: Dispatch<SetStateAction<AdminData>>; onClose: () => void; onDeleteCompleted?: (id: string) => Promise<void>;
 }) {
   const client = data.clients.find((c) => c.id === booking.clientId);
   const [draft, setDraft] = useState(booking);
@@ -24,6 +24,17 @@ export function BookingDetailsModal({ booking, data, setData, onClose }: {
   }));
   const [newAddon, setNewAddon] = useState("");
   const [error, setError] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  async function deleteCompleted() {
+    setDeleting(true); setError("");
+    try {
+      if (onDeleteCompleted) await onDeleteCompleted(booking.id);
+      else setData((d) => ({ ...d, bookings: d.bookings.filter((b) => b.id !== booking.id) }));
+      onClose();
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not delete the booking."); }
+    finally { setDeleting(false); }
+  }
   const minutes = Math.round(Number(hours) * 60);
   const validMinutes = Number.isFinite(minutes) && minutes > 0 && minutes <= 100000;
   const overlaps = validMinutes ? bookingOverlapCount({ ...draft, estimatedMinutes: minutes }, data.bookings) : 0;

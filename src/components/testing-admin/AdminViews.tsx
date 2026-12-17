@@ -2,7 +2,7 @@ import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { addDays, format, parseISO, startOfMonth, subMonths, subWeeks } from "date-fns";
 import { Download, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { type AdminData, type AdminBooking, type AdminClient, type CatalogItem, type QuickCompletedEntry, type BookingVisibilityAction, bookingVehicle, clientVehicles, dateKey, makeId, money, todayKey } from "@/lib/testingAdminData";
+import { type AdminData, type AdminBooking, type AdminClient, type CatalogItem, type QuickCompletedEntry, type BookingVisibilityAction, type ClientArchiveAction, bookingVehicle, clientVehicles, dateKey, makeId, money, todayKey } from "@/lib/testingAdminData";
 import { control, Empty, Field, heading, Modal, panel, primary, secondary, StatusBadge } from "./AdminUI";
 import { ClientEditor, ClientProfileModal } from "./ClientDetailsModal";
 import { ArchiveEntryForm } from "./ArchiveEntryForm";
@@ -101,9 +101,10 @@ function exportArchive(data: AdminData) {
   URL.revokeObjectURL(url);
 }
 
-export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility }: ViewProps & {
+export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility, onDeleteCompleted }: ViewProps & {
   onNew: () => void; onQuickEntry?: (entry: QuickCompletedEntry) => Promise<void>;
   onVisibility?: (action: BookingVisibilityAction) => Promise<void>;
+  onDeleteCompleted?: (id: string) => Promise<void>;
 }) {
   const [tab, setTab] = useState<"active" | "archive">("active");
   const [search, setSearch] = useState("");
@@ -127,7 +128,7 @@ export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility 
   async function saveQuick(entry: QuickCompletedEntry) {
     if (onQuickEntry) await onQuickEntry(entry);
     else {
-      const matches = matchingClients(data.clients, entry.email, entry.phone);
+      const matches = matchingClients(data.clients.filter((c) => !!c.reentry === !!entry.reentry && (entry.reentry || !c.archived)), entry.email, entry.phone);
       if (matches.length > 1) throw new Error("The phone and email match different clients.");
       const existing = matches[0];
       const clientId = existing?.id ?? makeId();
@@ -138,7 +139,7 @@ export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility 
       const client = existing ? { ...existing, phone: existing.phone || entry.phone, email: existing.email || entry.email,
         phones: [...new Set([...(existing.phones ?? []), entry.phone].filter(Boolean))],
         emails: [...new Set([...(existing.emails ?? []), entry.email].filter(Boolean))], vehicles: updatedVehicles }
-        : { id: clientId, name: entry.name, phone: entry.phone, email: entry.email, vehicle: entry.vehicle, vehicles: updatedVehicles };
+        : { id: clientId, name: entry.name, phone: entry.phone, email: entry.email, vehicle: entry.vehicle, vehicles: updatedVehicles, reentry: !!entry.reentry };
       const booking: AdminBooking = { id: entry.id, clientId, vehicleId: vehicle.id, vehicleName: entry.vehicle,
         service: entry.service || "Not recorded", serviceId: entry.serviceId, date: entry.date, time: "12:00",
         dateOnly: true, price: entry.price, tip: entry.tip, duration: "Not recorded", status: "Completed",
@@ -208,19 +209,37 @@ export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility 
       {quickOpen && <ArchiveEntryForm data={data} onClose={() => setQuickOpen(false)} onSave={saveQuick} />}
     </>}
     {selectedBooking && data.bookings.find((b) => b.id === selectedBooking) && <BookingDetailsModal
-      booking={data.bookings.find((b) => b.id === selectedBooking)!} data={data} setData={setData}
+      booking={data.bookings.find((b) => b.id === selectedBooking)!} data={data} setData={setData} onDeleteCompleted={onDeleteCompleted}
       onClose={() => setSelectedBooking(null)} />}
     {deleting && <Modal title="Delete booking?" onClose={() => setDeleting(null)}><p className="mb-5 text-sm text-[#aaa]">This removes the booking from this demo session.</p>
       <button className={primary} onClick={() => { setData((d) => ({ ...d, bookings: d.bookings.filter((b) => b.id !== deleting.id) })); setDeleting(null); }}>Delete booking</button></Modal>}
   </>;
 }
 
-export function ClientsView({ data, setData }: ViewProps) {
+export function ClientsView({ data, setData, onClientArchive, onDeleteCompleted }: ViewProps & {
+  onClientArchive?: (action: ClientArchiveAction) => Promise<void>; onDeleteCompleted?: (id: string) => Promise<void>;
+}) {
+  const [archived, setArchived] = useState(false);
+  const [archiveBusy, setArchiveBusy] = useState(false);
+  const [archiveError, setArchiveError] = useState("");
+  const [confirmPromote, setConfirmPromote] = useState(false);
+  const reentryCount = data.clients.filter((c) => c.reentry && !c.deleted).length;
+  async function restoreClient(action: ClientArchiveAction) {
+    setArchiveBusy(true); setArchiveError("");
+    try {
+      if (onClientArchive) await onClientArchive(action);
+      else setData((d) => ({ ...d, clients: d.clients.map((c) => action.action === "promote_reentry" ? { ...c, reentry: false }
+        : action.action === "restore_all" || c.id === action.id ? { ...c, archived: false } : c) }));
+      if (action.action === "restore_all") setArchived(false);
+      if (action.action === "promote_reentry") setConfirmPromote(false);
+    } catch (e) { setArchiveError(e instanceof Error ? e.message : "Could not restore client."); }
+    finally { setArchiveBusy(false); }
+  }
   const [search, setSearch] = useState("");
   const [adding, setAdding] = useState(false);
   const [selectedClient, setSelectedClient] = useState<string | null>(null);
   const [selectedBooking, setSelectedBooking] = useState<string | null>(null);
-  const clients = data.clients.filter((client) => !client.deleted).map((client) => {
+  const clients = data.clients.filter((client) => !client.deleted && !!client.archived === archived).map((client) => {
     const visits = data.bookings.filter((b) => b.clientId === client.id && b.status === "Completed" && !b.hidden).sort((a, b) => b.date.localeCompare(a.date));
     const revenue = visits.reduce((sum, b) => sum + b.price, 0);
     return { client, visits, revenue };
@@ -229,24 +248,38 @@ export function ClientsView({ data, setData }: ViewProps) {
   const booking = data.bookings.find((b) => b.id === selectedBooking);
   return <>
     <h1 className={heading}>Clients Overview</h1>
+    <div className="mt-5 flex flex-wrap gap-2">
+      <button onClick={() => setArchived(false)} className={!archived ? secondary : "px-3 py-2 text-sm text-[#999]"}>Active clients</button>
+      <button onClick={() => setArchived(true)} className={archived ? secondary : "px-3 py-2 text-sm text-[#999]"}>Archived clients ({data.clients.filter((c) => c.archived && !c.deleted).length})</button>
+      {archived && <button disabled={archiveBusy} onClick={() => restoreClient({ action: "restore_all" })} className={secondary}>Restore all</button>}
+      {!archived && reentryCount > 0 && <button onClick={() => setConfirmPromote(!confirmPromote)} className={secondary}>Activate 2026 group</button>}
+    </div>
+    {confirmPromote && !archived && <div className="mt-4 rounded-md border border-amber-500/30 p-4 text-sm">
+      <p>Activate the {reentryCount} re-entered clients for normal contact matching? First review the group and remove or resolve conflicting legacy profiles. This will not delete any clients.</p>
+      <div className="mt-3 flex gap-2"><button disabled={archiveBusy} onClick={() => restoreClient({ action: "promote_reentry" })} className={primary}>Confirm activation</button>
+        <button onClick={() => setConfirmPromote(false)} className={secondary}>Cancel</button></div>
+    </div>}
+    {archiveError && <p role="alert" className="mt-3 text-sm text-red-400">{archiveError}</p>}
     <div className="my-7 flex flex-wrap gap-3">
       <label className={control + " flex min-w-52 flex-1 items-center gap-2"}><Search size={16} /><input placeholder="Search by client name, vehicle, or phone..." value={search} onChange={(e) => setSearch(e.target.value)} className="w-full bg-transparent outline-none" /></label>
-      <button onClick={() => setAdding(true)} className={secondary}><Plus size={16} /> Add client</button>
+      {!archived && <button onClick={() => setAdding(true)} className={secondary}><Plus size={16} /> Add client</button>}
     </div>
     <div className={panel + " overflow-x-auto"}><table className="w-full min-w-[650px] text-left text-sm">
-      <thead className="text-xs uppercase text-[#999]"><tr>{["Full name", "Vehicles", "Visits", "Lifetime revenue", "Average ticket", "Last visit"].map((s) => <th key={s} className="px-4 py-4">{s}</th>)}</tr></thead>
+      <thead className="text-xs uppercase text-[#999]"><tr>{["Full name", "Vehicles", "Visits", "Lifetime revenue", "Average ticket", "Last visit", ...(archived ? [""] : [])].map((s) => <th key={s} className="px-4 py-4">{s}</th>)}</tr></thead>
       <tbody>{clients.map(({ client, visits, revenue }) => <tr key={client.id} onClick={() => setSelectedClient(client.id)} className="cursor-pointer border-t border-[#303030] hover:bg-[#292929]">
         <td className="px-4 py-3"><button onClick={(e) => { e.stopPropagation(); setSelectedClient(client.id); }} className="text-left font-medium hover:underline">{client.name}</button><p className="text-xs text-[#999]">{client.email}</p>
+          {client.reentry && <span className="text-xs text-sky-400">2026 re-entry</span>}
           {!client.email && !phoneKey(client.phone) && !client.emails?.some(Boolean) && !client.phones?.some((p) => !!phoneKey(p)) && <span className="text-xs text-amber-400">Missing contact</span>}</td>
         <td className="px-4 text-[#aaa]">{clientVehicles(client).length}</td><td className="px-4">{visits.length}</td><td className="px-4">{money(revenue)}</td>
         <td className="px-4">{money(visits.length ? revenue / visits.length : 0)}</td><td className="px-4 text-[#aaa]">{visits[0] ? displayDate(visits[0].date) : "—"}</td>
+        {archived && <td className="px-4"><button disabled={archiveBusy} className="text-sky-400 hover:text-white" onClick={(e) => { e.stopPropagation(); restoreClient({ action: "restore", id: client.id }); }}>Restore</button></td>}
       </tr>)}</tbody>
     </table>{!clients.length && <Empty>No matching clients.</Empty>}</div>
     {adding && <ClientEditor client={null} onClose={() => setAdding(false)} onSave={(client) => {
       setData((d) => ({ ...d, clients: [...d.clients, client] })); setAdding(false); setSelectedClient(client.id);
     }} />}
     {selectedClient && !booking && <ClientProfileModal clientId={selectedClient} data={data} setData={setData} onClose={() => setSelectedClient(null)} onOpenBooking={setSelectedBooking} />}
-    {booking && <BookingDetailsModal booking={booking} data={data} setData={setData} onClose={() => setSelectedBooking(null)} />}
+    {booking && <BookingDetailsModal booking={booking} data={data} setData={setData} onDeleteCompleted={onDeleteCompleted} onClose={() => setSelectedBooking(null)} />}
   </>;
 }
 

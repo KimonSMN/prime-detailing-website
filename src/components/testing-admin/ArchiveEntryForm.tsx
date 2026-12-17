@@ -7,10 +7,10 @@ export function ArchiveEntryForm({ data, onClose, onSave }: {
   data: AdminData; onClose: () => void; onSave: (entry: QuickCompletedEntry) => Promise<void>;
 }) {
   const [id] = useState(makeId);
-  const [form, setForm] = useState({ name: "", vehicle: "", phone: "", email: "", date: todayKey(), price: "", tip: "", service: "" });
+  const [form, setForm] = useState({ name: "", vehicle: "", phone: "", email: "", date: todayKey(), price: "", tip: "", service: "", reentry: true });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const matches = matchingClients(data.clients, form.email, form.phone);
+  const matches = matchingClients(data.clients.filter((c) => !!c.reentry === form.reentry && (form.reentry || !c.archived)), form.email, form.phone);
   const update = (key: keyof typeof form, value: string) => setForm((f) => ({ ...f, [key]: value }));
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -21,7 +21,7 @@ export function ArchiveEntryForm({ data, onClose, onSave }: {
     const selected = data.catalog.find((c) => c.type === "service" && c.name.toLowerCase() === service.toLowerCase());
     try {
       await onSave({ id, name: form.name.trim(), vehicle: form.vehicle.trim(), phone: phoneKey(form.phone), email: emailKey(form.email),
-        date: form.date, price: Number(form.price), tip: Number(form.tip || 0), service, serviceId: selected?.id });
+        date: form.date, price: Number(form.price), tip: Number(form.tip || 0), service, serviceId: selected?.id, reentry: form.reentry });
       onClose();
     } catch (e) { setError(e instanceof Error ? e.message : "Could not save this booking."); }
     finally { setBusy(false); }
@@ -41,6 +41,10 @@ export function ArchiveEntryForm({ data, onClose, onSave }: {
         <Field label="Price paid (€)"><input type="number" min="0" step="0.01" required value={form.price} onChange={(e) => update("price", e.target.value)} className={control} /></Field>
         <Field label="Tip (€)"><input type="number" min="0" step="0.01" placeholder="0" value={form.tip} onChange={(e) => update("tip", e.target.value)} className={control} /></Field>
       </div>
+      <label className="flex items-start gap-3 rounded-md border border-[#383838] p-3 text-sm">
+        <input type="checkbox" checked={form.reentry} onChange={(e) => setForm((f) => ({ ...f, reentry: e.target.checked }))} className="mt-1" />
+        <span>Keep in new 2026 client group<span className="mt-1 block text-xs text-[#aaa]">Matches only other re-entered clients. Legacy profiles and confirmed bookings stay separate. Uncheck for other dates or normal client matching.</span></span>
+      </label>
       {matches.length === 1 && <p role="status" className="text-sm text-green-400">Existing client found: {matches[0].name}. This visit and vehicle will be added to their profile.</p>}
       {matches.length > 1 && <p role="alert" className="text-sm text-amber-400">These contact details match different clients. Check the phone and email.</p>}
       {!form.phone && !form.email && <p className="text-xs text-[#aaa]">Without contact details, a new profile will be created and marked for review.</p>}

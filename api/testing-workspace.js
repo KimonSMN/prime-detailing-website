@@ -127,7 +127,7 @@ async function allRows(db, table, columns = "*") {
   }
 }
 async function readWorkspace(db) {
-  const [customers, bookings, services, addons, bs, ba, meta, contacts, imports, dismissals, hiddenBookings] = await Promise.all([
+  const [customers, bookings, services, addons, bs, ba, meta, contacts, imports, dismissals, hiddenBookings, archivedClients] = await Promise.all([
     allRows(db, "customer", "id,full_name,email,phone"),
     allRows(db, "booking", "id,customer_id,preferred_at,status,vehicle_info,notes"),
     allRows(db, "service", "id,name,base_price,duration_min,active"),
@@ -138,8 +138,10 @@ async function readWorkspace(db) {
     allRows(db, "testing_client_contacts", "kind,value,client_id"),
     allRows(db, "testing_client_imports", "id,status,payload,candidate_ids"),
     allRows(db, "testing_client_review_dismissals", "first_id,second_id"),
-    allRows(db, "testing_hidden_bookings", "booking_id")
+    allRows(db, "testing_hidden_bookings", "booking_id"),
+    allRows(db, "testing_archived_clients", "client_id")
   ]);
+  const archivedIds = new Set(archivedClients.map((row) => row.client_id));
   const hiddenIds = new Set(hiddenBookings.map((row) => row.booking_id));
   const metadata = new Map(meta.map((m) => [m.kind + ":" + m.entity_id, m.payload]));
   const catalog = meta.filter((m) => m.kind === "catalog" && m.payload?.testingManaged).map((m) => ({
@@ -163,11 +165,13 @@ async function readWorkspace(db) {
     return {
       id: c.id,
       name: c.full_name ?? "",
-      email: c.email ?? "",
-      phone: c.phone ?? "",
+      email: extra?.reentry ? extra.email ?? "" : c.email ?? "",
+      phone: extra?.reentry ? extra.phone ?? "" : c.phone ?? "",
+      reentry: !!extra?.reentry,
       deleted: !!extra?.deleted,
-      emails: aliases.filter((a) => a.kind === "email").map((a) => a.value),
-      phones: aliases.filter((a) => a.kind === "phone").map((a) => a.value),
+      archived: archivedIds.has(c.id),
+      emails: extra?.reentry ? extra.emails ?? [] : aliases.filter((a) => a.kind === "email").map((a) => a.value),
+      phones: extra?.reentry ? extra.phones ?? [] : aliases.filter((a) => a.kind === "phone").map((a) => a.value),
       vehicle,
       profession: extra?.profession ?? "",
       vehicles: extra?.vehicles ?? (vehicle ? [{ id: "legacy-" + c.id, name: vehicle, color: "", plate: "", notes: "" }] : [])
@@ -252,6 +256,7 @@ function employeeProjection(data) {
 }
 var vehicleSchema = z.object({ id: z.string().min(1), name: z.string().max(200), color: z.string().max(100), plate: z.string().max(100), notes: z.string().max(5e3) });
 var clientSchema = z.object({
+  reentry: z.boolean().optional(),
   id: z.string().min(1),
   name: z.string().min(1).max(200),
   email: z.union([z.string().email().max(320), z.literal("")]).transform((value) => value || null),
@@ -404,6 +409,8 @@ async function handler(req, res) {
       employee: employeeSchema.optional(),
       previousEmployee: employeeSchema.optional(),
       review: z2.object({ action: z2.enum(["merge", "dismiss", "resolve_import", "keep_import_separate"]), source: z2.string().uuid(), target: z2.string().uuid() }).optional(),
+      clientArchive: z2.object({ action: z2.enum(["restore", "restore_all", "promote_reentry"]), id: z2.string().uuid().optional() }).optional(),
+      deleteCompleted: z2.string().uuid().optional(),
       visibility: z2.object({ action: z2.enum(["restore", "restore_all"]), id: z2.string().uuid().optional() }).optional(),
       quickEntry: z2.object({
         id: z2.string().uuid(),
@@ -415,11 +422,22 @@ async function handler(req, res) {
         price: z2.number().finite().nonnegative(),
         tip: z2.number().finite().nonnegative(),
         service: z2.string().trim().max(200),
-        serviceId: z2.string().uuid().optional()
+        serviceId: z2.string().uuid().optional(),
+        reentry: z2.boolean().optional()
       }).optional()
     }).parse(req.body);
-    if ([body.review, body.visibility, body.quickEntry, body.changes, body.employee].filter((v) => v !== void 0).length !== 1)
+    if ([body.review, body.visibility, body.quickEntry, body.clientArchive, body.deleteCompleted, body.changes, body.employee].filter((v) => v !== void 0).length !== 1)
       return res.status(400).json({ error: "Provide one update." });
+    if (body.clientArchive || body.deleteCompleted) {
+      if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
+      if (body.clientArchive?.action === "restore" && !body.clientArchive.id) return res.status(400).json({ error: "Client ID required." });
+      const { error } = body.clientArchive?.action === "promote_reentry" ? await db.rpc("testing_promote_reentry_clients") : body.clientArchive ? await db.rpc("testing_client_archive", { p_action: body.clientArchive.action, p_id: body.clientArchive.id ?? null }) : await db.rpc("testing_delete_completed_booking", { p_id: body.deleteCompleted });
+      if (error?.message.includes("Re-entry contact conflict") || error?.code === "23505")
+        return res.status(409).json({ error: "Some re-entry contacts still match existing clients. Resolve those records before activating the group." });
+      if (error?.message.includes("no longer completed")) return res.status(409).json({ error: "This booking is no longer completed. Refresh and try again." });
+      if (error) throw error;
+      return res.status(200).json({ ok: true });
+    }
     if (body.visibility || body.quickEntry) {
       if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
       if (body.visibility) {
@@ -448,7 +466,8 @@ async function handler(req, res) {
           dateOnly: true,
           vehicleName: v.vehicle
         } }], db))[0];
-        const { error } = await db.rpc("testing_log_completed_booking", { p_client: {
+        if (v.reentry && !v.date.startsWith("2026-")) return res.status(400).json({ error: "Re-entry dates must be in 2026." });
+        const { error } = await db.rpc(v.reentry ? "testing_log_reentry_booking" : "testing_log_completed_booking", { p_client: {
           id: clientId,
           name: v.name,
           email: v.email,

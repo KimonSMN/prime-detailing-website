@@ -25,6 +25,8 @@ export type AdminClient = {
   emails?: string[];
   phones?: string[];
   deleted?: boolean;
+  archived?: boolean;
+  reentry?: boolean;
   vehicle: string;
   profession?: string;
   vehicles?: AdminVehicle[];
@@ -63,7 +65,8 @@ export type AdminData = {
   bookingAddonsUpdated?: boolean;
 };
 export type QuickCompletedEntry = { id: string; name: string; vehicle: string; phone: string; email: string;
-  date: string; price: number; tip: number; service: string; serviceId?: string };
+  date: string; price: number; tip: number; service: string; serviceId?: string; reentry?: boolean };
+export type ClientArchiveAction = { action: "restore" | "restore_all" | "promote_reentry"; id?: string };
 export type BookingVisibilityAction = { action: "restore" | "restore_all"; id?: string };
 
 export const makeId = () => globalThis.crypto?.randomUUID?.() ?? String(Date.now()) + Math.random().toString(36).slice(2);

@@ -78,7 +78,7 @@ export function ClientProfileModal({ clientId, data, setData, onClose, onOpenBoo
   const client = data.clients.find((c) => c.id === clientId);
   if (!client) return null;
   const vehicles = clientVehicles(client);
-  const history = data.bookings.filter((b) => b.clientId === clientId && b.status === "Completed").sort((a, b) => b.date.localeCompare(a.date) || b.time.localeCompare(a.time));
+  const history = data.bookings.filter((b) => b.clientId === clientId && b.status === "Completed" && !b.hidden).sort((a, b) => b.date.localeCompare(a.date) || b.time.localeCompare(a.time));
   const next = data.bookings.filter((b) => b.clientId === clientId && b.status !== "Completed" && b.date >= todayKey()).sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time))[0];
   const revenue = history.reduce((sum, b) => sum + b.price, 0);
   const bookingCount = data.bookings.filter((b) => b.clientId === clientId).length;

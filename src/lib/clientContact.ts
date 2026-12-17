@@ -27,3 +27,9 @@ export function matchingClient<T extends { email: string; phone: string; emails?
   return (e ? clients.find((c) => !c.deleted && [c.email, ...(c.emails ?? [])].some((v) => emailKey(v) === e)) : undefined)
     ?? (p ? clients.find((c) => !c.deleted && [c.phone, ...(c.phones ?? [])].some((v) => phoneKey(v) === p)) : undefined);
 }
+
+export function matchingClients<T extends { email: string; phone: string; emails?: string[]; phones?: string[]; deleted?: boolean }>(clients: T[], email: string, phone: string): T[] {
+  const e = emailKey(email), p = phoneKey(phone);
+  return clients.filter((c) => !c.deleted && ((!!e && [c.email, ...(c.emails ?? [])].some((v) => emailKey(v) === e)) ||
+    (!!p && [c.phone, ...(c.phones ?? [])].some((v) => phoneKey(v) === p))));
+}

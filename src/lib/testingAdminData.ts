@@ -49,6 +49,8 @@ export type AdminBooking = {
   suppressEmail?: boolean;
   vehicleId?: string;
   vehicleName?: string;
+  hidden?: boolean;
+  dateOnly?: boolean;
   addonDetails?: { id: string; name: string; price: number }[];
 };
 export type AdminData = {
@@ -60,6 +62,9 @@ export type AdminData = {
   employeeSamplesAdded?: boolean;
   bookingAddonsUpdated?: boolean;
 };
+export type QuickCompletedEntry = { id: string; name: string; vehicle: string; phone: string; email: string;
+  date: string; price: number; tip: number; service: string; serviceId?: string };
+export type BookingVisibilityAction = { action: "restore" | "restore_all"; id?: string };
 
 export const makeId = () => globalThis.crypto?.randomUUID?.() ?? String(Date.now()) + Math.random().toString(36).slice(2);
 export const dateKey = (date: Date) => format(date, "yyyy-MM-dd");

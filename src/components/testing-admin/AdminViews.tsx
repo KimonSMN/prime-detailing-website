@@ -2,11 +2,12 @@ import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { addDays, format, parseISO, startOfMonth, subMonths, subWeeks } from "date-fns";
 import { Download, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { type AdminData, type AdminBooking, type AdminClient, type CatalogItem, bookingVehicle, clientVehicles, dateKey, makeId, money, todayKey } from "@/lib/testingAdminData";
+import { type AdminData, type AdminBooking, type AdminClient, type CatalogItem, type QuickCompletedEntry, type BookingVisibilityAction, bookingVehicle, clientVehicles, dateKey, makeId, money, todayKey } from "@/lib/testingAdminData";
 import { control, Empty, Field, heading, Modal, panel, primary, secondary, StatusBadge } from "./AdminUI";
 import { ClientEditor, ClientProfileModal } from "./ClientDetailsModal";
+import { ArchiveEntryForm } from "./ArchiveEntryForm";
 import { BookingDetailsModal } from "./BookingDetailsModal";
-import { formatPhone, phoneKey } from "@/lib/clientContact";
+import { formatPhone, phoneKey, matchingClients } from "@/lib/clientContact";
 import { durationLabelMinutes } from "@/lib/bookingSchedule";
 import { ClientReviewQueue, type ReviewHandler } from "./ClientReviewQueue";
 
@@ -21,7 +22,7 @@ const displayTime = (time: string) => {
 export function Dashboard({ data, onBookings }: { data: AdminData; onBookings: () => void }) {
   const [period, setPeriod] = useState<"Weeks" | "Months">("Weeks");
   const now = new Date();
-  const completed = data.bookings.filter((booking) => booking.status === "Completed");
+  const completed = data.bookings.filter((booking) => booking.status === "Completed" && !booking.hidden);
   const monthStart = dateKey(startOfMonth(now));
   const monthBookings = completed.filter((booking) => booking.date >= monthStart && booking.date <= todayKey());
   const revenue = monthBookings.reduce((sum, booking) => sum + booking.price, 0);
@@ -89,7 +90,7 @@ export function Dashboard({ data, onBookings }: { data: AdminData; onBookings: (
 
 function exportArchive(data: AdminData) {
   const rows = [["Full name", "Vehicle", "Price paid", "Tip", "Date", "Phone", "Email", "Receipt"],
-    ...data.bookings.filter((b) => b.status === "Completed").map((b) => {
+    ...data.bookings.filter((b) => b.status === "Completed" && !b.hidden).map((b) => {
       const client = clientFor(data, b.clientId);
       return [client?.name ?? "", bookingVehicle(data, b), String(b.price), String(b.tip ?? 0), b.date, formatPhone(client?.phone), client?.email ?? "", b.receipt ? "Yes" : "No"];
     })];
@@ -100,17 +101,59 @@ function exportArchive(data: AdminData) {
   URL.revokeObjectURL(url);
 }
 
-export function BookingsView({ data, setData, onNew }: ViewProps & { onNew: () => void }) {
+export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility }: ViewProps & {
+  onNew: () => void; onQuickEntry?: (entry: QuickCompletedEntry) => Promise<void>;
+  onVisibility?: (action: BookingVisibilityAction) => Promise<void>;
+}) {
   const [tab, setTab] = useState<"active" | "archive">("active");
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("All");
   const [deleting, setDeleting] = useState<AdminBooking | null>(null);
   const [selectedBooking, setSelectedBooking] = useState<string | null>(null);
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [showHidden, setShowHidden] = useState(false);
+  const [visibilityBusy, setVisibilityBusy] = useState(false);
+  const [visibilityError, setVisibilityError] = useState("");
+  async function restore(action: BookingVisibilityAction) {
+    setVisibilityBusy(true); setVisibilityError("");
+    try {
+      if (onVisibility) await onVisibility(action);
+      else setData((d) => ({ ...d, bookings: d.bookings.map((b) =>
+        action.action === "restore_all" || b.id === action.id ? { ...b, hidden: false } : b) }));
+      if (action.action === "restore_all") setShowHidden(false);
+    } catch (e) { setVisibilityError(e instanceof Error ? e.message : "Could not restore bookings."); }
+    finally { setVisibilityBusy(false); }
+  }
+  async function saveQuick(entry: QuickCompletedEntry) {
+    if (onQuickEntry) await onQuickEntry(entry);
+    else {
+      const matches = matchingClients(data.clients, entry.email, entry.phone);
+      if (matches.length > 1) throw new Error("The phone and email match different clients.");
+      const existing = matches[0];
+      const clientId = existing?.id ?? makeId();
+      const vehicles = existing ? clientVehicles(existing) : [];
+      const vehicle = vehicles.find((v) => v.name.trim().toLowerCase() === entry.vehicle.toLowerCase())
+        ?? { id: makeId(), name: entry.vehicle, color: "", plate: "", notes: "" };
+      const updatedVehicles = vehicles.some((v) => v.id === vehicle.id) ? vehicles : [...vehicles, vehicle];
+      const client = existing ? { ...existing, phone: existing.phone || entry.phone, email: existing.email || entry.email,
+        phones: [...new Set([...(existing.phones ?? []), entry.phone].filter(Boolean))],
+        emails: [...new Set([...(existing.emails ?? []), entry.email].filter(Boolean))], vehicles: updatedVehicles }
+        : { id: clientId, name: entry.name, phone: entry.phone, email: entry.email, vehicle: entry.vehicle, vehicles: updatedVehicles };
+      const booking: AdminBooking = { id: entry.id, clientId, vehicleId: vehicle.id, vehicleName: entry.vehicle,
+        service: entry.service || "Not recorded", serviceId: entry.serviceId, date: entry.date, time: "12:00",
+        dateOnly: true, price: entry.price, tip: entry.tip, duration: "Not recorded", status: "Completed",
+        receipt: false, notes: "", addons: [] };
+      setData((d) => ({ ...d, clients: existing ? d.clients.map((c) => c.id === clientId ? client : c) : [...d.clients, client],
+        bookings: [...d.bookings, booking] }));
+    }
+    setShowHidden(false); setSearch("");
+  }
   const active = data.bookings.filter((b) => b.status !== "Completed");
-  const completed = data.bookings.filter((b) => b.status === "Completed");
+  const completed = data.bookings.filter((b) => b.status === "Completed" && !b.hidden);
+  const hidden = data.bookings.filter((b) => b.status === "Completed" && b.hidden);
   const matches = (b: AdminBooking) => [clientFor(data, b.clientId)?.name, bookingVehicle(data, b), b.service].join(" ").toLowerCase().includes(search.toLowerCase());
   const shown = active.filter((b) => matches(b) && (filter === "All" || b.status === filter)).sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
-  const archive = completed.filter(matches).sort((a, b) => b.date.localeCompare(a.date));
+  const archive = (showHidden ? hidden : completed).filter(matches).sort((a, b) => b.date.localeCompare(a.date));
   const months = [...new Set(archive.map((b) => b.date.slice(0, 7)))];
   return <>
     <h1 className={heading}>Bookings &amp; Revenue Hub</h1>
@@ -139,7 +182,16 @@ export function BookingsView({ data, setData, onNew }: ViewProps & { onNew: () =
         {!shown.length && <Empty>No matching bookings.</Empty>}
       </div>
     </> : <>
-      <div className="my-5 flex flex-wrap gap-3"><input placeholder="Search completed bookings..." value={search} onChange={(e) => setSearch(e.target.value)} className={control + " flex-1"} /><button onClick={() => exportArchive(data)} className={secondary}><Download size={16} /> Export CSV</button></div>
+      <div className="my-5 flex flex-wrap gap-3">
+        <input placeholder="Search completed bookings..." value={search} onChange={(e) => setSearch(e.target.value)} className={control + " min-w-48 flex-1"} />
+        <button onClick={() => setShowHidden(!showHidden)} className={secondary}>{showHidden ? "Back to archive" : `Hidden bookings (${hidden.length})`}</button>
+        {showHidden ? <button disabled={visibilityBusy} onClick={() => restore({ action: "restore_all" })} className={secondary}>Restore all</button> : <>
+          <button onClick={() => exportArchive(data)} className={secondary}><Download size={16} /> Export CSV</button>
+          <button onClick={() => setQuickOpen(true)} className={primary}><Plus size={16} /> Add completed booking</button>
+        </>}
+      </div>
+      {visibilityError && <p role="alert" className="mb-4 text-sm text-red-400">{visibilityError}</p>}
+      {showHidden && <p className="mb-4 text-sm text-[#aaa]">Hidden bookings remain stored and can be restored at any time.</p>}
       {months.map((month) => {
         const entries = archive.filter((b) => b.date.startsWith(month));
         return <details key={month} open className={panel + " mb-5 overflow-x-auto"}>
@@ -148,11 +200,12 @@ export function BookingsView({ data, setData, onNew }: ViewProps & { onNew: () =
             <tbody>{entries.map((b) => { const client = clientFor(data, b.clientId); return <tr key={b.id} onClick={() => setSelectedBooking(b.id)} className="cursor-pointer border-t border-[#303030] hover:bg-[#292929]">
               <td className="px-4 py-3"><button className="text-left font-medium hover:underline" onClick={(e) => { e.stopPropagation(); setSelectedBooking(b.id); }}>{client?.name ?? "Unknown client"}</button></td>
               {[bookingVehicle(data, b), money(b.price), money(b.tip ?? 0), displayDate(b.date), formatPhone(client?.phone), client?.email, b.receipt ? "Yes" : "No"].map((value, i) => <td key={i} className="px-4 py-3 text-[#ccc]">{value}</td>)}
-              <td className="px-4"><button aria-label="Edit completed booking" onClick={(e) => { e.stopPropagation(); setSelectedBooking(b.id); }}><Pencil size={15} /></button></td>
+              <td className="px-4">{showHidden ? <button disabled={visibilityBusy} className="text-sm text-sky-400 hover:text-white" onClick={(e) => { e.stopPropagation(); restore({ action: "restore", id: b.id }); }}>Restore</button> : <button aria-label="Edit completed booking" onClick={(e) => { e.stopPropagation(); setSelectedBooking(b.id); }}><Pencil size={15} /></button>}</td>
             </tr>; })}</tbody></table>
         </details>;
       })}
-      {!months.length && <Empty>No completed bookings.</Empty>}
+      {!months.length && <Empty>{showHidden ? "No hidden bookings." : "No completed bookings."}</Empty>}
+      {quickOpen && <ArchiveEntryForm data={data} onClose={() => setQuickOpen(false)} onSave={saveQuick} />}
     </>}
     {selectedBooking && data.bookings.find((b) => b.id === selectedBooking) && <BookingDetailsModal
       booking={data.bookings.find((b) => b.id === selectedBooking)!} data={data} setData={setData}
@@ -168,7 +221,7 @@ export function ClientsView({ data, setData }: ViewProps) {
   const [selectedClient, setSelectedClient] = useState<string | null>(null);
   const [selectedBooking, setSelectedBooking] = useState<string | null>(null);
   const clients = data.clients.filter((client) => !client.deleted).map((client) => {
-    const visits = data.bookings.filter((b) => b.clientId === client.id && b.status === "Completed").sort((a, b) => b.date.localeCompare(a.date));
+    const visits = data.bookings.filter((b) => b.clientId === client.id && b.status === "Completed" && !b.hidden).sort((a, b) => b.date.localeCompare(a.date));
     const revenue = visits.reduce((sum, b) => sum + b.price, 0);
     return { client, visits, revenue };
   }).filter(({ client }) => [client.name, ...clientVehicles(client).map((v) => v.name), client.phone, client.email].join(" ").toLowerCase().includes(search.toLowerCase()) ||

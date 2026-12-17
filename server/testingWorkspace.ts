@@ -21,7 +21,7 @@ async function allRows(db: Db, table: string, columns = "*") {
 }
 
 export async function readWorkspace(db: Db) {
-  const [customers, bookings, services, addons, bs, ba, meta, contacts, imports, dismissals] = await Promise.all([
+  const [customers, bookings, services, addons, bs, ba, meta, contacts, imports, dismissals, hiddenBookings] = await Promise.all([
     allRows(db, "customer", "id,full_name,email,phone"),
     allRows(db, "booking", "id,customer_id,preferred_at,status,vehicle_info,notes"),
     allRows(db, "service", "id,name,base_price,duration_min,active"),
@@ -32,7 +32,9 @@ export async function readWorkspace(db: Db) {
     allRows(db, "testing_client_contacts", "kind,value,client_id"),
     allRows(db, "testing_client_imports", "id,status,payload,candidate_ids"),
     allRows(db, "testing_client_review_dismissals", "first_id,second_id"),
+    allRows(db, "testing_hidden_bookings", "booking_id"),
   ]);
+  const hiddenIds = new Set(hiddenBookings.map((row) => row.booking_id));
   const metadata = new Map<string, any>(meta.map((m) => [m.kind + ":" + m.entity_id, m.payload]));
   const catalog: CatalogItem[] = meta.filter((m) => m.kind === "catalog" && m.payload?.testingManaged).map((m) => ({
     id: m.entity_id, type: m.payload.type, name: m.payload.name, description: m.payload.description ?? "",
@@ -72,7 +74,8 @@ export async function readWorkspace(db: Db) {
       duration: extra.duration ?? (service ? String(service.duration_min ?? 0) + " minutes" : "Custom"),
       status: status === "completed" ? "Completed" : status === "confirmed" ? "Confirmed" : "Pending",
       receipt: !!extra.receipt, notes: b.notes ?? "", assignedTo: extra.assignedTo, workStatus: extra.workStatus,
-      estimatedMinutes: extra.estimatedMinutes ?? workMinutes, tip: extra.tip ?? 0, vehicleId: extra.vehicleId, vehicleName: b.vehicle_info ?? extra.vehicleName };
+      estimatedMinutes: extra.estimatedMinutes ?? workMinutes, tip: extra.tip ?? 0, vehicleId: extra.vehicleId, vehicleName: b.vehicle_info ?? extra.vehicleName,
+      hidden: status === "completed" && hiddenIds.has(b.id), dateOnly: !!extra.dateOnly };
   });
   const employee: EmployeeData = metadata.get("employee:Haris") ?? emptyEmployee();
   const clientImportReviews = imports.filter((i) => i.status === "pending").map((i) => ({
@@ -84,7 +87,7 @@ export async function readWorkspace(db: Db) {
 }
 
 export function employeeProjection(data: AdminData): AdminData {
-  const bookings = data.bookings.filter((b) => b.assignedTo && b.status !== "Pending");
+  const bookings = data.bookings.filter((b) => !b.hidden && b.assignedTo && b.status !== "Pending");
   const clients = bookings.map((b) => ({ id: "vehicle-" + b.id, name: "", email: "", phone: "", vehicle: b.vehicleName ??
     data.clients.find((c) => c.id === b.clientId)?.vehicle ?? "Vehicle not set" }));
   return { catalog: [], clients, bookings: bookings.map((b) => ({
@@ -108,7 +111,7 @@ const bookingSchema = z.object({ id: z.string().min(1), clientId: z.string().min
   price: z.number().nonnegative().finite(), duration: z.string().max(100), status: z.enum(["Pending", "Confirmed", "Completed"]),
   receipt: z.boolean(), notes: z.string().max(10000), suppressEmail: z.boolean().optional(), assignedTo: z.enum(["Haris", "John"]).optional(),
   workStatus: z.enum(["Scheduled", "In progress", "Completed"]).optional(), estimatedMinutes: z.number().int().positive().max(100000).optional(),
-  tip: z.number().nonnegative().finite().optional(), vehicleId: z.string().optional(), vehicleName: z.string().max(200).optional(),
+  tip: z.number().nonnegative().finite().optional(), vehicleId: z.string().optional(), vehicleName: z.string().max(200).optional(), dateOnly: z.boolean().optional(),
   addonDetails: z.array(z.object({ id: z.string(), name: z.string().max(200), price: z.number().nonnegative().finite() })).max(100).optional() });
 export const employeeSchema = z.object({
   attendance: z.array(z.object({ id: z.string(), clockIn: z.string().datetime(), clockOut: z.string().datetime().nullable() })).max(20000),

@@ -1,6 +1,8 @@
-// Bundle this handler to api/testing-workspace.js with esbuild, using --platform=node --format=esm --packages=external --target=node22.
+// Bundle with esbuild using --platform=node --format=esm --packages=external --target=node22.
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { z } from "zod";
+import { randomUUID } from "node:crypto";
+import { formatInTimeZone } from "date-fns-tz";
 import type { EmployeeData } from "../src/lib/testingEmployeeData";
 import { notifyBooking } from "./testingNotifications";
 import { serverSupabase, workspaceIdentity } from "./testingWorkspaceAuth";
@@ -18,7 +20,35 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(200).json({ ...snapshot, data: identity.role === "admin" ? snapshot.data : employeeProjection(snapshot.data), role: identity.role });
     }
     const body = z.object({ changes: z.unknown().optional(), employee: employeeSchema.optional(), previousEmployee: employeeSchema.optional(),
-      review: z.object({ action: z.enum(["merge", "dismiss", "resolve_import", "keep_import_separate"]), source: z.string().uuid(), target: z.string().uuid() }).optional() }).parse(req.body);
+      review: z.object({ action: z.enum(["merge", "dismiss", "resolve_import", "keep_import_separate"]), source: z.string().uuid(), target: z.string().uuid() }).optional(),
+      visibility: z.object({ action: z.enum(["restore", "restore_all"]), id: z.string().uuid().optional() }).optional(),
+      quickEntry: z.object({ id: z.string().uuid(), name: z.string().trim().min(1).max(200), vehicle: z.string().trim().min(1).max(200),
+        phone: z.string().trim().max(100), email: z.union([z.string().email().max(320), z.literal("")]),
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), price: z.number().finite().nonnegative(), tip: z.number().finite().nonnegative(),
+        service: z.string().trim().max(200), serviceId: z.string().uuid().optional() }).optional() }).parse(req.body);
+    if ([body.review, body.visibility, body.quickEntry, body.changes, body.employee].filter((v) => v !== undefined).length !== 1)
+      return res.status(400).json({ error: "Provide one update." });
+    if (body.visibility || body.quickEntry) {
+      if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
+      if (body.visibility) {
+        if (body.visibility.action === "restore" && !body.visibility.id) return res.status(400).json({ error: "Booking ID required." });
+        const { error } = await db.rpc("testing_booking_visibility", { p_action: body.visibility.action, p_id: body.visibility.id ?? null });
+        if (error) throw error;
+      } else if (body.quickEntry) {
+        const v = body.quickEntry;
+        if (v.date > formatInTimeZone(new Date(), "Europe/Athens", "yyyy-MM-dd")) return res.status(400).json({ error: "Completed dates cannot be in the future." });
+        const clientId = randomUUID();
+        const booking = (await normalizeChanges([{ kind: "booking", op: "create", id: v.id, value: {
+          id: v.id, clientId, serviceId: v.serviceId, service: v.service || "Unspecified service", addons: [], date: v.date, time: "12:00",
+          price: v.price, tip: v.tip, duration: "Not recorded", status: "Completed", receipt: false, notes: "", suppressEmail: true, dateOnly: true, vehicleName: v.vehicle,
+        } }], db))[0];
+        const { error } = await db.rpc("testing_log_completed_booking", { p_client: { id: clientId, name: v.name, email: v.email, phone: v.phone,
+          vehicle: v.vehicle, vehicleId: randomUUID() }, p_booking: booking.value });
+        if (error?.message.includes("Conflicting client contacts")) return res.status(409).json({ error: "The phone and email match different clients. Check the contact details before saving." });
+        if (error) throw error;
+      }
+      return res.status(200).json({ ok: true });
+    }
     if (body.review) {
       if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
       if (body.changes !== undefined || body.employee !== undefined) return res.status(400).json({ error: "Provide one update." });

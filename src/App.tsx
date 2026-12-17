@@ -5,7 +5,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
 import { SpeedInsights } from "@vercel/speed-insights/react";
 import TopNavbar from "./components/TopNavbar";
 import { Hreflang } from "./components/Hreflang";
@@ -15,6 +15,7 @@ import Index from "./pages/Index";
 import CoolServices from "./pages/CoolServices";
 
 // Route-split everything else
+const TestingAdminPage = React.lazy(() => import("./pages/TestingAdminPage"));
 const AdminBookings = React.lazy(() => import("./pages/AdminBookings"));
 const Booking = React.lazy(() => import("./pages/Booking"));
 const Gallery = React.lazy(() => import("./pages/Gallery"));
@@ -31,6 +32,11 @@ const Ultimate = React.lazy(() => import("./pages/information/Ultimate"));
 
 const queryClient = new QueryClient();
 
+function LegacyNavigation() {
+  const { pathname } = useLocation();
+  return pathname.replace(/\/+$/, "") === "/testing-admin" ? null : <TopNavbar />;
+}
+
 const App = () => {
   return (
     <QueryClientProvider client={queryClient}>
@@ -40,7 +46,7 @@ const App = () => {
 
         <BrowserRouter>
           <Hreflang />
-          <TopNavbar />
+          <LegacyNavigation />
 
           {/* Keep route suspense minimal */}
           <Suspense fallback={null}>
@@ -48,6 +54,7 @@ const App = () => {
               <Route path="/" element={<Index />} />
 
               <Route path="/admin" element={<AdminBookings />} />
+              <Route path="/testing-admin" element={<TestingAdminPage />} />
               <Route path="/booking" element={<Booking />} />
               <Route path="/gallery" element={<Gallery />} />
               <Route path="/services" element={<Services />} />

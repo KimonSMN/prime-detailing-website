@@ -1,0 +1,181 @@
+import { formatInTimeZone, zonedTimeToUtc } from "date-fns-tz";
+import { z } from "zod";
+import type { AdminBooking, AdminData, CatalogItem } from "../src/lib/testingAdminData";
+import type { EmployeeData } from "../src/lib/testingEmployeeData";
+import { appointmentWindow } from "./testingSchedule";
+import { serverSupabase } from "./testingWorkspaceAuth";
+import { bookingWorkMinutes } from "../src/lib/bookingSchedule";
+
+export const studioZone = "Europe/Athens";
+export const emptyEmployee = (): EmployeeData => ({ attendance: [], corrections: [], notifications: true });
+type Db = ReturnType<typeof serverSupabase>;
+
+async function allRows(db: Db, table: string, columns = "*") {
+  const rows: any[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await db.from(table).select(columns).range(from, from + 999);
+    if (error) throw error;
+    rows.push(...(data ?? []));
+    if ((data?.length ?? 0) < 1000) return rows;
+  }
+}
+
+export async function readWorkspace(db: Db) {
+  const [customers, bookings, services, addons, bs, ba, meta, contacts] = await Promise.all([
+    allRows(db, "customer", "id,full_name,email,phone"),
+    allRows(db, "booking", "id,customer_id,preferred_at,status,vehicle_info,notes"),
+    allRows(db, "service", "id,name,base_price,duration_min,active"),
+    allRows(db, "addon", "id,slug,name,base_price,duration_min,active"),
+    allRows(db, "booking_service", "booking_id,service_id,quantity,price_at_booking"),
+    allRows(db, "booking_addon", "booking_id,addon_id,quantity,price_at_booking"),
+    allRows(db, "testing_workspace_meta", "kind,entity_id,payload"),
+    allRows(db, "testing_client_contacts", "kind,value,client_id"),
+  ]);
+  const metadata = new Map<string, any>(meta.map((m) => [m.kind + ":" + m.entity_id, m.payload]));
+  const catalog: CatalogItem[] = meta.filter((m) => m.kind === "catalog" && m.payload?.testingManaged).map((m) => ({
+    id: m.entity_id, type: m.payload.type, name: m.payload.name, description: m.payload.description ?? "",
+    price: Number(m.payload.price ?? 0), duration: m.payload.duration ?? "", enabled: !!m.payload.enabled,
+    compatible: m.payload.compatible ?? [], quote: !!m.payload.quote, sortOrder: m.payload.sortOrder,
+  })).sort((a, b) => (a.sortOrder ?? 9999) - (b.sortOrder ?? 9999));
+  const clients = customers.map((c) => {
+    const extra = metadata.get("client:" + c.id);
+    if (extra?.deleted) return { id: c.id, name: "Deleted client", email: "", phone: "", vehicle: "", vehicles: [], deleted: true };
+    const latest = bookings.filter((b) => b.customer_id === c.id && b.vehicle_info).sort((a, b) => b.preferred_at.localeCompare(a.preferred_at))[0];
+    const vehicle = extra?.vehicle ?? latest?.vehicle_info ?? "";
+    const aliases = contacts.filter((contact) => contact.client_id === c.id);
+    return { id: c.id, name: c.full_name ?? "", email: c.email ?? "", phone: c.phone ?? "", deleted: !!extra?.deleted,
+      emails: aliases.filter((a) => a.kind === "email").map((a) => a.value),
+      phones: aliases.filter((a) => a.kind === "phone").map((a) => a.value), vehicle,
+      profession: extra?.profession ?? "", vehicles: extra?.vehicles ?? (vehicle ? [{ id: "legacy-" + c.id, name: vehicle, color: "", plate: "", notes: "" }] : []) };
+  });
+  const result: AdminBooking[] = bookings.filter((b) => ["pending", "confirmed", "completed"].includes(String(b.status).toLowerCase())).map((b) => {
+    const extra = metadata.get("booking:" + b.id) ?? {};
+    const serviceLinks = bs.filter((l) => l.booking_id === b.id);
+    const addonLinks = ba.filter((l) => l.booking_id === b.id);
+    const service = services.find((s) => s.id === serviceLinks[0]?.service_id);
+    const addonDetails = addonLinks.map((l) => {
+      const a = addons.find((row) => row.id === l.addon_id);
+      return { id: l.addon_id, name: metadata.get("catalog:" + l.addon_id)?.name ?? a?.name ?? "Add-on", price: Number(l.price_at_booking ?? a?.base_price ?? 0) * Number(l.quantity ?? 1) };
+    });
+    const servicePrice = serviceLinks.reduce((sum, l) => sum + Number(l.price_at_booking ?? services.find((s) => s.id === l.service_id)?.base_price ?? 0) * Number(l.quantity ?? 1), 0);
+    const status = String(b.status).toLowerCase();
+    const date = formatInTimeZone(b.preferred_at, studioZone, "yyyy-MM-dd");
+    const workMinutes = service ? bookingWorkMinutes(date, Number(service.duration_min ?? 0),
+      addonLinks.map((l) => { const a = addons.find((row) => row.id === l.addon_id);
+        return { duration_min: Number(a?.duration_min ?? 0), slug: a?.slug?.replace(/^testing_/, "") }; })) : 120;
+    return { id: b.id, clientId: b.customer_id ?? "", serviceId: service?.id, service: (service && metadata.get("catalog:" + service.id)?.name) ?? service?.name ?? extra.service ?? "Custom service",
+      addons: addonDetails.map((a) => a.id), addonDetails: extra.addonDetails ?? addonDetails,
+      date, time: formatInTimeZone(b.preferred_at, studioZone, "HH:mm"),
+      price: extra.price ?? servicePrice + addonDetails.reduce((sum, a) => sum + a.price, 0),
+      duration: extra.duration ?? (service ? String(service.duration_min ?? 0) + " minutes" : "Custom"),
+      status: status === "completed" ? "Completed" : status === "confirmed" ? "Confirmed" : "Pending",
+      receipt: !!extra.receipt, notes: b.notes ?? "", assignedTo: extra.assignedTo, workStatus: extra.workStatus,
+      estimatedMinutes: extra.estimatedMinutes ?? workMinutes, tip: extra.tip ?? 0, vehicleId: extra.vehicleId, vehicleName: b.vehicle_info ?? extra.vehicleName };
+  });
+  const employee: EmployeeData = metadata.get("employee:Haris") ?? emptyEmployee();
+  return { data: { clients, bookings: result, catalog } as AdminData, employee };
+}
+
+export function employeeProjection(data: AdminData): AdminData {
+  const bookings = data.bookings.filter((b) => b.assignedTo && b.status !== "Pending");
+  const clients = bookings.map((b) => ({ id: "vehicle-" + b.id, name: "", email: "", phone: "", vehicle: b.vehicleName ??
+    data.clients.find((c) => c.id === b.clientId)?.vehicle ?? "Vehicle not set" }));
+  return { catalog: [], clients, bookings: bookings.map((b) => ({
+    id: b.id, clientId: "vehicle-" + b.id, service: b.service, addons: [], date: b.date, time: b.time,
+    price: 0, duration: b.duration, status: b.status, receipt: false, notes: "", assignedTo: b.assignedTo,
+    workStatus: b.workStatus, estimatedMinutes: b.estimatedMinutes,
+  })) };
+}
+
+const vehicleSchema = z.object({ id: z.string().min(1), name: z.string().max(200), color: z.string().max(100), plate: z.string().max(100), notes: z.string().max(5000) });
+const clientSchema = z.object({ id: z.string().min(1), name: z.string().min(1).max(200),
+  email: z.union([z.string().email().max(320), z.literal("")]).transform((value) => value || null),
+  phone: z.string().max(100), emails: z.array(z.string().email().max(320)).max(100).optional(),
+  phones: z.array(z.string().min(1).max(100)).max(100).optional(),
+  vehicle: z.string().max(200), profession: z.string().max(200).optional(), vehicles: z.array(vehicleSchema).max(100).optional() });
+const catalogSchema = z.object({ id: z.string().min(1), type: z.enum(["service", "addon"]), name: z.string().min(1).max(200),
+  description: z.string().max(5000), price: z.number().nonnegative().finite(), duration: z.string().max(100),
+  enabled: z.boolean(), compatible: z.array(z.string()).max(200), quote: z.boolean().optional(), sortOrder: z.number().optional() });
+const bookingSchema = z.object({ id: z.string().min(1), clientId: z.string().min(1), serviceId: z.string().optional(), service: z.string().min(1).max(200),
+  addons: z.array(z.string()).max(100), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  price: z.number().nonnegative().finite(), duration: z.string().max(100), status: z.enum(["Pending", "Confirmed", "Completed"]),
+  receipt: z.boolean(), notes: z.string().max(10000), suppressEmail: z.boolean().optional(), assignedTo: z.enum(["Haris", "John"]).optional(),
+  workStatus: z.enum(["Scheduled", "In progress", "Completed"]).optional(), estimatedMinutes: z.number().int().positive().max(100000).optional(),
+  tip: z.number().nonnegative().finite().optional(), vehicleId: z.string().optional(), vehicleName: z.string().max(200).optional(),
+  addonDetails: z.array(z.object({ id: z.string(), name: z.string().max(200), price: z.number().nonnegative().finite() })).max(100).optional() });
+export const employeeSchema = z.object({
+  attendance: z.array(z.object({ id: z.string(), clockIn: z.string().datetime(), clockOut: z.string().datetime().nullable() })).max(20000),
+  corrections: z.array(z.object({ id: z.string(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), clockIn: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+    clockOut: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), reason: z.string().min(1).max(5000), status: z.enum(["Approved", "Rejected"]).optional() })).max(10000),
+  notifications: z.boolean(),
+});
+
+function durationFromLabel(label: string) {
+  const numbers = (label.match(/\d+/g) ?? ["2"]).map(Number);
+  const n = numbers[0];
+  if (/day/i.test(label)) return Math.max(1, ...numbers) * 480;
+  if (/hour|\bh\b/i.test(label)) return Math.max(1, n) * 60;
+  if (/minute|min/i.test(label)) return Math.max(1, n);
+  return 120;
+}
+
+export async function normalizeChanges(raw: unknown, db: Db) {
+  const list = z.array(z.object({ kind: z.enum(["client", "booking", "catalog"]), op: z.enum(["create", "update", "delete"]), id: z.string().min(1).max(100), value: z.unknown() })).max(100).parse(raw);
+  const serviceRows = await allRows(db, "service", "id,name,base_price,duration_min");
+  const addonRows = await allRows(db, "addon", "id,name,slug,base_price,duration_min");
+  return list.map((change) => {
+    if (change.kind === "client") return { ...change, value: change.op === "delete" ? { id: change.id } : clientSchema.parse(change.value) };
+    if (change.kind === "catalog") {
+      const v = catalogSchema.parse(change.value);
+      return { ...change, value: { ...v, durationMinutes: durationFromLabel(v.duration) } };
+    }
+    const v = bookingSchema.parse(change.value);
+    const preferredAt = zonedTimeToUtc(v.date + "T" + v.time + ":00", studioZone);
+    if (Number.isNaN(preferredAt.getTime()) || formatInTimeZone(preferredAt, studioZone, "yyyy-MM-dd HH:mm") !== v.date + " " + v.time) throw new Error("Invalid appointment date");
+    const service = serviceRows.find((s) => s.id === v.serviceId) ?? serviceRows.find((s) => s.name === v.service);
+    const details = v.addonDetails ?? v.addons.map((id) => {
+      const a = addonRows.find((row) => row.id === id);
+      return a ? { id, name: a.name, price: Number(a.base_price ?? 0) } : null;
+    }).filter(Boolean) as { id: string; name: string; price: number }[];
+    const linked = details.filter((a) => addonRows.some((row) => row.id === a.id));
+    const window = appointmentWindow(v.date, v.time, Number(service?.duration_min ?? durationFromLabel(v.duration)),
+      linked.map((a) => { const row = addonRows.find((r) => r.id === a.id)!; return { duration_min: Number(row.duration_min ?? 0), slug: row.slug?.replace(/^testing_/, "") }; }), v.estimatedMinutes);
+    return { ...change, value: { ...v, serviceId: service?.id, ...window, allowOverlap: true, addonDetails: details, linkedAddonDetails: linked,
+      servicePrice: Math.max(0, v.price - details.reduce((sum, a) => sum + a.price, 0)) } };
+  });
+}
+
+export function validateEmployeeUpdate(previous: EmployeeData, next: EmployeeData) {
+  const now = Date.now();
+  const closeToNow = (value: string) => Math.abs(new Date(value).getTime() - now) < 120000;
+  const old = new Map(previous.attendance.map((a) => [a.id, a]));
+  let changes = 0;
+  for (const entry of next.attendance) {
+    const prior = old.get(entry.id);
+    if (!prior) {
+      if (entry.clockOut || !closeToNow(entry.clockIn) || previous.attendance.some((a) => !a.clockOut)) return false;
+      changes++;
+    } else {
+      old.delete(entry.id);
+      if (entry.clockIn !== prior.clockIn) return false;
+      if (entry.clockOut !== prior.clockOut) {
+        if (prior.clockOut || !entry.clockOut || !closeToNow(entry.clockOut) || entry.clockOut < entry.clockIn) return false;
+        changes++;
+      }
+    }
+  }
+  if (old.size || changes > 1) return false;
+  const priorRequests = new Map(previous.corrections.map((r) => [r.id, JSON.stringify(r)]));
+  for (const request of next.corrections) {
+    if (priorRequests.has(request.id)) {
+      if (priorRequests.get(request.id) !== JSON.stringify(request)) return false;
+      priorRequests.delete(request.id);
+    } else if (request.status || request.date > formatInTimeZone(new Date(), studioZone, "yyyy-MM-dd") || request.clockOut <= request.clockIn) return false;
+  }
+  return priorRequests.size === 0;
+}
+
+export async function saveEmployee(db: Db, employee: EmployeeData) {
+  const { error } = await db.from("testing_workspace_meta").upsert({ kind: "employee", entity_id: "Haris", payload: employee, updated_at: new Date().toISOString() }, { onConflict: "kind,entity_id" });
+  if (error) throw error;
+}

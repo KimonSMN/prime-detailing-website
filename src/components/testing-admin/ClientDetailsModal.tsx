@@ -1,0 +1,157 @@
+import { useState, type Dispatch, type SetStateAction } from "react";
+import { format, parseISO } from "date-fns";
+import { Mail, Pencil, Phone, Plus, Trash2 } from "lucide-react";
+import { type AdminData, type AdminClient, type AdminVehicle, type AdminBooking, bookingVehicle, clientVehicles, makeId, money, todayKey } from "@/lib/testingAdminData";
+import { control, Empty, Field, Modal, panel, primary, secondary } from "./AdminUI";
+import { formatPhone, phoneKey } from "@/lib/clientContact";
+
+type UpdateData = Dispatch<SetStateAction<AdminData>>;
+const dateLabel = (date: string) => format(parseISO(date), "dd MMM yyyy");
+const card = "rounded-md border border-[#303030] bg-[#1a1b1b]";
+const caption = "text-[10px] font-normal uppercase leading-4 text-[#999]";
+const chip = "inline-flex items-center justify-center gap-1.5 rounded-md border border-[#333] bg-[#202121] px-2 py-1 text-[10px] leading-4 text-[#ddd] hover:bg-[#292a2a] hover:text-white";
+
+function Stat({ label, value, onEdit }: { label: string; value: string | number; onEdit?: () => void }) {
+  const contents = <><span className={caption + " block"}>{label}</span><span className="mt-1 block text-xl font-medium leading-6">{value}</span></>;
+  return onEdit
+    ? <button type="button" aria-label="Edit tip" title="Edit tip" onClick={onEdit} className={card + " min-w-0 p-2.5 text-left hover:border-[#666]"}>{contents}</button>
+    : <div className={card + " min-w-0 p-2.5"}>{contents}</div>;
+}
+
+function Contact({ client, onEdit, onDelete }: { client: AdminClient; onEdit?: () => void; onDelete?: () => void }) {
+  return <>
+    <div className="mt-3 flex flex-wrap items-center gap-2">
+      {client.phone && <a href={"tel:" + client.phone} className={chip}><Phone size={11} /> {formatPhone(client.phone)}</a>}
+      {client.email && <a href={"mailto:" + client.email} className={chip + " max-w-full break-all"}><Mail size={11} className="shrink-0" /> {client.email}</a>}
+      {onEdit && <button type="button" className={chip} onClick={onEdit}><Pencil size={11} /> Edit client</button>}
+      {onDelete && <button type="button" className={chip + " border-red-500/25 text-red-400"} onClick={onDelete}><Trash2 size={11} /> Delete client</button>}
+    </div>
+  </>;
+}
+
+function ClientForm({ client, onClose, onSave }: { client: AdminClient | null; onClose: () => void; onSave: (client: AdminClient) => void }) {
+  return <form className="space-y-4" onSubmit={(event) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    onSave({ ...client, id: client?.id ?? makeId(), name: String(form.get("name")).trim(),
+      email: String(form.get("email")).trim(),
+      phone: String(form.get("phone")).trim(), vehicle: client?.vehicle ?? String(form.get("vehicle") ?? "").trim() });
+  }}>
+    <Field label="Full name"><input required name="name" defaultValue={client?.name} className={control} /></Field>
+    <Field label="Email (optional)"><input type="email" name="email" defaultValue={client?.email} className={control} /></Field>
+    <Field label="Phone"><input required type="tel" name="phone" defaultValue={client?.phone ? formatPhone(client.phone) : ""}
+      onBlur={(e) => { if (phoneKey(e.currentTarget.value).length === 10) e.currentTarget.value = formatPhone(e.currentTarget.value); }} className={control} /></Field>
+    {!client && <Field label="Vehicle"><input name="vehicle" className={control} /></Field>}
+    <div className="flex gap-2"><button className={primary}>Save client</button><button type="button" className={secondary} onClick={onClose}>Cancel</button></div>
+  </form>;
+}
+
+export function ClientEditor({ client, onClose, onSave }: { client: AdminClient | null; onClose: () => void; onSave: (client: AdminClient) => void }) {
+  return <Modal title={client ? "Edit client" : "Add client"} onClose={onClose}>
+    <ClientForm client={client} onClose={onClose} onSave={onSave} />
+  </Modal>;
+}
+
+function VehicleForm({ vehicle, onSave, onCancel }: { vehicle: AdminVehicle | null; onSave: (v: AdminVehicle) => void; onCancel: () => void }) {
+  return <form className={panel + " mt-3 space-y-3 p-4"} onSubmit={(event) => {
+    event.preventDefault();
+    const f = new FormData(event.currentTarget);
+    onSave({ id: vehicle?.id ?? makeId(), name: String(f.get("name")).trim(), color: String(f.get("color")).trim(), plate: String(f.get("plate")).trim(), notes: String(f.get("notes")).trim() });
+  }}>
+    <Field label="Vehicle name"><input required name="name" defaultValue={vehicle?.name} className={control} /></Field>
+    <div className="grid gap-3 sm:grid-cols-2">
+      <Field label="Color"><input name="color" defaultValue={vehicle?.color} className={control} /></Field>
+      <Field label="Plate"><input name="plate" defaultValue={vehicle?.plate} className={control} /></Field>
+    </div>
+    <Field label="Condition notes & defects"><textarea name="notes" rows={3} defaultValue={vehicle?.notes} className={control} /></Field>
+    <div className="flex gap-2"><button className={primary}>Save vehicle</button><button type="button" onClick={onCancel} className={secondary}>Cancel</button></div>
+  </form>;
+}
+
+export function ClientProfileModal({ clientId, data, setData, onClose, onOpenBooking }: {
+  clientId: string; data: AdminData; setData: UpdateData; onClose: () => void; onOpenBooking: (id: string) => void;
+}) {
+  const [editingClient, setEditingClient] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [editingVehicle, setEditingVehicle] = useState<string | null>(null);
+  const [deletingVehicle, setDeletingVehicle] = useState<string | null>(null);
+  const client = data.clients.find((c) => c.id === clientId);
+  if (!client) return null;
+  const vehicles = clientVehicles(client);
+  const history = data.bookings.filter((b) => b.clientId === clientId && b.status === "Completed").sort((a, b) => b.date.localeCompare(a.date) || b.time.localeCompare(a.time));
+  const next = data.bookings.filter((b) => b.clientId === clientId && b.status !== "Completed" && b.date >= todayKey()).sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time))[0];
+  const revenue = history.reduce((sum, b) => sum + b.price, 0);
+  const bookingCount = data.bookings.filter((b) => b.clientId === clientId).length;
+  function updateVehicles(nextVehicles: AdminVehicle[]) {
+    setData((d) => ({
+      ...d,
+      clients: d.clients.map((c) => c.id === clientId ? { ...c, vehicles: nextVehicles, vehicle: nextVehicles[0]?.name ?? "" } : c),
+      bookings: d.bookings.map((b) => b.clientId === clientId && !b.vehicleName
+        ? { ...b, vehicleName: bookingVehicle(d, b) } : b),
+    }));
+    setEditingVehicle(null); setDeletingVehicle(null);
+  }
+  return <>
+    <Modal title={client.name} size="wide" onClose={onClose}>
+      <Contact client={client} onEdit={() => { setEditingClient(true); setConfirmDelete(false); }}
+        onDelete={() => { setConfirmDelete(true); setEditingClient(false); }} />
+      {confirmDelete && <div role="alert" className="mt-4 rounded-md border border-red-500/30 bg-red-500/10 p-4">
+        <h3 className="font-semibold text-red-300">Delete {client.name}?</h3>
+        <p className="mt-2 text-sm text-[#ccc]">{bookingCount
+          ? `Client details will be removed. The ${bookingCount} booking${bookingCount === 1 ? "" : "s"} will remain as Deleted client.`
+          : "This removes the client and their saved details."} This cannot be undone.</p>
+        <div className="mt-3 flex gap-2">
+          <button type="button" className="rounded-md bg-red-600 px-3 py-2 text-sm font-medium text-white hover:bg-red-500" onClick={() => {
+            setData((d) => ({ ...d, clients: bookingCount
+              ? d.clients.map((c) => c.id === clientId ? { id: c.id, name: "Deleted client", email: "", phone: "", vehicle: "", vehicles: [], deleted: true } : c)
+              : d.clients.filter((c) => c.id !== clientId) })); onClose();
+          }}>Confirm delete</button>
+          <button type="button" className={secondary} onClick={() => setConfirmDelete(false)}>Cancel</button>
+        </div>
+      </div>}
+      {editingClient && <div className={card + " mt-4 p-4"}>
+        <h3 className="mb-4 text-sm font-semibold uppercase">Edit client details</h3>
+        <ClientForm client={client} onClose={() => setEditingClient(false)} onSave={(updated) => {
+          setData((d) => ({ ...d, clients: d.clients.map((c) => c.id === updated.id ? updated : c) })); setEditingClient(false);
+        }} />
+      </div>}
+      <div className="mt-9 grid grid-cols-3 gap-2">
+        <Stat label="Lifetime revenue" value={money(revenue)} /><Stat label="Total visits" value={history.length} />
+        <Stat label="Avg. ticket value" value={money(history.length ? revenue / history.length : 0)} />
+      </div>
+      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+        <div className={card + " p-3"}><p className={caption}>Last completed visit</p>
+          <p className="mt-1 text-sm">{history[0] ? dateLabel(history[0].date) : "No completed visits"}</p><p className="mt-1 text-[11px] text-[#999]">{history[0]?.service}</p></div>
+        <div className={card + " border-amber-500/30 bg-[#1c1b15] p-3"}><p className={caption + " text-amber-400"}>Next scheduled visit</p>
+          <p className="mt-1 text-sm">{next ? dateLabel(next.date) + " · " + next.time : "None scheduled"}</p><p className="mt-1 text-[11px] text-[#999]">{next?.service}</p></div>
+      </div>
+      <div className="mt-6 flex items-center justify-between"><h3 className="text-[11px] font-semibold uppercase">Vehicles</h3>
+        <button className={chip} onClick={() => { setEditingVehicle("new"); setDeletingVehicle(null); }}><Plus size={12} /> Add vehicle</button></div>
+      {vehicles.map((v) => <div key={v.id} className={card + " mt-3 p-3.5"}>
+        <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-semibold">{v.name}</p>
+          <p className={caption}>{[v.color && "Color: " + v.color, v.plate && "Plate: " + v.plate].filter(Boolean).join(" · ") || "No vehicle details"}</p></div>
+          <button className={chip + " border-red-500/25 bg-red-500/10 text-red-400"} onClick={() => { setDeletingVehicle(v.id); setEditingVehicle(null); }}>Delete vehicle</button></div>
+        <div className="mt-3 rounded-md border border-[#303030] bg-[#151616] p-2.5">
+          <div className="flex items-center justify-between gap-2"><p className={caption}>Condition notes &amp; defects</p>
+            <button className={chip} onClick={() => { setEditingVehicle(v.id); setDeletingVehicle(null); }}>Edit notes</button></div>
+          <p className="mt-1 whitespace-pre-wrap text-xs text-[#999]">{v.notes || "No notes recorded."}</p>
+        </div>
+        {editingVehicle === v.id && <VehicleForm vehicle={v} onCancel={() => setEditingVehicle(null)} onSave={(updated) => updateVehicles(vehicles.map((item) => item.id === v.id ? updated : item))} />}
+        {deletingVehicle === v.id && <div className="mt-3 flex flex-wrap items-center gap-3 text-sm"><span>Remove this vehicle from the client?</span>
+          <button className={secondary} onClick={() => updateVehicles(vehicles.filter((item) => item.id !== v.id))}>Confirm delete</button>
+          <button onClick={() => setDeletingVehicle(null)} className="text-[#aaa]">Cancel</button></div>}
+      </div>)}
+      {!vehicles.length && <Empty>No vehicles added.</Empty>}
+      {editingVehicle === "new" && <VehicleForm vehicle={null} onCancel={() => setEditingVehicle(null)} onSave={(v) => updateVehicles([...vehicles, v])} />}
+      <h3 className="mb-3 mt-6 text-[11px] font-semibold uppercase">History</h3>
+      <div className={card + " overflow-x-auto"}><table className="w-full min-w-[460px] text-left text-xs text-[#aaa]">
+        <thead className={caption}><tr>{["Date", "Vehicle", "Service", "Amount paid"].map((s, i) => <th key={s} className={"px-3 py-2 font-semibold " + (i === 3 ? "text-right" : "")}>{s}</th>)}</tr></thead>
+        <tbody>{history.map((b) => <tr key={b.id} onClick={() => onOpenBooking(b.id)} className="cursor-pointer border-t border-[#303030] hover:bg-[#292929]">
+          <td className="px-3 py-2"><button className="hover:underline" onClick={(e) => { e.stopPropagation(); onOpenBooking(b.id); }}>{dateLabel(b.date)}</button></td>
+          <td className="px-3">{bookingVehicle(data, b)}</td><td className="px-3">{b.service}</td><td className="px-3 text-right">{money(b.price)}</td>
+        </tr>)}</tbody>
+      </table>{!history.length && <Empty>No completed bookings yet.</Empty>}</div>
+    </Modal>
+  </>;
+}
+

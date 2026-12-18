@@ -19,3 +19,16 @@ test("fits respect closing time and zero-duration services", () => {
   assert.equal(fitsBookingDay("16:00", 0), false);
   assert.equal(fitsBookingDay("bad", 60), false);
 });
+
+test("booked slots and overlapping jobs are distinguished from insufficient time", async () => {
+  const { bookingTimeStatus, overlapsBookingHours } = await import("../src/lib/bookingDuration");
+  const busy = new Set(["10:00", "19:00"]);
+  assert.equal(bookingTimeStatus("08:00", 60, busy), "available");
+  assert.equal(bookingTimeStatus("09:00", 120, busy), "booked");
+  assert.equal(bookingTimeStatus("10:00", 0, busy), "booked");
+  assert.equal(bookingTimeStatus("18:00", 180, busy), "insufficient");
+  assert.equal(bookingTimeStatus("19:00", 120, busy), "booked");
+  assert.equal(bookingTimeStatus("13:00", 360, new Set()), "insufficient");
+  assert.equal(overlapsBookingHours("09:00", 60, busy), false);
+  assert.equal(overlapsBookingHours("14:00", 120, new Set(["17:00"])), true);
+});

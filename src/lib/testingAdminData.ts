@@ -22,9 +22,14 @@ export type AdminClient = {
   name: string;
   email: string;
   phone: string;
+  fallbackEmail?: string;
+  fallbackPhone?: string;
+  nameAliases?: string[];
   emails?: string[];
   phones?: string[];
   deleted?: boolean;
+  archived?: boolean;
+  reentry?: boolean;
   vehicle: string;
   profession?: string;
   vehicles?: AdminVehicle[];
@@ -32,6 +37,7 @@ export type AdminClient = {
 export type AdminBooking = {
   id: string;
   clientId: string;
+  clientName?: string;
   service: string;
   serviceId?: string;
   addons: string[];
@@ -47,17 +53,30 @@ export type AdminBooking = {
   estimatedMinutes?: number;
   tip?: number;
   suppressEmail?: boolean;
+  notificationEmail?: string;
   vehicleId?: string;
   vehicleName?: string;
+  hidden?: boolean;
+  dateOnly?: boolean;
   addonDetails?: { id: string; name: string; price: number }[];
 };
+
+export function bookingClientName(data: AdminData, booking: AdminBooking): string {
+  return data.clients.find((c) => c.id === booking.clientId)?.name || booking.clientName || "Unknown client";
+}
 export type AdminData = {
   clients: AdminClient[];
   bookings: AdminBooking[];
   catalog: CatalogItem[];
+  clientImportReviews?: { id: string; name: string; email: string; phone: string; vehicle: string; plate: string; candidateIds: string[] }[];
+  dismissedClientMatches?: [string, string][];
   employeeSamplesAdded?: boolean;
   bookingAddonsUpdated?: boolean;
 };
+export type QuickCompletedEntry = { id: string; name: string; vehicle: string; phone: string; email: string;
+  date: string; price: number; tip: number; service: string; serviceId?: string; reentry?: boolean };
+export type ClientArchiveAction = { action: "restore" | "restore_all" | "promote_reentry"; id?: string };
+export type BookingVisibilityAction = { action: "restore" | "restore_all"; id?: string };
 
 export const makeId = () => globalThis.crypto?.randomUUID?.() ?? String(Date.now()) + Math.random().toString(36).slice(2);
 export const dateKey = (date: Date) => format(date, "yyyy-MM-dd");

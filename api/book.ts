@@ -2,6 +2,7 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { createClient } from "@supabase/supabase-js";
 import { Resend } from "resend";
+import { bookingConfirmationHtml } from "../server/bookingEmail";
 import { qualifiesForChristmasOffer } from "../src/lib/christmasOffer.js";
 import { getBookingStartTimes, isExtraStaffPeriod, scheduledAddonMinutes, scheduledServiceMinutes } from "../src/lib/bookingDuration.js";
 
@@ -81,9 +82,6 @@ function formatDuration(mins: number) {
   return `${h} ώρες ${r} λεπτά`;
 }
 
-function buildAdminCustomerEmail() {
-  return `admin-booking-${Date.now()}-${Math.random().toString(36).slice(2, 10)}@internal.invalid`;
-}
 
 function getAthensStartMinutes(iso: string) {
   const date = new Date(iso);
@@ -270,36 +268,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
     }
 
-    let customerId: string;
-
-    if (isAdminBooking) {
-      const adminCustomerEmail = buildAdminCustomerEmail();
-      const { data: customer, error: createErr } = await supabase
-        .from("customer")
-        .insert({ full_name: name, email: adminCustomerEmail, phone })
-        .select("id")
-        .single();
-      if (createErr) throw createErr;
-      customerId = customer.id;
-    } else {
-      const { data: existingCustomer, error: lookupErr } = await supabase
-        .from("customer")
-        .select("id")
-        .eq("email", email)
-        .maybeSingle();
-      if (lookupErr) throw lookupErr;
-
-      if (existingCustomer?.id) {
-        customerId = existingCustomer.id;
-      } else {
-        const { data: customer, error: createErr } = await supabase
-          .from("customer")
-          .insert({ full_name: name, email, phone })
-          .select("id")
-          .single();
-        if (createErr) throw createErr;
-        customerId = customer.id;
-      }
+    const { data: customerId, error: customerError } = await supabase.rpc("testing_workspace_resolve_client", {
+      p: { name, email: isAdminBooking ? "" : email.trim().toLowerCase(), phone, vehicle: vehicleInfo ?? "" },
+    });
+    if (customerError) {
+      if (customerError.message.includes("Conflicting client contacts"))
+        return res.status(409).json({ error: "The phone and email match different clients." });
+      throw customerError;
     }
 
     // Create booking
@@ -341,15 +316,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     // Link selected add-ons (booking_addon) + build details for email
-    let addonRowsForEmail:
-      | {
+    type EmailAddon = {
           id: string;
           name: string;
           base_price: number | null;
           scheduled_minutes: number;
           quantity: number;
-        }[]
-      | [] = [];
+        };
+    let addonRowsForEmail: EmailAddon[] = [];
 
     if (normalizedAddons.length > 0) {
       const rows = normalizedAddons.map((a) => ({
@@ -382,7 +356,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             quantity: sel.quantity,
           };
         })
-        .filter(Boolean) as typeof addonRowsForEmail;
+        .filter(Boolean) as EmailAddon[];
     }
 
     const addonsHtml =
@@ -467,165 +441,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         from: FROM,
         to: [email],
         subject: "Booking Confirmed ✅ — Prime Detailing Cholargos",
-        html: `
- <div style="margin:0;padding:0;background:#f6f7fb;">
-  <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">
-    Η κράτηση σας επιβεβαιώθηκε — Prime Detailing Cholargos
-  </div>
-
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
-    <tr>
-      <td align="center" style="padding:28px 16px;">
-
-        <!-- Container -->
-        <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:600px;max-width:600px;border-collapse:collapse;">
-          <tr>
-            <td style="padding:0 0 14px 0;">
-              <!-- Top brand row -->
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
-                <tr>
-                  <td align="left" style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial; font-size:14px; color:#475569;">
-                    <span style="font-weight:700; color:#0f172a;">Prime Detailing</span>
-                    <span style="color:#94a3b8;"> · Cholargos</span>
-                  </td>
-                  <td align="right" style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial; font-size:12px; color:#94a3b8;">
-                    Booking Confirmed ✅
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-
-          <!-- Card -->
-          <tr>
-            <td style="background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;overflow:hidden;box-shadow:0 8px 24px rgba(15,23,42,0.08);">
-
-              <!-- Header -->
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
-                <tr>
-                  <td style="padding:22px 22px 14px 22px;background:linear-gradient(135deg,#0ea5e9 0%,#2563eb 60%,#1d4ed8 100%);">
-                    <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial; color:#ffffff;">
-                      <div style="font-size:18px;font-weight:800;letter-spacing:-0.2px;">
-                        Η κράτηση σας επιβεβαιώθηκε ✅
-                      </div>
-                      <div style="margin-top:6px;font-size:13px;opacity:0.92;">
-                        Αν χρειαστείτε αλλαγή, απαντήστε σε αυτό το email ή καλέστε μας.
-                      </div>
-                    </div>
-                  </td>
-                </tr>
-              </table>
-
-              <!-- Body -->
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
-                <tr>
-                  <td style="padding:18px 22px 8px 22px;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;color:#0f172a;">
-                    <div style="font-size:14px;line-height:1.6;">
-                      Γεια σου <b>${escapeHtml(name)}</b>,
-                      <br />
-                      Σε περιμένουμε! Παρακάτω θα βρεις τα στοιχεία της κράτησης σου.
-                    </div>
-                  </td>
-                </tr>
-
-                <!-- Summary box -->
-                <tr>
-                  <td style="padding:10px 22px 0 22px;">
-                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;background:#f8fafc;border:1px solid #e5e7eb;border-radius:14px;">
-                      <tr>
-                        <td style="padding:14px 14px;">
-                          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
-                            <tr>
-                              <td style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:12px;color:#64748b;padding-bottom:4px;">
-                                Υπηρεσία
-                              </td>
-                            </tr>
-                            <tr>
-                              <td style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:15px;font-weight:800;color:#0f172a;padding-bottom:12px;">
-                                ${escapeHtml(serviceName ?? "—")}
-                              </td>
-                            </tr>
-
-                            <tr>
-                              <td>
-                                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
-                                  <tr>
-                                    <td width="50%" style="padding-right:8px;vertical-align:top;">
-                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:12px;color:#64748b;margin-bottom:4px;">Πότε</div>
-                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:14px;font-weight:700;color:#0f172a;">
-                                        ${escapeHtml(dateStr ?? preferredHuman ?? "—")}
-                                      </div>
-                                    </td>
-                                    <td width="50%" style="padding-left:8px;vertical-align:top;">
-                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:12px;color:#64748b;margin-bottom:4px;">Ώρα</div>
-                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:14px;font-weight:700;color:#0f172a;">
-                                        ${escapeHtml(timeStr ?? "—")}
-                                      </div>
-                                    </td>
-                                  </tr>
-                                </table>
-                              </td>
-                            </tr>
-
-                            <tr>
-                              <td style="padding-top:12px;">
-                                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
-                                  <tr>
-                                    <td width="50%" style="padding-right:8px;vertical-align:top;">
-                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:12px;color:#64748b;margin-bottom:4px;">Εκτιμώμενο κόστος</div>
-                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:14px;font-weight:800;color:#0f172a;">
-                                        ${escapeHtml(estimatedPrice ?? "—")}
-                                      </div>
-                                    </td>
-                                    <td width="50%" style="padding-left:8px;vertical-align:top;">
-                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:12px;color:#64748b;margin-bottom:4px;">Εκτιμώμενος χρόνος υπηρεσίας</div>
-                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:14px;font-weight:800;color:#0f172a;">
-                                        ${escapeHtml(estimatedDuration ?? "—")}
-                                      </div>
-                                    </td>
-                                  </tr>
-                                </table>
-                              </td>
-                            </tr>
-
-                            <tr>
-                              <td style="padding-top:12px;">
-                               
-                              </td>
-                            </tr>
-
-                          </table>
-                        </td>
-                      </tr>
-                    </table>
-                  </td>
-                </tr>
-
-                <!-- Add-ons (kept) -->
-                <tr>
-                  <td style="padding:16px 22px 0 22px;">
-                    <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:13px;font-weight:800;color:#0f172a;margin-bottom:10px;">
-                      Add-ons
-                    </div>
-
-                    <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:13px;color:#0f172a;line-height:1.6;text-align:left;">
-                      ${addonsHtml}
-                    </div>
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-
-          <!-- Outer footer spacing -->
-          <tr><td style="height:16px;line-height:16px;font-size:1px;">&nbsp;</td></tr>
-        </table>
-
-      </td>
-    </tr>
-  </table>
-</div>
-      `,
+        html: bookingConfirmationHtml({
+          name, serviceName: serviceName ?? serviceId ?? "—", dateStr: dateStr ?? preferredHuman,
+          timeStr: timeStr ?? "—", preferredHuman, estimatedPrice: estimatedPrice ?? "—",
+          estimatedDuration: estimatedDuration ?? "—", addonsHtml,
+        }),
         replyTo: ADMIN_TO,
       });
 

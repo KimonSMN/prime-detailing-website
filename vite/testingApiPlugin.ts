@@ -13,7 +13,7 @@ export function testingApiPlugin(mode: string): Plugin {
       }
       server.middlewares.use(async (req: IncomingMessage, res: ServerResponse, next: () => void) => {
         const url = new URL(req.url ?? "/", "http://localhost");
-        if (!["/api/testing-booking", "/api/testing-workspace"].includes(url.pathname)) { next(); return; }
+        if (!["/api/testing-booking", "/api/testing-workspace", "/api/testing-admin-availability"].includes(url.pathname)) { next(); return; }
         const reply = (status: number, body: unknown) => {
           res.statusCode = status;
           res.setHeader("Content-Type", "application/json");

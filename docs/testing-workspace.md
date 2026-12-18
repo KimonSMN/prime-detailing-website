@@ -23,3 +23,16 @@ The Vite development server also serves the testing API when the server variable
 - Test overlapping requests. Testing writes use a database lock. Legacy writers do not yet share that lock. Coordinate them before a production cutover.
 
 Run `npm run test:workspace`, `npx tsc --noEmit -p tsconfig.app.json`, and `npm run build` for local checks. Review existing RLS policies and configure rate limiting on the public booking endpoint before exposing it.
+
+## Admin-only production deployment
+
+The live `/testing-admin` route was deployed directly to Vercel from the
+production baseline plus the admin workspace. The public redesign and testing
+booking route were excluded. The deployment was not pushed to `main`.
+
+To prepare a fresh isolated directory from `origin/main` and the current admin
+source, run `node scripts/prepare-admin-production.mjs`. Review the generated
+directory before linking or deploying it. The script does not deploy anything.
+Vercel needs the existing Supabase and Resend environment variables. Admin
+changes write to the shared live database. A subsequent deployment from
+`main` alone will replace this direct deployment and omit the admin route.

@@ -4,6 +4,7 @@ import { Mail, Pencil, Phone, Plus, Trash2 } from "lucide-react";
 import { type AdminData, type AdminClient, type AdminVehicle, type AdminBooking, bookingVehicle, clientVehicles, makeId, money, todayKey } from "@/lib/testingAdminData";
 import { control, Empty, Field, Modal, panel, primary, secondary } from "./AdminUI";
 import { formatPhone, phoneKey } from "@/lib/clientContact";
+import { normalizeVehicles } from "@/lib/vehicleNames";
 
 type UpdateData = Dispatch<SetStateAction<AdminData>>;
 const dateLabel = (date: string) => format(parseISO(date), "dd MMM yyyy");
@@ -23,6 +24,8 @@ function Contact({ client, onEdit, onDelete }: { client: AdminClient; onEdit?: (
     <div className="mt-3 flex flex-wrap items-center gap-2">
       {client.phone && <a href={"tel:" + client.phone} className={chip}><Phone size={11} /> {formatPhone(client.phone)}</a>}
       {client.email && <a href={"mailto:" + client.email} className={chip + " max-w-full break-all"}><Mail size={11} className="shrink-0" /> {client.email}</a>}
+      {!client.email && client.fallbackEmail && <span className={chip}><Mail size={11} /> {client.fallbackEmail} (shared)</span>}
+      {!client.phone && client.fallbackPhone && <span className={chip}><Phone size={11} /> {formatPhone(client.fallbackPhone)} (shared)</span>}
       {onEdit && <button type="button" className={chip} onClick={onEdit}><Pencil size={11} /> Edit client</button>}
       {onDelete && <button type="button" className={chip + " border-red-500/25 text-red-400"} onClick={onDelete}><Trash2 size={11} /> Delete client</button>}
     </div>
@@ -30,18 +33,23 @@ function Contact({ client, onEdit, onDelete }: { client: AdminClient; onEdit?: (
 }
 
 function ClientForm({ client, onClose, onSave }: { client: AdminClient | null; onClose: () => void; onSave: (client: AdminClient) => void }) {
+  const [error, setError] = useState("");
   return <form className="space-y-4" onSubmit={(event) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    if (!client && !String(form.get("email")).trim() && !phoneKey(String(form.get("phone")))) {
+      setError("Enter an email or phone number to create a client."); return;
+    }
     onSave({ ...client, id: client?.id ?? makeId(), name: String(form.get("name")).trim(),
       email: String(form.get("email")).trim(),
       phone: String(form.get("phone")).trim(), vehicle: client?.vehicle ?? String(form.get("vehicle") ?? "").trim() });
   }}>
     <Field label="Full name"><input required name="name" defaultValue={client?.name} className={control} /></Field>
     <Field label="Email (optional)"><input type="email" name="email" defaultValue={client?.email} className={control} /></Field>
-    <Field label="Phone"><input required type="tel" name="phone" defaultValue={client?.phone ? formatPhone(client.phone) : ""}
+    <Field label="Phone (optional)"><input type="tel" name="phone" defaultValue={client?.phone ? formatPhone(client.phone) : ""}
       onBlur={(e) => { if (phoneKey(e.currentTarget.value).length === 10) e.currentTarget.value = formatPhone(e.currentTarget.value); }} className={control} /></Field>
     {!client && <Field label="Vehicle"><input name="vehicle" className={control} /></Field>}
+    {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
     <div className="flex gap-2"><button className={primary}>Save client</button><button type="button" className={secondary} onClick={onClose}>Cancel</button></div>
   </form>;
 }
@@ -78,16 +86,19 @@ export function ClientProfileModal({ clientId, data, setData, onClose, onOpenBoo
   const client = data.clients.find((c) => c.id === clientId);
   if (!client) return null;
   const vehicles = clientVehicles(client);
-  const history = data.bookings.filter((b) => b.clientId === clientId && b.status === "Completed").sort((a, b) => b.date.localeCompare(a.date) || b.time.localeCompare(a.time));
+  const history = data.bookings.filter((b) => b.clientId === clientId && b.status === "Completed" && !b.hidden).sort((a, b) => b.date.localeCompare(a.date) || b.time.localeCompare(a.time));
   const next = data.bookings.filter((b) => b.clientId === clientId && b.status !== "Completed" && b.date >= todayKey()).sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time))[0];
   const revenue = history.reduce((sum, b) => sum + b.price, 0);
   const bookingCount = data.bookings.filter((b) => b.clientId === clientId).length;
   function updateVehicles(nextVehicles: AdminVehicle[]) {
+    const normalized = normalizeVehicles(nextVehicles, makeId);
+    nextVehicles = normalized.vehicles;
     setData((d) => ({
       ...d,
       clients: d.clients.map((c) => c.id === clientId ? { ...c, vehicles: nextVehicles, vehicle: nextVehicles[0]?.name ?? "" } : c),
-      bookings: d.bookings.map((b) => b.clientId === clientId && !b.vehicleName
-        ? { ...b, vehicleName: bookingVehicle(d, b) } : b),
+      bookings: d.bookings.map((b) => b.clientId === clientId
+        ? { ...b, vehicleName: b.vehicleName || bookingVehicle(d, b),
+          vehicleId: b.vehicleId ? normalized.idMap[b.vehicleId] ?? b.vehicleId : undefined } : b),
     }));
     setEditingVehicle(null); setDeletingVehicle(null);
   }
@@ -144,14 +155,28 @@ export function ClientProfileModal({ clientId, data, setData, onClose, onOpenBoo
       {!vehicles.length && <Empty>No vehicles added.</Empty>}
       {editingVehicle === "new" && <VehicleForm vehicle={null} onCancel={() => setEditingVehicle(null)} onSave={(v) => updateVehicles([...vehicles, v])} />}
       <h3 className="mb-3 mt-6 text-[11px] font-semibold uppercase">History</h3>
-      <div className={card + " overflow-x-auto"}><table className="w-full min-w-[460px] text-left text-xs text-[#aaa]">
-        <thead className={caption}><tr>{["Date", "Vehicle", "Service", "Amount paid"].map((s, i) => <th key={s} className={"px-3 py-2 font-semibold " + (i === 3 ? "text-right" : "")}>{s}</th>)}</tr></thead>
-        <tbody>{history.map((b) => <tr key={b.id} onClick={() => onOpenBooking(b.id)} className="cursor-pointer border-t border-[#303030] hover:bg-[#292929]">
-          <td className="px-3 py-2"><button className="hover:underline" onClick={(e) => { e.stopPropagation(); onOpenBooking(b.id); }}>{dateLabel(b.date)}</button></td>
-          <td className="px-3">{bookingVehicle(data, b)}</td><td className="px-3">{b.service}</td><td className="px-3 text-right">{money(b.price)}</td>
-        </tr>)}</tbody>
-      </table>{!history.length && <Empty>No completed bookings yet.</Empty>}</div>
+      {history.length ? <>
+        <HistoryTable entries={history.slice(0, 5)} data={data} onOpenBooking={onOpenBooking} />
+        {history.length > 5 && <details className={card + " mt-3"}>
+          <summary className="cursor-pointer px-3 py-3 text-sm text-[#ccc] hover:text-white">Earlier visits ({history.length - 5})</summary>
+          <HistoryTable entries={history.slice(5)} data={data} onOpenBooking={onOpenBooking} />
+        </details>}
+      </> : <div className={card}><Empty>No completed bookings yet.</Empty></div>}
     </Modal>
   </>;
 }
 
+
+
+function HistoryTable({ entries, data, onOpenBooking }: {
+  entries: AdminData["bookings"]; data: AdminData; onOpenBooking: (id: string) => void;
+}) {
+  return <div className="overflow-x-auto"><table className="w-full min-w-[460px] text-left text-xs text-[#aaa]">
+    <thead className={caption}><tr>{["Date", "Vehicle", "Service", "Amount paid"].map((label, i) =>
+      <th key={label} className={"px-3 py-2 font-semibold " + (i === 3 ? "text-right" : "")}>{label}</th>)}</tr></thead>
+    <tbody>{entries.map((b) => <tr key={b.id} onClick={() => onOpenBooking(b.id)} className="cursor-pointer border-t border-[#303030] hover:bg-[#292929]">
+      <td className="px-3 py-2"><button className="hover:underline" onClick={(e) => { e.stopPropagation(); onOpenBooking(b.id); }}>{dateLabel(b.date)}</button></td>
+      <td className="px-3">{bookingVehicle(data, b)}</td><td className="px-3">{b.service}</td><td className="px-3 text-right">{money(b.price)}</td>
+    </tr>)}</tbody>
+  </table></div>;
+}

@@ -1,9 +1,11 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { z } from "zod";
+import { randomUUID } from "node:crypto";
+import { formatInTimeZone } from "date-fns-tz";
 import type { EmployeeData } from "../src/lib/testingEmployeeData";
 import { notifyBooking } from "../server/testingNotifications";
 import { serverSupabase, workspaceIdentity } from "../server/testingWorkspaceAuth";
-import { employeeProjection, employeeSchema, normalizeChanges, readWorkspace, validateEmployeeUpdate } from "../server/testingWorkspace";
+import { employeeProjection, employeeSchema, normalizeChanges, readLegacyBookings, readWorkspace, validateEmployeeUpdate } from "../server/testingWorkspace";
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader("Cache-Control", "no-store");
@@ -14,15 +16,96 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!identity) return res.status(401).json({ error: "A workspace account is required." });
     const db = serverSupabase();
     if (req.method === "GET") {
+      if (req.query.view === "legacy-bookings") {
+        if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
+        return res.status(200).json({ bookings: await readLegacyBookings(db) });
+      }
       const snapshot = await readWorkspace(db);
       return res.status(200).json({ ...snapshot, data: identity.role === "admin" ? snapshot.data : employeeProjection(snapshot.data), role: identity.role });
     }
-    const body = z.object({ changes: z.unknown().optional(), employee: employeeSchema.optional(), previousEmployee: employeeSchema.optional() }).parse(req.body);
+    const body = z.object({ changes: z.unknown().optional(), employee: employeeSchema.optional(), previousEmployee: employeeSchema.optional(),
+      review: z.object({ action: z.enum(["merge", "dismiss", "resolve_import", "keep_import_separate"]), source: z.string().uuid(), target: z.string().uuid() }).optional(),
+      clientArchive: z.object({ action: z.enum(["restore", "restore_all", "promote_reentry"]), id: z.string().uuid().optional() }).optional(),
+      deleteCompleted: z.string().uuid().optional(),
+      visibility: z.object({ action: z.enum(["restore", "restore_all"]), id: z.string().uuid().optional() }).optional(),
+      quickEntry: z.object({ id: z.string().uuid(), name: z.string().trim().min(1).max(200), vehicle: z.string().trim().min(1).max(200),
+        phone: z.string().trim().max(100), email: z.union([z.string().email().max(320), z.literal("")]),
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), price: z.number().finite().nonnegative(), tip: z.number().finite().nonnegative(),
+        service: z.string().trim().max(200), serviceId: z.string().uuid().optional(), reentry: z.boolean().optional() }).optional() }).parse(req.body);
+    if ([body.review, body.visibility, body.quickEntry, body.clientArchive, body.deleteCompleted, body.changes, body.employee].filter((v) => v !== undefined).length !== 1)
+      return res.status(400).json({ error: "Provide one update." });
+    if (body.clientArchive || body.deleteCompleted) {
+      if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
+      if (body.clientArchive?.action === "restore" && !body.clientArchive.id) return res.status(400).json({ error: "Client ID required." });
+      if (body.deleteCompleted) {
+        const { data: removed, error } = await db.rpc("testing_delete_unlinked_completed", { p_id: body.deleteCompleted });
+        if (error) throw error;
+        if (removed) return res.status(200).json({ ok: true });
+      }
+      const { error } = body.clientArchive?.action === "promote_reentry"
+        ? await db.rpc("testing_promote_reentry_clients")
+        : body.clientArchive
+          ? await db.rpc("testing_client_archive", { p_action: body.clientArchive.action, p_id: body.clientArchive.id ?? null })
+          : await db.rpc("testing_delete_completed_booking", { p_id: body.deleteCompleted });
+      if (error?.message.includes("Re-entry contact conflict") || error?.code === "23505")
+        return res.status(409).json({ error: "Some re-entry contacts still match existing clients. Resolve those records before activating the group." });
+      if (error?.message.includes("no longer completed")) return res.status(409).json({ error: "This booking is no longer completed. Refresh and try again." });
+      if (error) throw error;
+      return res.status(200).json({ ok: true });
+    }
+    if (body.visibility || body.quickEntry) {
+      if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
+      if (body.visibility) {
+        if (body.visibility.action === "restore" && !body.visibility.id) return res.status(400).json({ error: "Booking ID required." });
+        const { error } = await db.rpc("testing_booking_visibility", { p_action: body.visibility.action, p_id: body.visibility.id ?? null });
+        if (error) throw error;
+      } else if (body.quickEntry) {
+        const v = body.quickEntry;
+        if (v.date > formatInTimeZone(new Date(), "Europe/Athens", "yyyy-MM-dd")) return res.status(400).json({ error: "Completed dates cannot be in the future." });
+        const hasContact = !!v.email.trim() || /\d/.test(v.phone);
+        let existingByName = false;
+        if (!hasContact) {
+          const { data: match, error: nameError } = await db.rpc("testing_find_client_by_name", { p_name: v.name });
+          if (nameError) throw nameError;
+          existingByName = !!match;
+        }
+        const linked = hasContact || existingByName;
+        const clientId = linked ? randomUUID() : "";
+        const booking = (await normalizeChanges([{ kind: "booking", op: "create", id: v.id, value: {
+          id: v.id, clientId, clientName: linked ? undefined : v.name, serviceId: v.serviceId, service: v.service || "Unspecified service", addons: [], date: v.date, time: "12:00",
+          price: v.price, tip: v.tip, duration: "Not recorded", status: "Completed", receipt: false, notes: "", suppressEmail: true, dateOnly: true, vehicleName: v.vehicle,
+        } }], db))[0];
+        const { error } = linked
+          ? await db.rpc("testing_log_completed_booking", { p_client: { id: clientId, name: v.name, email: v.email, phone: v.phone,
+            vehicle: v.vehicle, vehicleId: randomUUID() }, p_booking: booking.value })
+          : await db.rpc("testing_workspace_apply_with_unlinked", { p_changes: [booking] });
+        if (error?.message.includes("Conflicting client contacts")) return res.status(409).json({ error: "The phone and email match different clients. Check the contact details before saving." });
+        if (error) throw error;
+      }
+      return res.status(200).json({ ok: true });
+    }
+    if (body.review) {
+      if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
+      if (body.changes !== undefined || body.employee !== undefined) return res.status(400).json({ error: "Provide one update." });
+      const { action, source, target } = body.review;
+      const { error } = action === "keep_import_separate"
+        ? await db.rpc("testing_keep_import_separate", { p_source: source })
+        : await db.rpc("testing_review_client", { p_action: action, p_source: source, p_target: target });
+      if (error) return res.status(409).json({ error: "This client review is no longer available. Refresh and try again." });
+      return res.status(200).json({ ok: true });
+    }
     if ((body.changes !== undefined) === (body.employee !== undefined)) return res.status(400).json({ error: "Provide one update." });
     if (body.changes !== undefined) {
       if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
       const changes = await normalizeChanges(body.changes, db);
-      const { error } = await db.rpc("testing_workspace_apply", { p_changes: changes });
+      const recipients = new Map<string, string>();
+      for (const change of Array.isArray(body.changes) ? body.changes : []) {
+        if (change?.kind !== "booking" || change?.op !== "create" || !change?.value?.notificationEmail) continue;
+        const address = z.string().email().max(320).safeParse(change.value.notificationEmail);
+        if (!address.success) return res.status(400).json({ error: "Invalid notification email." });
+        recipients.set(change.id, address.data.trim().toLowerCase());
+      }
+      const { error } = await db.rpc("testing_workspace_apply_with_unlinked", { p_changes: changes });
       if (error) throw error;
       const created = changes.filter((c) => c.kind === "booking" && c.op === "create" &&
         !(c.value as { suppressEmail?: boolean }).suppressEmail && (c.value as { status?: string }).status !== "Completed");
@@ -36,9 +119,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           const client = data.clients.find((c) => c.id === booking?.clientId);
           if (!booking || !client) { emailSent = false; continue; }
           try {
-            const sent = await notifyBooking({ name: client.name, email: client.email, phone: client.phone,
+            const sent = await notifyBooking({ id: booking.id, name: client.name, email: recipients.get(booking.id) ?? client.email, phone: client.phone,
               vehicle: booking.vehicleName ?? client.vehicle, notes: booking.notes, date: booking.date, time: booking.time,
-              service: booking.service, confirmed: booking.status === "Confirmed", addons: booking.addonDetails?.map((a) => a.name) ?? [] });
+              service: booking.service, confirmed: booking.status === "Confirmed", price: booking.price,
+              durationMinutes: booking.estimatedMinutes, addons: booking.addonDetails?.map((a) => a.name) ?? [] });
             emailSent = emailSent && sent;
           } catch { emailSent = false; }
         }

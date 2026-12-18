@@ -225,8 +225,10 @@ export function ClientsView({ data, setData, onClientArchive, onDeleteCompleted,
       </button>
       <button onClick={() => setAdding(true)} className={secondary}><Plus size={16} /> Add client</button>
     </div>
-    <div className={panel + " overflow-x-auto"}><table className="w-full min-w-[650px] text-left text-sm">
-      <thead className="text-xs uppercase text-[#999]"><tr>{["Full name", "Vehicles", "Visits", "Lifetime revenue", "Average ticket", "Last visit"].map((s) => <th key={s} className="px-4 py-4">{s}</th>)}</tr></thead>
+    <div data-lenis-prevent="" aria-label="Client list" tabIndex={0}
+      className={panel + " max-h-[max(240px,calc(100dvh-260px))] overflow-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:max-h-[max(240px,calc(100dvh-180px))]"}>
+      <table className="w-full min-w-[650px] text-left text-sm">
+      <thead className="sticky top-0 z-10 bg-[#1b1b1b] text-xs uppercase text-[#999]"><tr>{["Full name", "Vehicles", "Visits", "Lifetime revenue", "Average ticket", "Last visit"].map((s) => <th key={s} className="px-4 py-4">{s}</th>)}</tr></thead>
       <tbody>{sortedClients.map(({ client, visits, revenue }) => <tr key={client.id} onClick={() => setSelectedClient(client.id)} className="cursor-pointer border-t border-[#303030] hover:bg-[#292929]">
         <td className="px-4 py-3"><button onClick={(e) => { e.stopPropagation(); setSelectedClient(client.id); }} className="text-left font-medium hover:underline">{client.name}</button><p className="text-xs text-[#999]">{client.email || client.fallbackEmail}</p>
           {!client.email && !phoneKey(client.phone) && !client.emails?.some(Boolean) && !client.phones?.some((p) => !!phoneKey(p)) && <span className="text-xs text-amber-400">Missing contact</span>}</td>

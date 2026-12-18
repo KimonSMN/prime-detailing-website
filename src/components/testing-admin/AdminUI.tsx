@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 
 export const panel = "rounded-lg border border-[#303030] bg-[#1b1b1b]";
@@ -11,16 +11,20 @@ export function Modal({ title, children, onClose, size = "default", hideScrollba
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const detail = size !== "default";
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = ref.current;
+    const previousFocus = document.activeElement;
     dialog?.showModal();
-    return () => dialog?.close();
+    return () => {
+      dialog?.close();
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
+    };
   }, []);
   return (
     <dialog ref={ref} data-lenis-prevent="" aria-labelledby={titleId} onCancel={(event) => { event.preventDefault(); onClose(); }}
       onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
-      className={"m-auto w-[calc(100%-2rem)] overflow-y-auto overscroll-contain text-white " + (hideScrollbar ? "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden " : "") + (detail
-        ? "relative max-h-[calc(100dvh-16px)] rounded-md border border-[#303030] bg-[#151616] p-[18px] backdrop:bg-black/70 backdrop:backdrop-blur-[2px] "
+      className={"fixed inset-0 m-auto w-[calc(100%-2rem)] overflow-y-auto overscroll-contain text-white " + (hideScrollbar ? "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden " : "") + (detail
+        ? "max-h-[calc(100dvh-16px)] rounded-md border border-[#303030] bg-[#151616] p-[18px] backdrop:bg-black/70 backdrop:backdrop-blur-[2px] "
         : "max-h-[90dvh] rounded-xl border border-[#383838] bg-[#191919] p-6 shadow-2xl backdrop:bg-black/70 ") +
         (size === "wide" ? "max-w-[720px]" : size === "compact" ? "max-w-[370px]" : "max-w-lg")}>
       <div className={detail ? "pr-7" : "mb-5 flex items-center justify-between gap-4"}>

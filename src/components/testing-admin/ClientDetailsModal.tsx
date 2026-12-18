@@ -139,7 +139,7 @@ export function ClientProfileModal({ clientId, data, setData, onClose, onOpenBoo
     setEditingVehicle(null); setDeletingVehicle(null);
   }
   return <>
-    <Modal title={client.name} size="wide" onClose={onClose}>
+    <Modal title={client.name} size="wide" hideScrollbar onClose={onClose}>
       <Contact client={client} onEdit={() => { setEditingClient(true); setConfirmDelete(false); }}
         onDelete={() => { setConfirmDelete(true); setEditingClient(false); }} />
       {confirmDelete && <div role="alert" className="mt-4 rounded-md border border-red-500/30 bg-red-500/10 p-4">

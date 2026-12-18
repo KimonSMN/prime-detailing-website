@@ -2,6 +2,12 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { createClient } from "@supabase/supabase-js";
 import { Resend } from "resend";
+import { randomUUID } from "node:crypto";
+import { formatInTimeZone } from "date-fns-tz";
+import { appointmentWindow } from "../src/lib/bookingSchedule";
+import { readBookedWindows } from "../server/bookedWindows";
+import { overlapsWindows } from "../server/publicBookingAvailability";
+import { bookingConfirmationHtml } from "../server/bookingEmail";
 import { qualifiesForChristmasOffer } from "../src/lib/christmasOffer.js";
 import { getBookingStartTimes, isExtraStaffPeriod, scheduledAddonMinutes, scheduledServiceMinutes } from "../src/lib/bookingDuration.js";
 
@@ -81,9 +87,6 @@ function formatDuration(mins: number) {
   return `${h} ώρες ${r} λεπτά`;
 }
 
-function buildAdminCustomerEmail() {
-  return `admin-booking-${Date.now()}-${Math.random().toString(36).slice(2, 10)}@internal.invalid`;
-}
 
 function getAthensStartMinutes(iso: string) {
   const date = new Date(iso);
@@ -270,119 +273,71 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
     }
 
-    let customerId: string;
-
-    if (isAdminBooking) {
-      const adminCustomerEmail = buildAdminCustomerEmail();
-      const { data: customer, error: createErr } = await supabase
-        .from("customer")
-        .insert({ full_name: name, email: adminCustomerEmail, phone })
-        .select("id")
-        .single();
-      if (createErr) throw createErr;
-      customerId = customer.id;
-    } else {
-      const { data: existingCustomer, error: lookupErr } = await supabase
-        .from("customer")
-        .select("id")
-        .eq("email", email)
-        .maybeSingle();
-      if (lookupErr) throw lookupErr;
-
-      if (existingCustomer?.id) {
-        customerId = existingCustomer.id;
-      } else {
-        const { data: customer, error: createErr } = await supabase
-          .from("customer")
-          .insert({ full_name: name, email, phone })
-          .select("id")
-          .single();
-        if (createErr) throw createErr;
-        customerId = customer.id;
-      }
-    }
-
-    // Create booking
-    const { data: booking, error: bookErr } = await supabase
-      .from("booking")
-      .insert({
-        customer_id: customerId,
-        preferred_at,
-        status: "pending",
-        vehicle_info: vehicleInfo ?? null,
-        notes: notes ?? null,
-      })
-      .select("id")
-      .single();
-    if (bookErr) throw bookErr;
-
-    // Link selected service (booking_service) + fetch meta for email/estimates
-    let serviceName: string | null = null;
-    let serviceBasePrice: number | null = null;
-
-    if (serviceId) {
-      const { error: bsErr } = await supabase.from("booking_service").insert({
-        booking_id: booking.id,
-        service_id: serviceId,
-        quantity: 1,
+    if (!serviceId) return res.status(400).json({ error: "Select a service." });
+    const { data: serviceRow, error: serviceError } = await supabase.from("service")
+      .select("name,base_price,duration_min").eq("id", serviceId).single();
+    if (serviceError) throw serviceError;
+    const serviceName: string | null = serviceRow.name;
+    const serviceBasePrice = serviceRow.base_price == null ? null : Number(serviceRow.base_price);
+    type EmailAddon = { id: string; name: string; base_price: number | null; scheduled_minutes: number; quantity: number };
+    let addonRowsForEmail: EmailAddon[] = [];
+    let nominalAddonMinutes = 0;
+    if (normalizedAddons.length) {
+      const { data: addonMeta, error } = await supabase.from("addon")
+        .select("id,slug,name,base_price,duration_min").in("id", normalizedAddons.map((a) => a.id));
+      if (error) throw error;
+      addonRowsForEmail = normalizedAddons.map((selected) => {
+        const meta = addonMeta?.find((a) => a.id === selected.id);
+        if (!meta) throw new Error("Invalid add-on");
+        nominalAddonMinutes += Number(meta.duration_min ?? 0) * selected.quantity;
+        return { id: meta.id, name: meta.name,
+          base_price: meta.id === complimentaryAddonId ? 0 : meta.base_price == null ? null : Number(meta.base_price),
+          scheduled_minutes: scheduledAddonMinutes(Number(meta.duration_min ?? 0), extraStaff, meta.slug),
+          quantity: selected.quantity };
       });
-      if (bsErr) throw bsErr;
-
-      const { data: svcRow, error: svcErr } = await supabase
-        .from("service")
-        .select("name, base_price")
-        .eq("id", serviceId)
-        .maybeSingle();
-      if (svcErr) throw svcErr;
-
-      serviceName = svcRow?.name ?? null;
-      serviceBasePrice =
-        svcRow?.base_price != null ? Number(svcRow.base_price) : null;
+    }
+    const nominalMinutes = Math.max(1, requestedServiceDuration + nominalAddonMinutes);
+    const date = formatInTimeZone(appointment, "Europe/Athens", "yyyy-MM-dd");
+    const time = formatInTimeZone(appointment, "Europe/Athens", "HH:mm");
+    if (!Number.isFinite(appointment.getTime()) || appointment.getTime() <= Date.now() ||
+        new Date(date + "T12:00:00Z").getUTCDay() === 0 || startMinutes === null ||
+        !getBookingStartTimes(date, serviceName?.toLowerCase().includes("maintenance") ?? false)
+          .some((slot) => Number(slot.slice(0, 2)) * 60 + Number(slot.slice(3)) === startMinutes) ||
+        addWorkingDurationMinutes(startMinutes, nominalMinutes) > 20 * 60) {
+      return res.status(400).json({ error: "Choose a valid future appointment time." });
+    }
+    const window = appointmentWindow(date, time, 0, [], nominalMinutes);
+    const windows = await readBookedWindows(supabase, window.occupiedUntil);
+    if (overlapsWindows(Date.parse(window.preferredAt), Date.parse(window.occupiedUntil), windows)) {
+      return res.status(409).json({ error: "This time is no longer available. Please choose another." });
+    }
+    const { data: customerId, error: customerError } = await supabase.rpc("testing_workspace_resolve_client", {
+      p: { name, email: isAdminBooking ? "" : email.trim().toLowerCase(), phone, vehicle: vehicleInfo ?? "" },
+    });
+    if (customerError) {
+      if (customerError.message.includes("Conflicting client contacts"))
+        return res.status(409).json({ error: "The phone and email match different clients." });
+      throw customerError;
     }
 
-    // Link selected add-ons (booking_addon) + build details for email
-    let addonRowsForEmail:
-      | {
-          id: string;
-          name: string;
-          base_price: number | null;
-          scheduled_minutes: number;
-          quantity: number;
-        }[]
-      | [] = [];
-
-    if (normalizedAddons.length > 0) {
-      const rows = normalizedAddons.map((a) => ({
-        booking_id: booking.id,
-        addon_id: a.id,
-        quantity: a.quantity,
-        ...(a.id === complimentaryAddonId ? { price_at_booking: 0 } : {}),
-      }));
-      const { error: baErr } = await supabase.from("booking_addon").insert(rows);
-      if (baErr) throw baErr;
-
-      const ids = normalizedAddons.map((a) => a.id);
-      const { data: addonMeta, error: aMetaErr } = await supabase
-        .from("addon")
-        .select("id, slug, name, base_price, duration_min")
-        .in("id", ids);
-      if (aMetaErr) throw aMetaErr;
-
-      addonRowsForEmail = normalizedAddons
-        .map((sel) => {
-          const meta = addonMeta?.find((m) => m.id === sel.id);
-          if (!meta) return null;
-          return {
-            id: meta.id,
-            name: meta.name,
-            base_price: meta.id === complimentaryAddonId ? 0 : meta.base_price != null ? Number(meta.base_price) : null,
-            scheduled_minutes: scheduledAddonMinutes(
-              Number(meta.duration_min ?? 0) || 0, extraStaff, meta.slug,
-            ),
-            quantity: sel.quantity,
-          };
-        })
-        .filter(Boolean) as typeof addonRowsForEmail;
+    const addonDetails = addonRowsForEmail.map((a) => ({
+      id: a.id, name: a.name, price: (a.base_price ?? 0) * a.quantity,
+    }));
+    const booking = { id: randomUUID() };
+    // The database checks the slot and writes the booking and its links in one transaction.
+    const { error: saveError } = await supabase.rpc("testing_workspace_apply", { p_changes: [{
+      kind: "booking", op: "create", id: booking.id, value: {
+        id: booking.id, clientId: customerId, serviceId, service: serviceName, addons: addonDetails.map((a) => a.id),
+        addonDetails, linkedAddonDetails: addonDetails, servicePrice: serviceBasePrice ?? 0,
+        price: (serviceBasePrice ?? 0) + addonDetails.reduce((sum, a) => sum + a.price, 0),
+        ...window, capacity: 1, estimatedMinutes: nominalMinutes, duration: String(nominalMinutes) + " minutes",
+        status: "Pending", vehicleName: vehicleInfo ?? null, notes: notes ?? "", receipt: false,
+      },
+    }] });
+    if (saveError) {
+      if (/no longer available|studio block/.test(saveError.message))
+        return res.status(409).json({ error: "This time is no longer available. Please choose another." });
+      throw saveError;
     }
 
     const addonsHtml =
@@ -467,165 +422,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         from: FROM,
         to: [email],
         subject: "Booking Confirmed ✅ — Prime Detailing Cholargos",
-        html: `
- <div style="margin:0;padding:0;background:#f6f7fb;">
-  <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">
-    Η κράτηση σας επιβεβαιώθηκε — Prime Detailing Cholargos
-  </div>
-
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
-    <tr>
-      <td align="center" style="padding:28px 16px;">
-
-        <!-- Container -->
-        <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:600px;max-width:600px;border-collapse:collapse;">
-          <tr>
-            <td style="padding:0 0 14px 0;">
-              <!-- Top brand row -->
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
-                <tr>
-                  <td align="left" style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial; font-size:14px; color:#475569;">
-                    <span style="font-weight:700; color:#0f172a;">Prime Detailing</span>
-                    <span style="color:#94a3b8;"> · Cholargos</span>
-                  </td>
-                  <td align="right" style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial; font-size:12px; color:#94a3b8;">
-                    Booking Confirmed ✅
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-
-          <!-- Card -->
-          <tr>
-            <td style="background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;overflow:hidden;box-shadow:0 8px 24px rgba(15,23,42,0.08);">
-
-              <!-- Header -->
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
-                <tr>
-                  <td style="padding:22px 22px 14px 22px;background:linear-gradient(135deg,#0ea5e9 0%,#2563eb 60%,#1d4ed8 100%);">
-                    <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial; color:#ffffff;">
-                      <div style="font-size:18px;font-weight:800;letter-spacing:-0.2px;">
-                        Η κράτηση σας επιβεβαιώθηκε ✅
-                      </div>
-                      <div style="margin-top:6px;font-size:13px;opacity:0.92;">
-                        Αν χρειαστείτε αλλαγή, απαντήστε σε αυτό το email ή καλέστε μας.
-                      </div>
-                    </div>
-                  </td>
-                </tr>
-              </table>
-
-              <!-- Body -->
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
-                <tr>
-                  <td style="padding:18px 22px 8px 22px;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;color:#0f172a;">
-                    <div style="font-size:14px;line-height:1.6;">
-                      Γεια σου <b>${escapeHtml(name)}</b>,
-                      <br />
-                      Σε περιμένουμε! Παρακάτω θα βρεις τα στοιχεία της κράτησης σου.
-                    </div>
-                  </td>
-                </tr>
-
-                <!-- Summary box -->
-                <tr>
-                  <td style="padding:10px 22px 0 22px;">
-                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;background:#f8fafc;border:1px solid #e5e7eb;border-radius:14px;">
-                      <tr>
-                        <td style="padding:14px 14px;">
-                          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
-                            <tr>
-                              <td style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:12px;color:#64748b;padding-bottom:4px;">
-                                Υπηρεσία
-                              </td>
-                            </tr>
-                            <tr>
-                              <td style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:15px;font-weight:800;color:#0f172a;padding-bottom:12px;">
-                                ${escapeHtml(serviceName ?? "—")}
-                              </td>
-                            </tr>
-
-                            <tr>
-                              <td>
-                                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
-                                  <tr>
-                                    <td width="50%" style="padding-right:8px;vertical-align:top;">
-                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:12px;color:#64748b;margin-bottom:4px;">Πότε</div>
-                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:14px;font-weight:700;color:#0f172a;">
-                                        ${escapeHtml(dateStr ?? preferredHuman ?? "—")}
-                                      </div>
-                                    </td>
-                                    <td width="50%" style="padding-left:8px;vertical-align:top;">
-                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:12px;color:#64748b;margin-bottom:4px;">Ώρα</div>
-                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:14px;font-weight:700;color:#0f172a;">
-                                        ${escapeHtml(timeStr ?? "—")}
-                                      </div>
-                                    </td>
-                                  </tr>
-                                </table>
-                              </td>
-                            </tr>
-
-                            <tr>
-                              <td style="padding-top:12px;">
-                                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
-                                  <tr>
-                                    <td width="50%" style="padding-right:8px;vertical-align:top;">
-                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:12px;color:#64748b;margin-bottom:4px;">Εκτιμώμενο κόστος</div>
-                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:14px;font-weight:800;color:#0f172a;">
-                                        ${escapeHtml(estimatedPrice ?? "—")}
-                                      </div>
-                                    </td>
-                                    <td width="50%" style="padding-left:8px;vertical-align:top;">
-                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:12px;color:#64748b;margin-bottom:4px;">Εκτιμώμενος χρόνος υπηρεσίας</div>
-                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:14px;font-weight:800;color:#0f172a;">
-                                        ${escapeHtml(estimatedDuration ?? "—")}
-                                      </div>
-                                    </td>
-                                  </tr>
-                                </table>
-                              </td>
-                            </tr>
-
-                            <tr>
-                              <td style="padding-top:12px;">
-                               
-                              </td>
-                            </tr>
-
-                          </table>
-                        </td>
-                      </tr>
-                    </table>
-                  </td>
-                </tr>
-
-                <!-- Add-ons (kept) -->
-                <tr>
-                  <td style="padding:16px 22px 0 22px;">
-                    <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:13px;font-weight:800;color:#0f172a;margin-bottom:10px;">
-                      Add-ons
-                    </div>
-
-                    <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:13px;color:#0f172a;line-height:1.6;text-align:left;">
-                      ${addonsHtml}
-                    </div>
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-
-          <!-- Outer footer spacing -->
-          <tr><td style="height:16px;line-height:16px;font-size:1px;">&nbsp;</td></tr>
-        </table>
-
-      </td>
-    </tr>
-  </table>
-</div>
-      `,
+        html: bookingConfirmationHtml({
+          name, serviceName: serviceName ?? serviceId ?? "—", dateStr: dateStr ?? preferredHuman,
+          timeStr: timeStr ?? "—", preferredHuman, estimatedPrice: estimatedPrice ?? "—",
+          estimatedDuration: estimatedDuration ?? "—", addonsHtml,
+        }),
         replyTo: ADMIN_TO,
       });
 

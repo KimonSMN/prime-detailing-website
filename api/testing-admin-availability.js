@@ -1,4 +1,4 @@
-// server/testingWorkspaceAuth.ts
+// ../../../tmp/prime-contact-deploy/server/testingWorkspaceAuth.ts
 import { createClient } from "@supabase/supabase-js";
 function serverSupabase() {
   const url = process.env.SUPABASE_URL;
@@ -19,14 +19,14 @@ async function workspaceIdentity(req) {
   return null;
 }
 
-// server/testingPublicBooking.ts
+// ../../../tmp/prime-contact-deploy/server/testingPublicBooking.ts
 import { z } from "zod";
 
-// server/testingSchedule.ts
+// ../../../tmp/prime-contact-deploy/server/testingSchedule.ts
 import { zonedTimeToUtc as zonedTimeToUtc2 } from "date-fns-tz";
 import { parseISO as parseISO2 } from "date-fns";
 
-// src/lib/bookingDuration.ts
+// ../../../tmp/prime-contact-deploy/src/lib/bookingDuration.ts
 var athensDate = new Intl.DateTimeFormat("en", {
   timeZone: "Europe/Athens",
   year: "numeric",
@@ -59,7 +59,7 @@ function getBookingStartTimes(date, maintenance = false) {
   return maintenance ? maintenanceBookingTimes : morningBookingTimes;
 }
 
-// src/lib/bookingSchedule.ts
+// ../../../tmp/prime-contact-deploy/src/lib/bookingSchedule.ts
 import { formatInTimeZone, zonedTimeToUtc } from "date-fns-tz";
 import { addDays, format, parseISO } from "date-fns";
 var zone = "Europe/Athens";
@@ -97,7 +97,7 @@ function appointmentWindow(date, time, serviceMinutes, addons, overrideMinutes) 
   throw new Error("Appointment duration is too long");
 }
 
-// server/testingSchedule.ts
+// ../../../tmp/prime-contact-deploy/server/testingSchedule.ts
 var zone2 = "Europe/Athens";
 function validStart(date, time, maintenance) {
   const day = parseISO2(date);
@@ -106,7 +106,7 @@ function validStart(date, time, maintenance) {
   return Number.isFinite(start.getTime()) && start.getTime() > Date.now();
 }
 
-// src/lib/testingBookingAddons.ts
+// ../../../tmp/prime-contact-deploy/src/lib/testingBookingAddons.ts
 var bookingAddons = [
   { name: "Spray Sealant", description: "Quick gloss and hydrophobic protection. Lasts 3 months.", price: 30 },
   { name: "Exterior Trim Ceramic Coating", description: "UV protection and color restoration. Lasts 3 years.", price: 100, from: true },
@@ -131,7 +131,7 @@ function filterBookingAddons(addons, service, category = bookingServiceCategory(
   return addons.filter((addon) => addon.compatible.length ? addon.compatible.includes(service.id) : defaults.some((item) => item.name === addon.name));
 }
 
-// server/testingPublicBooking.ts
+// ../../../tmp/prime-contact-deploy/server/testingPublicBooking.ts
 async function publicCatalog(db) {
   const [services, addons, meta] = await Promise.all([
     db.from("service").select("id,name,base_price,duration_min,active"),
@@ -194,7 +194,8 @@ function checkStart(date, time, service) {
   return validStart(date, time, bookingServiceCategory(service.name) === 0);
 }
 
-// api/testing-admin-availability.ts
+// ../../../tmp/prime-contact-deploy/api/testing-admin-availability.ts
+import { zonedTimeToUtc as zonedTimeToUtc3 } from "date-fns-tz";
 async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed." });
@@ -207,14 +208,21 @@ async function handler(req, res) {
     const catalog = await publicCatalog(db);
     const { service, addons } = selection(catalog, String(req.query.serviceId ?? ""), String(req.query.addonIds ?? "").split(",").filter(Boolean));
     const maintenance = ["Exterior Maintenance Wash", "Complete Maintenance Detail"].includes(service.name);
-    const times = getBookingStartTimes(date, maintenance).filter((time) => checkStart(date, time, service));
-    const available = await Promise.all(times.map(async (time) => {
+    const times = getBookingStartTimes(date, maintenance);
+    const start = zonedTimeToUtc3(date + "T00:00:00", "Europe/Athens");
+    const end = new Date(start.getTime() + 26 * 60 * 60 * 1e3);
+    const { data: bookings, error: bookingError } = await db.from("booking").select("preferred_at").in("status", ["pending", "confirmed"]).gte("preferred_at", start.toISOString()).lt("preferred_at", end.toISOString());
+    if (bookingError) throw bookingError;
+    const bookedStarts = new Set((bookings ?? []).map((b) => new Date(b.preferred_at).getTime()));
+    const slots = await Promise.all(times.map(async (time) => {
+      if (!checkStart(date, time, service)) return { time, status: "unavailable", booked: false };
       const window = bookingWindow(date, time, service, addons);
+      const booked = bookedStarts.has(new Date(window.preferredAt).getTime());
       const { error } = await db.rpc("testing_workspace_assert_slot", { p_at: window.preferredAt, p_minutes: window.durationMinutes, p_capacity: window.capacity });
       if (error && !/no longer available|studio block/.test(error.message)) throw error;
-      return error ? null : time;
+      return { time, status: error ? booked ? "booked" : "unavailable" : "available", booked };
     }));
-    return res.status(200).json({ times: available.filter(Boolean) });
+    return res.status(200).json({ slots, times: slots.filter((s) => s.status === "available").map((s) => s.time) });
   } catch {
     return res.status(400).json({ error: "Could not check availability." });
   }

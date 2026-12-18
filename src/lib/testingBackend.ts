@@ -27,7 +27,7 @@ export async function workspaceRequest<T>(body?: unknown): Promise<T> {
 export async function adminAvailability(query: URLSearchParams) {
   const { data, error } = await testingAuth().auth.getSession();
   if (error || !data.session) throw new Error("Please sign in again.");
-  return requestJson<{ times: string[] }>("/api/testing-admin-availability?" + query.toString(), {
+  return requestJson<{ times: string[]; slots: { time: string; status: "available" | "booked" | "unavailable"; booked: boolean }[] }>("/api/testing-admin-availability?" + query.toString(), {
     headers: { Authorization: "Bearer " + data.session.access_token },
   });
 }

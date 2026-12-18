@@ -1,28 +1,238 @@
-// api/testing-workspace.ts
+// ../../../tmp/prime-contact-deploy/api/testing-workspace.ts
 import { z as z2 } from "zod";
+import { randomUUID as randomUUID2 } from "node:crypto";
+import { formatInTimeZone as formatInTimeZone4 } from "date-fns-tz";
 
-// server/testingNotifications.ts
+// ../../../tmp/prime-contact-deploy/server/testingNotifications.ts
 import { Resend } from "resend";
-var escape = (v) => String(v ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+import { formatInTimeZone, zonedTimeToUtc } from "date-fns-tz";
+
+// ../../../tmp/prime-contact-deploy/server/bookingEmail.ts
+function bookingConfirmationHtml(input) {
+  const { name, serviceName, dateStr, timeStr, preferredHuman, estimatedPrice, estimatedDuration, addonsHtml } = input;
+  const escapeHtml = (value) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#039;");
+  return `
+ <div style="margin:0;padding:0;background:#f6f7fb;">
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">
+    \u0397 \u03BA\u03C1\u03AC\u03C4\u03B7\u03C3\u03B7 \u03C3\u03B1\u03C2 \u03B5\u03C0\u03B9\u03B2\u03B5\u03B2\u03B1\u03B9\u03CE\u03B8\u03B7\u03BA\u03B5 \u2014 Prime Detailing Cholargos
+  </div>
+
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+    <tr>
+      <td align="center" style="padding:28px 16px;">
+
+        <!-- Container -->
+        <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:600px;max-width:600px;border-collapse:collapse;">
+          <tr>
+            <td style="padding:0 0 14px 0;">
+              <!-- Top brand row -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+                <tr>
+                  <td align="left" style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial; font-size:14px; color:#475569;">
+                    <span style="font-weight:700; color:#0f172a;">Prime Detailing</span>
+                    <span style="color:#94a3b8;"> \xB7 Cholargos</span>
+                  </td>
+                  <td align="right" style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial; font-size:12px; color:#94a3b8;">
+                    Booking Confirmed \u2705
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Card -->
+          <tr>
+            <td style="background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;overflow:hidden;box-shadow:0 8px 24px rgba(15,23,42,0.08);">
+
+              <!-- Header -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+                <tr>
+                  <td style="padding:22px 22px 14px 22px;background:linear-gradient(135deg,#0ea5e9 0%,#2563eb 60%,#1d4ed8 100%);">
+                    <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial; color:#ffffff;">
+                      <div style="font-size:18px;font-weight:800;letter-spacing:-0.2px;">
+                        \u0397 \u03BA\u03C1\u03AC\u03C4\u03B7\u03C3\u03B7 \u03C3\u03B1\u03C2 \u03B5\u03C0\u03B9\u03B2\u03B5\u03B2\u03B1\u03B9\u03CE\u03B8\u03B7\u03BA\u03B5 \u2705
+                      </div>
+                      <div style="margin-top:6px;font-size:13px;opacity:0.92;">
+                        \u0391\u03BD \u03C7\u03C1\u03B5\u03B9\u03B1\u03C3\u03C4\u03B5\u03AF\u03C4\u03B5 \u03B1\u03BB\u03BB\u03B1\u03B3\u03AE, \u03B1\u03C0\u03B1\u03BD\u03C4\u03AE\u03C3\u03C4\u03B5 \u03C3\u03B5 \u03B1\u03C5\u03C4\u03CC \u03C4\u03BF email \u03AE \u03BA\u03B1\u03BB\u03AD\u03C3\u03C4\u03B5 \u03BC\u03B1\u03C2.
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Body -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+                <tr>
+                  <td style="padding:18px 22px 8px 22px;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;color:#0f172a;">
+                    <div style="font-size:14px;line-height:1.6;">
+                      \u0393\u03B5\u03B9\u03B1 \u03C3\u03BF\u03C5 <b>${escapeHtml(name)}</b>,
+                      <br />
+                      \u03A3\u03B5 \u03C0\u03B5\u03C1\u03B9\u03BC\u03AD\u03BD\u03BF\u03C5\u03BC\u03B5! \u03A0\u03B1\u03C1\u03B1\u03BA\u03AC\u03C4\u03C9 \u03B8\u03B1 \u03B2\u03C1\u03B5\u03B9\u03C2 \u03C4\u03B1 \u03C3\u03C4\u03BF\u03B9\u03C7\u03B5\u03AF\u03B1 \u03C4\u03B7\u03C2 \u03BA\u03C1\u03AC\u03C4\u03B7\u03C3\u03B7\u03C2 \u03C3\u03BF\u03C5.
+                    </div>
+                  </td>
+                </tr>
+
+                <!-- Summary box -->
+                <tr>
+                  <td style="padding:10px 22px 0 22px;">
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;background:#f8fafc;border:1px solid #e5e7eb;border-radius:14px;">
+                      <tr>
+                        <td style="padding:14px 14px;">
+                          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+                            <tr>
+                              <td style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:12px;color:#64748b;padding-bottom:4px;">
+                                \u03A5\u03C0\u03B7\u03C1\u03B5\u03C3\u03AF\u03B1
+                              </td>
+                            </tr>
+                            <tr>
+                              <td style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:15px;font-weight:800;color:#0f172a;padding-bottom:12px;">
+                                ${escapeHtml(serviceName ?? "\u2014")}
+                              </td>
+                            </tr>
+
+                            <tr>
+                              <td>
+                                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+                                  <tr>
+                                    <td width="50%" style="padding-right:8px;vertical-align:top;">
+                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:12px;color:#64748b;margin-bottom:4px;">\u03A0\u03CC\u03C4\u03B5</div>
+                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:14px;font-weight:700;color:#0f172a;">
+                                        ${escapeHtml(dateStr ?? preferredHuman ?? "\u2014")}
+                                      </div>
+                                    </td>
+                                    <td width="50%" style="padding-left:8px;vertical-align:top;">
+                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:12px;color:#64748b;margin-bottom:4px;">\u038F\u03C1\u03B1</div>
+                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:14px;font-weight:700;color:#0f172a;">
+                                        ${escapeHtml(timeStr ?? "\u2014")}
+                                      </div>
+                                    </td>
+                                  </tr>
+                                </table>
+                              </td>
+                            </tr>
+
+                            <tr>
+                              <td style="padding-top:12px;">
+                                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+                                  <tr>
+                                    <td width="50%" style="padding-right:8px;vertical-align:top;">
+                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:12px;color:#64748b;margin-bottom:4px;">\u0395\u03BA\u03C4\u03B9\u03BC\u03CE\u03BC\u03B5\u03BD\u03BF \u03BA\u03CC\u03C3\u03C4\u03BF\u03C2</div>
+                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:14px;font-weight:800;color:#0f172a;">
+                                        ${escapeHtml(estimatedPrice ?? "\u2014")}
+                                      </div>
+                                    </td>
+                                    <td width="50%" style="padding-left:8px;vertical-align:top;">
+                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:12px;color:#64748b;margin-bottom:4px;">\u0395\u03BA\u03C4\u03B9\u03BC\u03CE\u03BC\u03B5\u03BD\u03BF\u03C2 \u03C7\u03C1\u03CC\u03BD\u03BF\u03C2 \u03C5\u03C0\u03B7\u03C1\u03B5\u03C3\u03AF\u03B1\u03C2</div>
+                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:14px;font-weight:800;color:#0f172a;">
+                                        ${escapeHtml(estimatedDuration ?? "\u2014")}
+                                      </div>
+                                    </td>
+                                  </tr>
+                                </table>
+                              </td>
+                            </tr>
+
+                            <tr>
+                              <td style="padding-top:12px;">
+                               
+                              </td>
+                            </tr>
+
+                          </table>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+
+                <!-- Add-ons (kept) -->
+                <tr>
+                  <td style="padding:16px 22px 0 22px;">
+                    <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:13px;font-weight:800;color:#0f172a;margin-bottom:10px;">
+                      Add-ons
+                    </div>
+
+                    <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:13px;color:#0f172a;line-height:1.6;text-align:left;">
+                      ${addonsHtml}
+                    </div>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Outer footer spacing -->
+          <tr><td style="height:16px;line-height:16px;font-size:1px;">&nbsp;</td></tr>
+        </table>
+
+      </td>
+    </tr>
+  </table>
+</div>
+      `;
+}
+
+// ../../../tmp/prime-contact-deploy/src/lib/bookingContact.ts
+var OWNER_EMAIL = "kimonsmirlianos@gmail.com";
+var isOwnerEmail = (email) => (email ?? "").trim().toLowerCase() === OWNER_EMAIL;
+
+// ../../../tmp/prime-contact-deploy/server/testingNotifications.ts
+var escape = (v) => String(v ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#039;");
+function durationLabel(minutes) {
+  const hours = Math.floor(minutes / 60), rest = Math.round(minutes % 60);
+  return [hours ? hours + " \u03CE\u03C1\u03B5\u03C2" : "", rest ? rest + " \u03BB\u03B5\u03C0\u03C4\u03AC" : ""].filter(Boolean).join(" ") || "\u2014";
+}
 async function notifyBooking(input) {
-  const { RESEND_API_KEY, RESEND_FROM, ADMIN_EMAIL } = process.env;
-  if (!RESEND_API_KEY || !RESEND_FROM || !ADMIN_EMAIL) return false;
+  const { RESEND_API_KEY, RESEND_FROM } = process.env;
+  if (!RESEND_API_KEY || !RESEND_FROM) return false;
   const resend = new Resend(RESEND_API_KEY);
-  const summary = `<p>${escape(input.service)} \xB7 ${escape(input.date)} ${escape(input.time)} (Athens)</p><p>${escape(input.vehicle)}</p><p>${escape(input.addons.join(", ") || "No enhancements")}</p>`;
-  const results = await Promise.allSettled([
-    resend.emails.send({ from: RESEND_FROM, to: input.email, subject: "Prime Detailing appointment request", html: `<p>Thank you, ${escape(input.name)}. ${input.confirmed ? "Your appointment is confirmed." : "Your request is awaiting confirmation."}</p>${summary}` }),
-    resend.emails.send({ from: RESEND_FROM, to: ADMIN_EMAIL, subject: "New appointment request", html: `<p>${escape(input.name)} \xB7 ${escape(input.email)} \xB7 ${escape(input.phone)}</p>${summary}<p>${escape(input.notes)}</p>` })
-  ]);
+  const at = zonedTimeToUtc(input.date + "T" + input.time + ":00", "Europe/Athens");
+  const dateStr = formatInTimeZone(at, "Europe/Athens", "EEEE, dd/MM/yyyy");
+  const timeStr = formatInTimeZone(at, "Europe/Athens", "HH:mm");
+  const preferredHuman = dateStr + " " + timeStr;
+  const addonsHtml = input.addons.length ? "<ul>" + input.addons.map((a) => "<li>" + escape(a) + "</li>").join("") + "</ul>" : "<em>None</em>";
+  const summary = `<ul><li><b>Name:</b> ${escape(input.name)}</li><li><b>Email:</b> ${escape(input.email || "\u2014")}</li>
+    <li><b>Phone:</b> ${escape(input.phone)}</li><li><b>Date/Time:</b> ${escape(preferredHuman)}</li>
+    <li><b>Status:</b> ${input.confirmed ? "confirmed" : "pending"}</li><li><b>Service:</b> ${escape(input.service)}</li>
+    <li><b>Vehicle:</b> ${escape(input.vehicle)}</li><li><b>Notes:</b> ${escape(input.notes)}</li><li><b>Booking ID:</b> ${escape(input.id)}</li></ul>
+    <h3>Selected Add-ons</h3>${addonsHtml}`;
+  const messages = [resend.emails.send({
+    from: RESEND_FROM,
+    to: OWNER_EMAIL,
+    subject: `New Booking: ${input.name} \u2014 ${preferredHuman}`,
+    html: "<h2>New Booking</h2>" + summary,
+    ...input.email ? { replyTo: input.email } : {}
+  })];
+  if (input.email) {
+    const html = input.confirmed ? bookingConfirmationHtml({
+      name: input.name,
+      serviceName: input.service,
+      dateStr,
+      timeStr,
+      preferredHuman,
+      estimatedPrice: input.price === void 0 ? "\u2014" : input.price.toFixed(2) + "\u20AC",
+      estimatedDuration: input.durationMinutes ? durationLabel(input.durationMinutes) : "\u2014",
+      addonsHtml
+    }) : `<p>Thank you, ${escape(input.name)}. Your request is awaiting confirmation.</p>${summary}`;
+    messages.push(resend.emails.send({
+      from: RESEND_FROM,
+      to: input.email,
+      subject: input.confirmed ? "Booking Confirmed \u2705 \u2014 Prime Detailing Cholargos" : "Prime Detailing appointment request",
+      html,
+      replyTo: OWNER_EMAIL
+    }));
+  }
+  const results = await Promise.allSettled(messages);
   return results.every((r) => r.status === "fulfilled" && !r.value.error);
 }
 
-// server/testingWorkspaceAuth.ts
+// ../../../tmp/prime-contact-deploy/server/testingWorkspaceAuth.ts
 import { createClient } from "@supabase/supabase-js";
 function serverSupabase() {
   const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) throw new Error("Missing Supabase server configuration");
-  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  const key2 = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key2) throw new Error("Missing Supabase server configuration");
+  return createClient(url, key2, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 async function workspaceIdentity(req) {
   const token = req.headers.authorization?.match(/^Bearer (.+)$/i)?.[1];
@@ -37,15 +247,15 @@ async function workspaceIdentity(req) {
   return null;
 }
 
-// server/testingWorkspace.ts
-import { formatInTimeZone as formatInTimeZone2, zonedTimeToUtc as zonedTimeToUtc3 } from "date-fns-tz";
+// ../../../tmp/prime-contact-deploy/server/testingWorkspace.ts
+import { formatInTimeZone as formatInTimeZone3, zonedTimeToUtc as zonedTimeToUtc4 } from "date-fns-tz";
 import { z } from "zod";
 
-// server/testingSchedule.ts
-import { zonedTimeToUtc as zonedTimeToUtc2 } from "date-fns-tz";
+// ../../../tmp/prime-contact-deploy/server/testingSchedule.ts
+import { zonedTimeToUtc as zonedTimeToUtc3 } from "date-fns-tz";
 import { parseISO as parseISO2 } from "date-fns";
 
-// src/lib/bookingDuration.ts
+// ../../../tmp/prime-contact-deploy/src/lib/bookingDuration.ts
 var athensDate = new Intl.DateTimeFormat("en", {
   timeZone: "Europe/Athens",
   year: "numeric",
@@ -74,8 +284,8 @@ var morningBookingTimes = ["08:00", "09:00", "10:00", "11:00", "12:00", "13:00",
 var maintenanceBookingTimes = [...morningBookingTimes, "17:00"];
 var extraStaffBookingTimes = [...maintenanceBookingTimes, "18:00", "19:00"];
 
-// src/lib/bookingSchedule.ts
-import { formatInTimeZone, zonedTimeToUtc } from "date-fns-tz";
+// ../../../tmp/prime-contact-deploy/src/lib/bookingSchedule.ts
+import { formatInTimeZone as formatInTimeZone2, zonedTimeToUtc as zonedTimeToUtc2 } from "date-fns-tz";
 import { addDays, format, parseISO } from "date-fns";
 var zone = "Europe/Athens";
 function bookingWorkMinutes(date, serviceMinutes, addons) {
@@ -83,8 +293,8 @@ function bookingWorkMinutes(date, serviceMinutes, addons) {
   return Math.max(1, scheduledServiceMinutes(serviceMinutes, extra) + addons.reduce((sum, a) => sum + scheduledAddonMinutes(a.duration_min, extra, a.slug), 0));
 }
 function appointmentWindow(date, time, serviceMinutes, addons, overrideMinutes) {
-  const start = zonedTimeToUtc(date + "T" + time + ":00", zone);
-  if (!Number.isFinite(start.getTime()) || formatInTimeZone(start, zone, "yyyy-MM-dd HH:mm") !== date + " " + time) throw new Error("Invalid appointment date");
+  const start = zonedTimeToUtc2(date + "T" + time + ":00", zone);
+  if (!Number.isFinite(start.getTime()) || formatInTimeZone2(start, zone, "yyyy-MM-dd HH:mm") !== date + " " + time) throw new Error("Invalid appointment date");
   const extra = isExtraStaffPeriod(date);
   let remaining = overrideMinutes ?? bookingWorkMinutes(date, serviceMinutes, addons);
   if (!Number.isInteger(remaining) || remaining < 1) throw new Error("Invalid appointment duration");
@@ -100,7 +310,7 @@ function appointmentWindow(date, time, serviceMinutes, addons, overrideMinutes) 
         remaining -= used;
         if (!remaining) {
           const endTime = String(Math.floor((begin + used) / 60)).padStart(2, "0") + ":" + String((begin + used) % 60).padStart(2, "0");
-          const end = zonedTimeToUtc(day + "T" + endTime + ":00", zone);
+          const end = zonedTimeToUtc2(day + "T" + endTime + ":00", zone);
           return { preferredAt: start.toISOString(), occupiedUntil: end.toISOString(), durationMinutes: Math.max(1, Math.ceil((end.getTime() - start.getTime()) / 6e4)), capacity: extra ? 2 : 1 };
         }
         minute = to;
@@ -112,7 +322,127 @@ function appointmentWindow(date, time, serviceMinutes, addons, overrideMinutes) 
   throw new Error("Appointment duration is too long");
 }
 
-// server/testingWorkspace.ts
+// ../../../tmp/prime-contact-deploy/src/lib/vehicleNames.ts
+var brands = /* @__PURE__ */ new Set([
+  "alfa",
+  "alfa-romeo",
+  "audi",
+  "aston",
+  "bentley",
+  "bmw",
+  "bugatti",
+  "cadillac",
+  "chevrolet",
+  "citroen",
+  "citro\xEBn",
+  "cupra",
+  "dacia",
+  "dodge",
+  "ds",
+  "ferrari",
+  "fiat",
+  "ford",
+  "honda",
+  "hyundai",
+  "infiniti",
+  "jaguar",
+  "jeep",
+  "kia",
+  "lamborghini",
+  "land",
+  "lexus",
+  "lotus",
+  "maserati",
+  "mazda",
+  "mclaren",
+  "mercedes",
+  "mercedes-benz",
+  "mini",
+  "mitsubishi",
+  "nissan",
+  "opel",
+  "peugeot",
+  "porsche",
+  "range",
+  "renault",
+  "rolls",
+  "seat",
+  "skoda",
+  "\u0161koda",
+  "smart",
+  "subaru",
+  "suzuki",
+  "tesla",
+  "toyota",
+  "volkswagen",
+  "vw",
+  "volvo",
+  "mg",
+  "byd",
+  "\u03B2\u03CC\u03BB\u03B2\u03BF",
+  "\u03B2\u03BF\u03BB\u03B2\u03BF",
+  "\u03B1\u03BF\u03C5\u03BD\u03C4\u03B9",
+  "\u03BC\u03C0\u03B5\u03BC\u03B2\u03B5",
+  "\u03C4\u03BF\u03B3\u03B9\u03CC\u03C4\u03B1",
+  "\u03C4\u03BF\u03B3\u03B9\u03BF\u03C4\u03B1",
+  "\u03BC\u03B5\u03C1\u03BA\u03B5\u03BD\u03C4\u03B5\u03C2",
+  "\u03BC\u03B5\u03C1\u03C3\u03B5\u03BD\u03C4\u03B5\u03C2"
+]);
+var key = (s) => s.normalize("NFKD").replace(new RegExp("\\p{M}", "gu"), "").toLowerCase().trim().replace(/\s+/g, " ");
+var startsWithBrand = (s) => brands.has(key(s).split(/[\s-]/)[0] ?? "");
+var descriptor = /^(?:plug[ -]?in|hybrid|electric|diesel|petrol|gasoline|automatic|manual|turbo|awd|4wd|2wd|phev|ev)\b/i;
+function splitVehicleName(name) {
+  const explicit = name.split(/\s+(?:and|και|κι)\s+|\s*[&+]\s*|[;\n]+|\s+\/\s+/iu);
+  const parts = [];
+  for (const piece of explicit) {
+    const commaParts = piece.split(",");
+    for (const raw of commaParts) {
+      const part = raw.trim();
+      if (!part) continue;
+      if (parts.length && (descriptor.test(part) || commaParts.length > 1 && !startsWithBrand(part) && raw !== commaParts[0])) {
+        parts[parts.length - 1] += ", " + part;
+      } else parts.push(part);
+    }
+  }
+  return parts.length ? parts : [name.trim()].filter(Boolean);
+}
+function normalizeVehicles(vehicles, makeId) {
+  const result = [];
+  const idMap = {};
+  for (const vehicle of vehicles) {
+    const names = splitVehicleName(vehicle.name);
+    if (!names.length) continue;
+    names.forEach((name, i) => {
+      const item = i === 0 ? { ...vehicle, name } : { id: makeId(), name, color: "", plate: "", notes: "" };
+      const same = result.find((v) => key(v.name) === key(name) && ["color", "plate", "notes"].every((field) => {
+        const a = v[field], b = item[field];
+        return !a || !b || key(a) === key(b);
+      }));
+      if (same) {
+        same.color ||= item.color;
+        same.plate ||= item.plate;
+        same.notes ||= item.notes;
+        if (i === 0) idMap[vehicle.id] = same.id;
+      } else {
+        result.push(item);
+        if (i === 0) idMap[vehicle.id] = item.id;
+      }
+    });
+  }
+  for (const item of [...result]) {
+    const name = key(item.name);
+    if (name.includes(" ") || item.color || item.plate || item.notes || !startsWithBrand(name)) continue;
+    const specific = result.filter((v) => key(v.name).startsWith(name + " ") || name === "ds" && /^citroen ds \d/.test(key(v.name)));
+    if (specific.length !== 1) continue;
+    const replacement = specific[0].id;
+    for (const id of Object.keys(idMap)) if (idMap[id] === item.id) idMap[id] = replacement;
+    result.splice(result.indexOf(item), 1);
+  }
+  return { vehicles: result, idMap };
+}
+
+// ../../../tmp/prime-contact-deploy/server/testingWorkspace.ts
+import { randomUUID } from "node:crypto";
 var studioZone = "Europe/Athens";
 var emptyEmployee = () => ({ attendance: [], corrections: [], notifications: true });
 async function allRows(db, table, columns = "*") {
@@ -125,7 +455,7 @@ async function allRows(db, table, columns = "*") {
   }
 }
 async function readWorkspace(db) {
-  const [customers, bookings, services, addons, bs, ba, meta, contacts] = await Promise.all([
+  const [customers, bookings, services, addons, bs, ba, meta, contacts, imports, dismissals, hiddenBookings, archivedClients, unlinked] = await Promise.all([
     allRows(db, "customer", "id,full_name,email,phone"),
     allRows(db, "booking", "id,customer_id,preferred_at,status,vehicle_info,notes"),
     allRows(db, "service", "id,name,base_price,duration_min,active"),
@@ -133,8 +463,15 @@ async function readWorkspace(db) {
     allRows(db, "booking_service", "booking_id,service_id,quantity,price_at_booking"),
     allRows(db, "booking_addon", "booking_id,addon_id,quantity,price_at_booking"),
     allRows(db, "testing_workspace_meta", "kind,entity_id,payload"),
-    allRows(db, "testing_client_contacts", "kind,value,client_id")
+    allRows(db, "testing_client_contacts", "kind,value,client_id"),
+    allRows(db, "testing_client_imports", "id,status,payload,candidate_ids"),
+    allRows(db, "testing_client_review_dismissals", "first_id,second_id"),
+    allRows(db, "testing_hidden_bookings", "booking_id"),
+    allRows(db, "testing_archived_clients", "client_id"),
+    allRows(db, "testing_unlinked_bookings", "id,payload")
   ]);
+  const archivedIds = new Set(archivedClients.map((row) => row.client_id));
+  const hiddenIds = new Set(hiddenBookings.map((row) => row.booking_id));
   const metadata = new Map(meta.map((m) => [m.kind + ":" + m.entity_id, m.payload]));
   const catalog = meta.filter((m) => m.kind === "catalog" && m.payload?.testingManaged).map((m) => ({
     id: m.entity_id,
@@ -157,11 +494,16 @@ async function readWorkspace(db) {
     return {
       id: c.id,
       name: c.full_name ?? "",
-      email: c.email ?? "",
-      phone: c.phone ?? "",
+      email: extra?.reentry ? extra.email ?? "" : c.email ?? "",
+      phone: extra?.reentry ? extra.phone ?? "" : c.phone ?? "",
+      fallbackEmail: extra?.fallbackEmail ?? "",
+      fallbackPhone: extra?.fallbackPhone ?? "",
+      nameAliases: extra?.nameAliases ?? [],
+      reentry: !!extra?.reentry,
       deleted: !!extra?.deleted,
-      emails: aliases.filter((a) => a.kind === "email").map((a) => a.value),
-      phones: aliases.filter((a) => a.kind === "phone").map((a) => a.value),
+      archived: archivedIds.has(c.id),
+      emails: extra?.reentry ? extra.emails ?? [] : aliases.filter((a) => a.kind === "email").map((a) => a.value),
+      phones: extra?.reentry ? extra.phones ?? [] : aliases.filter((a) => a.kind === "phone").map((a) => a.value),
       vehicle,
       profession: extra?.profession ?? "",
       vehicles: extra?.vehicles ?? (vehicle ? [{ id: "legacy-" + c.id, name: vehicle, color: "", plate: "", notes: "" }] : [])
@@ -178,7 +520,7 @@ async function readWorkspace(db) {
     });
     const servicePrice = serviceLinks.reduce((sum, l) => sum + Number(l.price_at_booking ?? services.find((s) => s.id === l.service_id)?.base_price ?? 0) * Number(l.quantity ?? 1), 0);
     const status = String(b.status).toLowerCase();
-    const date = formatInTimeZone2(b.preferred_at, studioZone, "yyyy-MM-dd");
+    const date = formatInTimeZone3(b.preferred_at, studioZone, "yyyy-MM-dd");
     const workMinutes = service ? bookingWorkMinutes(
       date,
       Number(service.duration_min ?? 0),
@@ -190,12 +532,13 @@ async function readWorkspace(db) {
     return {
       id: b.id,
       clientId: b.customer_id ?? "",
+      clientName: extra.clientName,
       serviceId: service?.id,
       service: (service && metadata.get("catalog:" + service.id)?.name) ?? service?.name ?? extra.service ?? "Custom service",
       addons: addonDetails.map((a) => a.id),
       addonDetails: extra.addonDetails ?? addonDetails,
       date,
-      time: formatInTimeZone2(b.preferred_at, studioZone, "HH:mm"),
+      time: formatInTimeZone3(b.preferred_at, studioZone, "HH:mm"),
       price: extra.price ?? servicePrice + addonDetails.reduce((sum, a) => sum + a.price, 0),
       duration: extra.duration ?? (service ? String(service.duration_min ?? 0) + " minutes" : "Custom"),
       status: status === "completed" ? "Completed" : status === "confirmed" ? "Confirmed" : "Pending",
@@ -206,14 +549,29 @@ async function readWorkspace(db) {
       estimatedMinutes: extra.estimatedMinutes ?? workMinutes,
       tip: extra.tip ?? 0,
       vehicleId: extra.vehicleId,
-      vehicleName: b.vehicle_info ?? extra.vehicleName
+      vehicleName: b.vehicle_info ?? extra.vehicleName,
+      hidden: status === "completed" && hiddenIds.has(b.id),
+      dateOnly: !!extra.dateOnly
     };
   });
+  for (const row of unlinked) {
+    result.push({ ...row.payload, id: row.id, clientId: "" });
+  }
   const employee = metadata.get("employee:Haris") ?? emptyEmployee();
-  return { data: { clients, bookings: result, catalog }, employee };
+  const clientImportReviews = imports.filter((i) => i.status === "pending").map((i) => ({
+    id: i.id,
+    name: i.payload?.name ?? "",
+    email: i.payload?.email ?? "",
+    phone: i.payload?.phone ?? "",
+    vehicle: i.payload?.vehicle ?? "",
+    plate: i.payload?.plate ?? "",
+    candidateIds: i.candidate_ids ?? []
+  }));
+  const dismissedClientMatches = dismissals.map((d) => [d.first_id, d.second_id]);
+  return { data: { clients, bookings: result, catalog, clientImportReviews, dismissedClientMatches }, employee };
 }
 function employeeProjection(data) {
-  const bookings = data.bookings.filter((b) => b.assignedTo && b.status !== "Pending");
+  const bookings = data.bookings.filter((b) => !b.hidden && b.assignedTo && b.status !== "Pending");
   const clients = bookings.map((b) => ({ id: "vehicle-" + b.id, name: "", email: "", phone: "", vehicle: b.vehicleName ?? data.clients.find((c) => c.id === b.clientId)?.vehicle ?? "Vehicle not set" }));
   return { catalog: [], clients, bookings: bookings.map((b) => ({
     id: b.id,
@@ -234,6 +592,10 @@ function employeeProjection(data) {
 }
 var vehicleSchema = z.object({ id: z.string().min(1), name: z.string().max(200), color: z.string().max(100), plate: z.string().max(100), notes: z.string().max(5e3) });
 var clientSchema = z.object({
+  nameAliases: z.array(z.string().max(200)).max(100).optional(),
+  fallbackEmail: z.string().max(320).optional(),
+  fallbackPhone: z.string().max(100).optional(),
+  reentry: z.boolean().optional(),
   id: z.string().min(1),
   name: z.string().min(1).max(200),
   email: z.union([z.string().email().max(320), z.literal("")]).transform((value) => value || null),
@@ -258,7 +620,8 @@ var catalogSchema = z.object({
 });
 var bookingSchema = z.object({
   id: z.string().min(1),
-  clientId: z.string().min(1),
+  clientId: z.string(),
+  clientName: z.string().trim().min(1).max(200).optional(),
   serviceId: z.string().optional(),
   service: z.string().min(1).max(200),
   addons: z.array(z.string()).max(100),
@@ -276,8 +639,9 @@ var bookingSchema = z.object({
   tip: z.number().nonnegative().finite().optional(),
   vehicleId: z.string().optional(),
   vehicleName: z.string().max(200).optional(),
+  dateOnly: z.boolean().optional(),
   addonDetails: z.array(z.object({ id: z.string(), name: z.string().max(200), price: z.number().nonnegative().finite() })).max(100).optional()
-});
+}).refine((b) => !!b.clientId || !!b.clientName, "A client name is required for an unlinked booking");
 var employeeSchema = z.object({
   attendance: z.array(z.object({ id: z.string(), clockIn: z.string().datetime(), clockOut: z.string().datetime().nullable() })).max(2e4),
   corrections: z.array(z.object({
@@ -302,15 +666,46 @@ async function normalizeChanges(raw, db) {
   const list = z.array(z.object({ kind: z.enum(["client", "booking", "catalog"]), op: z.enum(["create", "update", "delete"]), id: z.string().min(1).max(100), value: z.unknown() })).max(100).parse(raw);
   const serviceRows = await allRows(db, "service", "id,name,base_price,duration_min");
   const addonRows = await allRows(db, "addon", "id,name,slug,base_price,duration_min");
+  const ignored = list.some((c) => c.kind === "client" && c.op !== "delete") ? await allRows(db, "testing_ignored_contacts", "kind,value") : [];
+  const existingNames = list.some((c) => c.kind === "client" && c.op === "update") ? await allRows(db, "customer", "id,full_name") : [];
   return list.map((change) => {
-    if (change.kind === "client") return { ...change, value: change.op === "delete" ? { id: change.id } : clientSchema.parse(change.value) };
+    if (change.kind === "client") {
+      if (change.op === "delete") return { ...change, value: { id: change.id } };
+      const client = clientSchema.parse(change.value);
+      if (client.vehicles?.length) {
+        client.vehicles = normalizeVehicles(client.vehicles, randomUUID).vehicles;
+        client.vehicle = client.vehicles[0]?.name ?? "";
+      }
+      if (change.op === "create" && !client.email && !/\d/.test(client.phone))
+        throw new Error("Invalid client: email or phone is required.");
+      const oldName = existingNames.find((c) => c.id === change.id)?.full_name;
+      if (oldName && oldName !== client.name) client.nameAliases = [.../* @__PURE__ */ new Set([...client.nameAliases ?? [], oldName])].slice(0, 100);
+      const email = client.email?.toLowerCase() ?? "";
+      const phone = client.phone.replace(/\D/g, "").replace(/^30(?=\d{10}$)/, "");
+      const ignoredEmail = (v2) => ignored.some((r) => r.kind === "email" && r.value === v2.toLowerCase().trim());
+      const ignoredPhone = (v2) => ignored.some((r) => r.kind === "phone" && r.value === v2.replace(/\D/g, "").replace(/^30(?=\d{10}$)/, ""));
+      const usableEmail = !isOwnerEmail(email) && !ignoredEmail(email) ? client.email : null;
+      const usablePhone = ignoredPhone(phone) ? "" : client.phone;
+      if (change.op === "create" && !usableEmail && !/\d/.test(usablePhone))
+        throw new Error("Invalid client: a client email or phone is required. The owner email is for notifications only.");
+      return { ...change, value: {
+        ...client,
+        reentry: false,
+        email: usableEmail,
+        phone: usablePhone,
+        fallbackEmail: ignoredEmail(email) ? email : client.fallbackEmail,
+        fallbackPhone: ignoredPhone(phone) ? client.phone : client.fallbackPhone,
+        emails: client.emails?.filter((v2) => !isOwnerEmail(v2) && !ignoredEmail(v2)),
+        phones: client.phones?.filter((v2) => !ignoredPhone(v2))
+      } };
+    }
     if (change.kind === "catalog") {
       const v2 = catalogSchema.parse(change.value);
       return { ...change, value: { ...v2, durationMinutes: durationFromLabel(v2.duration) } };
     }
     const v = bookingSchema.parse(change.value);
-    const preferredAt = zonedTimeToUtc3(v.date + "T" + v.time + ":00", studioZone);
-    if (Number.isNaN(preferredAt.getTime()) || formatInTimeZone2(preferredAt, studioZone, "yyyy-MM-dd HH:mm") !== v.date + " " + v.time) throw new Error("Invalid appointment date");
+    const preferredAt = zonedTimeToUtc4(v.date + "T" + v.time + ":00", studioZone);
+    if (Number.isNaN(preferredAt.getTime()) || formatInTimeZone3(preferredAt, studioZone, "yyyy-MM-dd HH:mm") !== v.date + " " + v.time) throw new Error("Invalid appointment date");
     const service = serviceRows.find((s) => s.id === v.serviceId) ?? serviceRows.find((s) => s.name === v.service);
     const details = v.addonDetails ?? v.addons.map((id) => {
       const a = addonRows.find((row) => row.id === id);
@@ -329,6 +724,7 @@ async function normalizeChanges(raw, db) {
     );
     return { ...change, value: {
       ...v,
+      clientId: v.clientId || null,
       serviceId: service?.id,
       ...window,
       allowOverlap: true,
@@ -363,12 +759,12 @@ function validateEmployeeUpdate(previous, next) {
     if (priorRequests.has(request.id)) {
       if (priorRequests.get(request.id) !== JSON.stringify(request)) return false;
       priorRequests.delete(request.id);
-    } else if (request.status || request.date > formatInTimeZone2(/* @__PURE__ */ new Date(), studioZone, "yyyy-MM-dd") || request.clockOut <= request.clockIn) return false;
+    } else if (request.status || request.date > formatInTimeZone3(/* @__PURE__ */ new Date(), studioZone, "yyyy-MM-dd") || request.clockOut <= request.clockIn) return false;
   }
   return priorRequests.size === 0;
 }
 
-// api/testing-workspace.ts
+// ../../../tmp/prime-contact-deploy/api/testing-workspace.ts
 async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (!["GET", "POST"].includes(req.method ?? "")) return res.status(405).json({ error: "Method not allowed." });
@@ -380,12 +776,115 @@ async function handler(req, res) {
       const snapshot = await readWorkspace(db);
       return res.status(200).json({ ...snapshot, data: identity.role === "admin" ? snapshot.data : employeeProjection(snapshot.data), role: identity.role });
     }
-    const body = z2.object({ changes: z2.unknown().optional(), employee: employeeSchema.optional(), previousEmployee: employeeSchema.optional() }).parse(req.body);
+    const body = z2.object({
+      changes: z2.unknown().optional(),
+      employee: employeeSchema.optional(),
+      previousEmployee: employeeSchema.optional(),
+      review: z2.object({ action: z2.enum(["merge", "dismiss", "resolve_import", "keep_import_separate"]), source: z2.string().uuid(), target: z2.string().uuid() }).optional(),
+      clientArchive: z2.object({ action: z2.enum(["restore", "restore_all", "promote_reentry"]), id: z2.string().uuid().optional() }).optional(),
+      deleteCompleted: z2.string().uuid().optional(),
+      visibility: z2.object({ action: z2.enum(["restore", "restore_all"]), id: z2.string().uuid().optional() }).optional(),
+      quickEntry: z2.object({
+        id: z2.string().uuid(),
+        name: z2.string().trim().min(1).max(200),
+        vehicle: z2.string().trim().min(1).max(200),
+        phone: z2.string().trim().max(100),
+        email: z2.union([z2.string().email().max(320), z2.literal("")]),
+        date: z2.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        price: z2.number().finite().nonnegative(),
+        tip: z2.number().finite().nonnegative(),
+        service: z2.string().trim().max(200),
+        serviceId: z2.string().uuid().optional(),
+        reentry: z2.boolean().optional()
+      }).optional()
+    }).parse(req.body);
+    if ([body.review, body.visibility, body.quickEntry, body.clientArchive, body.deleteCompleted, body.changes, body.employee].filter((v) => v !== void 0).length !== 1)
+      return res.status(400).json({ error: "Provide one update." });
+    if (body.clientArchive || body.deleteCompleted) {
+      if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
+      if (body.clientArchive?.action === "restore" && !body.clientArchive.id) return res.status(400).json({ error: "Client ID required." });
+      if (body.deleteCompleted) {
+        const { data: removed, error: error2 } = await db.rpc("testing_delete_unlinked_completed", { p_id: body.deleteCompleted });
+        if (error2) throw error2;
+        if (removed) return res.status(200).json({ ok: true });
+      }
+      const { error } = body.clientArchive?.action === "promote_reentry" ? await db.rpc("testing_promote_reentry_clients") : body.clientArchive ? await db.rpc("testing_client_archive", { p_action: body.clientArchive.action, p_id: body.clientArchive.id ?? null }) : await db.rpc("testing_delete_completed_booking", { p_id: body.deleteCompleted });
+      if (error?.message.includes("Re-entry contact conflict") || error?.code === "23505")
+        return res.status(409).json({ error: "Some re-entry contacts still match existing clients. Resolve those records before activating the group." });
+      if (error?.message.includes("no longer completed")) return res.status(409).json({ error: "This booking is no longer completed. Refresh and try again." });
+      if (error) throw error;
+      return res.status(200).json({ ok: true });
+    }
+    if (body.visibility || body.quickEntry) {
+      if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
+      if (body.visibility) {
+        if (body.visibility.action === "restore" && !body.visibility.id) return res.status(400).json({ error: "Booking ID required." });
+        const { error } = await db.rpc("testing_booking_visibility", { p_action: body.visibility.action, p_id: body.visibility.id ?? null });
+        if (error) throw error;
+      } else if (body.quickEntry) {
+        const v = body.quickEntry;
+        if (v.date > formatInTimeZone4(/* @__PURE__ */ new Date(), "Europe/Athens", "yyyy-MM-dd")) return res.status(400).json({ error: "Completed dates cannot be in the future." });
+        const hasContact = !!v.email.trim() || /\d/.test(v.phone);
+        let existingByName = false;
+        if (!hasContact) {
+          const { data: match, error: nameError } = await db.rpc("testing_find_client_by_name", { p_name: v.name });
+          if (nameError) throw nameError;
+          existingByName = !!match;
+        }
+        const linked = hasContact || existingByName;
+        const clientId = linked ? randomUUID2() : "";
+        const booking = (await normalizeChanges([{ kind: "booking", op: "create", id: v.id, value: {
+          id: v.id,
+          clientId,
+          clientName: linked ? void 0 : v.name,
+          serviceId: v.serviceId,
+          service: v.service || "Unspecified service",
+          addons: [],
+          date: v.date,
+          time: "12:00",
+          price: v.price,
+          tip: v.tip,
+          duration: "Not recorded",
+          status: "Completed",
+          receipt: false,
+          notes: "",
+          suppressEmail: true,
+          dateOnly: true,
+          vehicleName: v.vehicle
+        } }], db))[0];
+        const { error } = linked ? await db.rpc("testing_log_completed_booking", { p_client: {
+          id: clientId,
+          name: v.name,
+          email: v.email,
+          phone: v.phone,
+          vehicle: v.vehicle,
+          vehicleId: randomUUID2()
+        }, p_booking: booking.value }) : await db.rpc("testing_workspace_apply_with_unlinked", { p_changes: [booking] });
+        if (error?.message.includes("Conflicting client contacts")) return res.status(409).json({ error: "The phone and email match different clients. Check the contact details before saving." });
+        if (error) throw error;
+      }
+      return res.status(200).json({ ok: true });
+    }
+    if (body.review) {
+      if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
+      if (body.changes !== void 0 || body.employee !== void 0) return res.status(400).json({ error: "Provide one update." });
+      const { action, source, target } = body.review;
+      const { error } = action === "keep_import_separate" ? await db.rpc("testing_keep_import_separate", { p_source: source }) : await db.rpc("testing_review_client", { p_action: action, p_source: source, p_target: target });
+      if (error) return res.status(409).json({ error: "This client review is no longer available. Refresh and try again." });
+      return res.status(200).json({ ok: true });
+    }
     if (body.changes !== void 0 === (body.employee !== void 0)) return res.status(400).json({ error: "Provide one update." });
     if (body.changes !== void 0) {
       if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
       const changes = await normalizeChanges(body.changes, db);
-      const { error } = await db.rpc("testing_workspace_apply", { p_changes: changes });
+      const recipients = /* @__PURE__ */ new Map();
+      for (const change of Array.isArray(body.changes) ? body.changes : []) {
+        if (change?.kind !== "booking" || change?.op !== "create" || !change?.value?.notificationEmail) continue;
+        const address = z2.string().email().max(320).safeParse(change.value.notificationEmail);
+        if (!address.success) return res.status(400).json({ error: "Invalid notification email." });
+        recipients.set(change.id, address.data.trim().toLowerCase());
+      }
+      const { error } = await db.rpc("testing_workspace_apply_with_unlinked", { p_changes: changes });
       if (error) throw error;
       const created = changes.filter((c) => c.kind === "booking" && c.op === "create" && !c.value.suppressEmail && c.value.status !== "Completed");
       if (created.length) {
@@ -405,8 +904,9 @@ async function handler(req, res) {
           }
           try {
             const sent = await notifyBooking({
+              id: booking.id,
               name: client.name,
-              email: client.email,
+              email: recipients.get(booking.id) ?? client.email,
               phone: client.phone,
               vehicle: booking.vehicleName ?? client.vehicle,
               notes: booking.notes,
@@ -414,6 +914,8 @@ async function handler(req, res) {
               time: booking.time,
               service: booking.service,
               confirmed: booking.status === "Confirmed",
+              price: booking.price,
+              durationMinutes: booking.estimatedMinutes,
               addons: booking.addonDetails?.map((a) => a.name) ?? []
             });
             emailSent = emailSent && sent;

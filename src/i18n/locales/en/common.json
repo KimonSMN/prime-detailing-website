@@ -409,6 +409,7 @@
     "minutes": "min",
     "minutesShort": "m",
     "hoursShort": "h",
+    "timeAvailable": "available",
     "notEnoughRoom": "not enough time",
 
     "addons": {

@@ -411,7 +411,8 @@
     "minutes": "λεπτά",
     "minutesShort": "λ",
     "hoursShort": "ω",
-    "timeAvailable": "διαθέσιμο",
+    "checkingAvailability": "Έλεγχος διαθεσιμότητας…",
+    "retryAvailability": "Επανάληψη ελέγχου",
     "notEnoughRoom": "δεν υπάρχει αρκετός χρόνος",
 
     "addons": {

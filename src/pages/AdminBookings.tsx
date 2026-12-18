@@ -127,6 +127,7 @@ type BookingRow = {
     } | null;
   }[];
 };
+type BookingFilter = BookingRow["status"] | "active" | "all";
 
 type AdminBlockRow = {
   start_at: string;
@@ -172,7 +173,7 @@ export default function AdminBookings() {
   const { toast } = useToast();
   const [authed, setAuthed] = useState(false);
   const [rows, setRows] = useState<BookingRow[]>([]);
-  const [statusFilter, setStatusFilter] = useState<BookingRow["status"] | "all">("pending");
+  const [statusFilter, setStatusFilter] = useState<BookingFilter>("active");
   const [loading, setLoading] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [blockedRows, setBlockedRows] = useState<AdminBlockRow[]>([]);
@@ -240,105 +241,15 @@ export default function AdminBookings() {
 
       setLoading(true);
 
-      console.log("Admin bookings: starting booking table probe...");
-      const { data: baseRows, error: baseErr } = await supabase
-        .from("booking")
-        .select("id, created_at, preferred_at, status, vehicle_info, notes, customer_id")
-        .order("preferred_at", { ascending: true })
-        .limit(200);
-
-      console.log("Admin bookings: booking probe result", { baseRows, error: baseErr });
-
-      if (baseErr) throw baseErr;
-
-      const rowsData = (baseRows ?? []) as Array<{
-        id: string;
-        created_at: string;
-        preferred_at: string;
-        status: BookingRow["status"];
-        vehicle_info: string | null;
-        notes: string | null;
-        customer_id: string | null;
-      }>;
-
-      const bookingIds = rowsData.map((row) => row.id);
-      const customerIds = Array.from(
-        new Set(rowsData.map((row) => row.customer_id).filter(Boolean) as string[]),
-      );
-
-      const [customerResult, serviceResult, addonResult] = await Promise.all([
-        customerIds.length
-          ? supabase.from("customer").select("id, full_name, email, phone").in("id", customerIds)
-          : Promise.resolve({ data: [], error: null }),
-        bookingIds.length
-          ? supabase.from("booking_service").select("booking_id, quantity, price_at_booking, service_id").in("booking_id", bookingIds)
-          : Promise.resolve({ data: [], error: null }),
-        bookingIds.length
-          ? supabase.from("booking_addon").select("booking_id, quantity, addon_id, price_at_booking").in("booking_id", bookingIds)
-          : Promise.resolve({ data: [], error: null }),
-      ]);
-
-      if (customerResult.error) throw customerResult.error;
-      if (serviceResult.error) throw serviceResult.error;
-      if (addonResult.error) throw addonResult.error;
-
-      const serviceIds = Array.from(
-        new Set((serviceResult.data ?? []).map((row: any) => row.service_id).filter(Boolean)),
-      );
-      const addonIds = Array.from(
-        new Set((addonResult.data ?? []).map((row: any) => row.addon_id).filter(Boolean)),
-      );
-
-      const [serviceMetaResult, addonMetaResult] = await Promise.all([
-        serviceIds.length
-          ? supabase.from("service").select("id, name, base_price, duration_min, min_minutes").in("id", serviceIds)
-          : Promise.resolve({ data: [], error: null }),
-        addonIds.length
-          ? supabase.from("addon").select("id, slug, name, base_price, duration_min").in("id", addonIds)
-          : Promise.resolve({ data: [], error: null }),
-      ]);
-
-      if (serviceMetaResult.error) throw serviceMetaResult.error;
-      if (addonMetaResult.error) throw addonMetaResult.error;
-
-      const customerById = new Map((customerResult.data ?? []).map((row: any) => [row.id, row]));
-      const serviceById = new Map((serviceMetaResult.data ?? []).map((row: any) => [row.id, row]));
-      const addonById = new Map((addonMetaResult.data ?? []).map((row: any) => [row.id, row]));
-
-      const hydratedRows = rowsData.map((row) => {
-        const customer = customerById.get(row.customer_id ?? "") ?? null;
-
-        const bookingServices = (serviceResult.data ?? [])
-          .filter((svc: any) => svc.booking_id === row.id)
-          .map((svc: any) => ({
-            quantity: svc.quantity,
-            price_at_booking: svc.price_at_booking,
-            service: serviceById.get(svc.service_id) ?? null,
-          }));
-
-        const bookingAddons = (addonResult.data ?? [])
-          .filter((ba: any) => ba.booking_id === row.id)
-          .map((ba: any) => ({
-            quantity: ba.quantity,
-            price_at_booking: ba.price_at_booking,
-            addon: addonById.get(ba.addon_id) ?? null,
-          }));
-
-        return {
-          ...row,
-          customer: customer
-            ? {
-                full_name: customer.full_name,
-                email: customer.email,
-                phone: customer.phone,
-              }
-            : { full_name: "Unknown", email: null, phone: null },
-          booking_service: bookingServices,
-          booking_addon: bookingAddons,
-        } as BookingRow;
+      const { data: sessionData } = await supabase.auth.getSession();
+      if (!sessionData.session) { setAuthed(false); setRows([]); return; }
+      const response = await fetch("/api/testing-workspace?view=legacy-bookings", {
+        headers: { Authorization: "Bearer " + sessionData.session.access_token },
+        cache: "no-store",
       });
-
-      setRows(hydratedRows);
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Could not load bookings. Sign in with an admin account.");
+      setRows(result.bookings as BookingRow[]);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Please try again.";
       toast({
@@ -502,7 +413,8 @@ export default function AdminBookings() {
   }, [blockedSelection, loadBlockedDates, toast]);
 
   const filtered = useMemo(() => {
-    let data = statusFilter === "all" ? rows : rows.filter((r) => r.status === statusFilter);
+    let data = statusFilter === "all" ? rows : rows.filter((r) => statusFilter === "active"
+      ? r.status === "pending" || r.status === "confirmed" : r.status === statusFilter);
     data = data.sort((a, b) => {
       const aTime = new Date(a.preferred_at).getTime();
       const bTime = new Date(b.preferred_at).getTime();
@@ -625,13 +537,14 @@ export default function AdminBookings() {
         <div className="flex items-center gap-2">
           <Select
             value={statusFilter}
-            onValueChange={(v) => setStatusFilter(v as BookingRow["status"] | "all")}
+            onValueChange={(v) => setStatusFilter(v as BookingFilter)}
           >
             <SelectTrigger className="w-40 sm:w-44">
               <SelectValue placeholder="Filter status" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All</SelectItem>
+              <SelectItem value="active">Pending &amp; confirmed</SelectItem>
               <SelectItem value="pending">Pending</SelectItem>
               <SelectItem value="confirmed">Confirmed</SelectItem>
               <SelectItem value="completed">Completed</SelectItem>

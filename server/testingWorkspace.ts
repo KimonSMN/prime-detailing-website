@@ -13,7 +13,7 @@ export const studioZone = "Europe/Athens";
 export const emptyEmployee = (): EmployeeData => ({ attendance: [], corrections: [], notifications: true });
 type Db = ReturnType<typeof serverSupabase>;
 
-async function allRows(db: Db, table: string, columns = "*") {
+export async function allRows(db: Db, table: string, columns = "*") {
   const rows: any[] = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await db.from(table).select(columns).range(from, from + 999);
@@ -21,6 +21,38 @@ async function allRows(db: Db, table: string, columns = "*") {
     rows.push(...(data ?? []));
     if ((data?.length ?? 0) < 1000) return rows;
   }
+}
+
+// The legacy CRM uses the same bookings as the workspace. Read them with the
+// server credentials only after the caller has verified the admin role.
+export async function readLegacyBookings(db: Db) {
+  const [bookings, customers, services, addons, serviceLinks, addonLinks] = await Promise.all([
+    allRows(db, "booking", "id,created_at,preferred_at,status,vehicle_info,notes,customer_id"),
+    allRows(db, "customer", "id,full_name,email,phone"),
+    allRows(db, "service", "id,name,base_price,duration_min,min_minutes"),
+    allRows(db, "addon", "id,slug,name,base_price,duration_min"),
+    allRows(db, "booking_service", "booking_id,quantity,price_at_booking,service_id"),
+    allRows(db, "booking_addon", "booking_id,quantity,price_at_booking,addon_id"),
+  ]);
+  const byId = (rows: any[]) => new Map(rows.map((row) => [row.id, row]));
+  const group = (rows: any[]) => {
+    const result = new Map<string, any[]>();
+    for (const row of rows) result.set(row.booking_id, [...(result.get(row.booking_id) ?? []), row]);
+    return result;
+  };
+  const customerMap = byId(customers), serviceMap = byId(services), addonMap = byId(addons);
+  const serviceGroups = group(serviceLinks), addonGroups = group(addonLinks);
+  return bookings.sort((a, b) => a.preferred_at.localeCompare(b.preferred_at)).map((booking) => {
+    const customer = customerMap.get(booking.customer_id);
+    return { ...booking, customer: customer ?? { full_name: "Unknown", email: null, phone: null },
+      booking_service: (serviceGroups.get(booking.id) ?? []).map((link) => ({
+        quantity: link.quantity, price_at_booking: link.price_at_booking, service: serviceMap.get(link.service_id) ?? null,
+      })),
+      booking_addon: (addonGroups.get(booking.id) ?? []).map((link) => ({
+        quantity: link.quantity, price_at_booking: link.price_at_booking, addon: addonMap.get(link.addon_id) ?? null,
+      })),
+    };
+  });
 }
 
 export async function readWorkspace(db: Db) {

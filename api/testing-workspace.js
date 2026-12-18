@@ -1,13 +1,13 @@
-// ../../../tmp/prime-contact-deploy/api/testing-workspace.ts
+// server/entries/testing-workspace.ts
 import { z as z2 } from "zod";
 import { randomUUID as randomUUID2 } from "node:crypto";
 import { formatInTimeZone as formatInTimeZone4 } from "date-fns-tz";
 
-// ../../../tmp/prime-contact-deploy/server/testingNotifications.ts
+// server/testingNotifications.ts
 import { Resend } from "resend";
 import { formatInTimeZone, zonedTimeToUtc } from "date-fns-tz";
 
-// ../../../tmp/prime-contact-deploy/server/bookingEmail.ts
+// server/bookingEmail.ts
 function bookingConfirmationHtml(input) {
   const { name, serviceName, dateStr, timeStr, preferredHuman, estimatedPrice, estimatedDuration, addonsHtml } = input;
   const escapeHtml = (value) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#039;");
@@ -172,11 +172,11 @@ function bookingConfirmationHtml(input) {
       `;
 }
 
-// ../../../tmp/prime-contact-deploy/src/lib/bookingContact.ts
+// src/lib/bookingContact.ts
 var OWNER_EMAIL = "kimonsmirlianos@gmail.com";
 var isOwnerEmail = (email) => (email ?? "").trim().toLowerCase() === OWNER_EMAIL;
 
-// ../../../tmp/prime-contact-deploy/server/testingNotifications.ts
+// server/testingNotifications.ts
 var escape = (v) => String(v ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#039;");
 function durationLabel(minutes) {
   const hours = Math.floor(minutes / 60), rest = Math.round(minutes % 60);
@@ -226,7 +226,7 @@ async function notifyBooking(input) {
   return results.every((r) => r.status === "fulfilled" && !r.value.error);
 }
 
-// ../../../tmp/prime-contact-deploy/server/testingWorkspaceAuth.ts
+// server/testingWorkspaceAuth.ts
 import { createClient } from "@supabase/supabase-js";
 function serverSupabase() {
   const url = process.env.SUPABASE_URL;
@@ -247,15 +247,15 @@ async function workspaceIdentity(req) {
   return null;
 }
 
-// ../../../tmp/prime-contact-deploy/server/testingWorkspace.ts
+// server/testingWorkspace.ts
 import { formatInTimeZone as formatInTimeZone3, zonedTimeToUtc as zonedTimeToUtc4 } from "date-fns-tz";
 import { z } from "zod";
 
-// ../../../tmp/prime-contact-deploy/server/testingSchedule.ts
+// server/testingSchedule.ts
 import { zonedTimeToUtc as zonedTimeToUtc3 } from "date-fns-tz";
 import { parseISO as parseISO2 } from "date-fns";
 
-// ../../../tmp/prime-contact-deploy/src/lib/bookingDuration.ts
+// src/lib/bookingDuration.ts
 var athensDate = new Intl.DateTimeFormat("en", {
   timeZone: "Europe/Athens",
   year: "numeric",
@@ -284,7 +284,7 @@ var morningBookingTimes = ["08:00", "09:00", "10:00", "11:00", "12:00", "13:00",
 var maintenanceBookingTimes = [...morningBookingTimes, "17:00"];
 var extraStaffBookingTimes = [...maintenanceBookingTimes, "18:00", "19:00"];
 
-// ../../../tmp/prime-contact-deploy/src/lib/bookingSchedule.ts
+// src/lib/bookingSchedule.ts
 import { formatInTimeZone as formatInTimeZone2, zonedTimeToUtc as zonedTimeToUtc2 } from "date-fns-tz";
 import { addDays, format, parseISO } from "date-fns";
 var zone = "Europe/Athens";
@@ -322,7 +322,7 @@ function appointmentWindow(date, time, serviceMinutes, addons, overrideMinutes) 
   throw new Error("Appointment duration is too long");
 }
 
-// ../../../tmp/prime-contact-deploy/src/lib/vehicleNames.ts
+// src/lib/vehicleNames.ts
 var brands = /* @__PURE__ */ new Set([
   "alfa",
   "alfa-romeo",
@@ -441,7 +441,7 @@ function normalizeVehicles(vehicles, makeId) {
   return { vehicles: result, idMap };
 }
 
-// ../../../tmp/prime-contact-deploy/server/testingWorkspace.ts
+// server/testingWorkspace.ts
 import { randomUUID } from "node:crypto";
 var studioZone = "Europe/Athens";
 var emptyEmployee = () => ({ attendance: [], corrections: [], notifications: true });
@@ -453,6 +453,41 @@ async function allRows(db, table, columns = "*") {
     rows.push(...data ?? []);
     if ((data?.length ?? 0) < 1e3) return rows;
   }
+}
+async function readLegacyBookings(db) {
+  const [bookings, customers, services, addons, serviceLinks, addonLinks] = await Promise.all([
+    allRows(db, "booking", "id,created_at,preferred_at,status,vehicle_info,notes,customer_id"),
+    allRows(db, "customer", "id,full_name,email,phone"),
+    allRows(db, "service", "id,name,base_price,duration_min,min_minutes"),
+    allRows(db, "addon", "id,slug,name,base_price,duration_min"),
+    allRows(db, "booking_service", "booking_id,quantity,price_at_booking,service_id"),
+    allRows(db, "booking_addon", "booking_id,quantity,price_at_booking,addon_id")
+  ]);
+  const byId = (rows) => new Map(rows.map((row) => [row.id, row]));
+  const group = (rows) => {
+    const result = /* @__PURE__ */ new Map();
+    for (const row of rows) result.set(row.booking_id, [...result.get(row.booking_id) ?? [], row]);
+    return result;
+  };
+  const customerMap = byId(customers), serviceMap = byId(services), addonMap = byId(addons);
+  const serviceGroups = group(serviceLinks), addonGroups = group(addonLinks);
+  return bookings.sort((a, b) => a.preferred_at.localeCompare(b.preferred_at)).map((booking) => {
+    const customer = customerMap.get(booking.customer_id);
+    return {
+      ...booking,
+      customer: customer ?? { full_name: "Unknown", email: null, phone: null },
+      booking_service: (serviceGroups.get(booking.id) ?? []).map((link) => ({
+        quantity: link.quantity,
+        price_at_booking: link.price_at_booking,
+        service: serviceMap.get(link.service_id) ?? null
+      })),
+      booking_addon: (addonGroups.get(booking.id) ?? []).map((link) => ({
+        quantity: link.quantity,
+        price_at_booking: link.price_at_booking,
+        addon: addonMap.get(link.addon_id) ?? null
+      }))
+    };
+  });
 }
 async function readWorkspace(db) {
   const [customers, bookings, services, addons, bs, ba, meta, contacts, imports, dismissals, hiddenBookings, archivedClients, unlinked] = await Promise.all([
@@ -764,7 +799,7 @@ function validateEmployeeUpdate(previous, next) {
   return priorRequests.size === 0;
 }
 
-// ../../../tmp/prime-contact-deploy/api/testing-workspace.ts
+// server/entries/testing-workspace.ts
 async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (!["GET", "POST"].includes(req.method ?? "")) return res.status(405).json({ error: "Method not allowed." });
@@ -773,6 +808,10 @@ async function handler(req, res) {
     if (!identity) return res.status(401).json({ error: "A workspace account is required." });
     const db = serverSupabase();
     if (req.method === "GET") {
+      if (req.query.view === "legacy-bookings") {
+        if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
+        return res.status(200).json({ bookings: await readLegacyBookings(db) });
+      }
       const snapshot = await readWorkspace(db);
       return res.status(200).json({ ...snapshot, data: identity.role === "admin" ? snapshot.data : employeeProjection(snapshot.data), role: identity.role });
     }

@@ -1,8 +1,8 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { readBookedWindows } from "../server/bookedWindows";
-import { allRows } from "../server/testingWorkspace";
-import { serverSupabase } from "../server/testingWorkspaceAuth";
-import { busyHours, calendarRange } from "../server/publicBookingAvailability";
+import { readBookedWindows } from "../bookedWindows";
+import { allRows } from "../testingWorkspace";
+import { serverSupabase } from "../testingWorkspaceAuth";
+import { busyHours, calendarRange } from "../publicBookingAvailability";
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader("Cache-Control", "no-store");

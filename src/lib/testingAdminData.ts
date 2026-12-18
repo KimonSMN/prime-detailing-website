@@ -22,6 +22,16 @@ export type CatalogItem = {
   sortOrder?: number;
 };
 export type AdminVehicle = { id: string; name: string; color: string; plate: string; notes: string };
+export type VehicleCoating = {
+  id: string; clientId: string; vehicleId: string; coatingType: string; appliedOn: string;
+  lastMaintainedOn?: string | null; lastContactedOn?: string | null; nextDue: string; notes: string;
+  events: { type: "contacted" | "maintained"; date: string }[];
+};
+export type CoatingAction =
+  | { action: "create" | "update"; id: string; clientId: string; vehicleId: string; coatingType: string; appliedOn: string; notes: string }
+  | { action: "delete"; id: string }
+  | { action: "contacted" | "maintained"; id: string; date: string };
+export type ChangeCoating = (action: CoatingAction) => Promise<void>;
 export type AdminClient = {
   id: string;
   name: string;
@@ -73,6 +83,7 @@ export type AdminData = {
   clients: AdminClient[];
   bookings: AdminBooking[];
   catalog: CatalogItem[];
+  coatings?: VehicleCoating[];
   clientImportReviews?: { id: string; name: string; email: string; phone: string; vehicle: string; plate: string; candidateIds: string[] }[];
   dismissedClientMatches?: [string, string][];
   employeeSamplesAdded?: boolean;

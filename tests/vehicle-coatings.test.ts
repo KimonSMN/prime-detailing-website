@@ -1,0 +1,30 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { coatingDueDate, coatingPriority, localCoatingChange } from "../src/lib/vehicleCoatings";
+import type { AdminData } from "../src/lib/testingAdminData";
+
+test("maintenance uses six calendar months and clamps month ends", () => {
+  assert.equal(coatingDueDate("2024-08-31"), "2025-02-28");
+  assert.equal(coatingDueDate("2023-08-31"), "2024-02-29");
+  assert.equal(coatingDueDate("2026-01-15"), "2026-07-15");
+});
+
+test("due status uses calendar dates and a 30-day window", () => {
+  assert.equal(coatingPriority("2026-12-17", "2026-12-18"), "Overdue");
+  assert.equal(coatingPriority("2026-12-18", "2026-12-18"), "Due today");
+  assert.equal(coatingPriority("2027-01-17", "2026-12-18"), "Due soon");
+  assert.equal(coatingPriority("2027-01-18", "2026-12-18"), "Upcoming");
+});
+
+test("coatings remain independent and maintenance advances only the selected coating", () => {
+  let data: AdminData = { clients: [], bookings: [], catalog: [] };
+  const entry = { action: "create" as const, clientId: "client", vehicleId: "vehicle", appliedOn: "2026-01-31", notes: "" };
+  data = localCoatingChange(data, { ...entry, id: "paint", coatingType: "Paint / exterior" });
+  data = localCoatingChange(data, { ...entry, id: "wheels", coatingType: "Wheels" });
+  data = localCoatingChange(data, { action: "contacted", id: "paint", date: "2026-07-20" });
+  assert.equal(data.coatings?.[0].nextDue, "2026-07-31");
+  data = localCoatingChange(data, { action: "maintained", id: "paint", date: "2026-08-31" });
+  assert.equal(data.coatings?.[0].nextDue, "2027-02-28");
+  assert.equal(data.coatings?.[1].nextDue, "2026-07-31");
+  assert.equal(data.coatings?.[0].events.length, 2);
+});

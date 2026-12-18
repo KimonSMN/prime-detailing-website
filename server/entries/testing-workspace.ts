@@ -27,6 +27,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const snapshot = await readWorkspace(db);
       return res.status(200).json({ ...snapshot, data: identity.role === "admin" ? snapshot.data : employeeProjection(snapshot.data), role: identity.role });
     }
+    if (req.body?.coating !== undefined) {
+      if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
+      const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+      const id = z.string().uuid();
+      const coating = z.discriminatedUnion("action", [
+        z.object({ action: z.enum(["create", "update"]), id, clientId: id, vehicleId: z.string().min(1).max(100),
+          coatingType: z.string().trim().min(1).max(100), appliedOn: date, notes: z.string().max(5000) }),
+        z.object({ action: z.literal("delete"), id }),
+        z.object({ action: z.enum(["contacted", "maintained"]), id, date }),
+      ]);
+      const parsed = z.object({ coating }).strict().safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "Invalid coating details." });
+      const { error } = await db.rpc("testing_change_vehicle_coating", { p_action: parsed.data.coating });
+      if (error?.message.includes("Coating not found")) return res.status(409).json({ error: "Coating changed. Refresh and try again." });
+      if (error?.message.includes("Invalid coating") || error?.code === "22007" || error?.code === "22008")
+        return res.status(400).json({ error: "Check the coating details and dates." });
+      if (error) throw error;
+      return res.status(200).json({ ok: true });
+    }
     if (req.body?.dayBlock !== undefined) {
       if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
       const parsed = z.object({ dayBlock: z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), blocked: z.boolean() }) }).strict().safeParse(req.body);
@@ -166,6 +185,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   } catch (error) {
     const message = error instanceof Error ? error.message : String((error as { message?: string })?.message ?? "");
     if (message.includes("Catalog item is used")) return res.status(409).json({ error: "This item is used by bookings. Disable it instead." });
+    if (message.includes("Vehicle has coating records")) return res.status(409).json({ error: "Move or remove this vehicle’s coating records before deleting it." });
     if (message.includes("Employee data changed")) return res.status(409).json({ error: "Attendance changed elsewhere. The workspace has been refreshed." });
     if (message.includes("no longer available") || message.includes("studio block")) return res.status(409).json({ error: "That appointment time is no longer available." });
     if (error instanceof z.ZodError || message.startsWith("Invalid")) return res.status(400).json({ error: "Invalid workspace data." });

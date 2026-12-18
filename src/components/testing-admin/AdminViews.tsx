@@ -2,7 +2,7 @@ import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { addDays, format, parseISO } from "date-fns";
 import { Download, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { type AdminData, type AdminBooking, type AdminClient, type CatalogItem, type QuickCompletedEntry, type BookingVisibilityAction, type ClientArchiveAction, bookingVehicle, bookingClientName, clientVehicles, makeId, money } from "@/lib/testingAdminData";
+import { type AdminData, type AdminBooking, type AdminClient, type CatalogItem, type QuickCompletedEntry, type BookingVisibilityAction, type ClientArchiveAction, type ChangeCoating, bookingVehicle, bookingClientName, clientVehicles, makeId, money } from "@/lib/testingAdminData";
 import { control, Empty, Field, heading, Modal, panel, primary, secondary, StatusBadge } from "./AdminUI";
 import { ClientEditor, ClientProfileModal } from "./ClientDetailsModal";
 import { ArchiveEntryForm } from "./ArchiveEntryForm";
@@ -190,9 +190,10 @@ export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility,
   </>;
 }
 
-export function ClientsView({ data, setData, onClientArchive, onDeleteCompleted, onMergeVehicles }: ViewProps & {
+export function ClientsView({ data, setData, onClientArchive, onDeleteCompleted, onMergeVehicles, onChangeCoating }: ViewProps & {
   onClientArchive?: (action: ClientArchiveAction) => Promise<void>; onDeleteCompleted?: (id: string) => Promise<void>;
   onMergeVehicles?: VehicleMerge;
+  onChangeCoating?: ChangeCoating;
 }) {
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<ClientSort>("name");
@@ -240,7 +241,7 @@ export function ClientsView({ data, setData, onClientArchive, onDeleteCompleted,
     {adding && <ClientEditor client={null} onClose={() => setAdding(false)} onSave={(client) => {
       setData((d) => ({ ...d, clients: [...d.clients, client] })); setAdding(false); setSelectedClient(client.id);
     }} />}
-    {selectedClient && !booking && <ClientProfileModal clientId={selectedClient} data={data} setData={setData} onClose={() => setSelectedClient(null)} onOpenBooking={setSelectedBooking} onMergeVehicles={onMergeVehicles} />}
+    {selectedClient && !booking && <ClientProfileModal clientId={selectedClient} data={data} setData={setData} onClose={() => setSelectedClient(null)} onOpenBooking={setSelectedBooking} onMergeVehicles={onMergeVehicles} onChangeCoating={onChangeCoating} />}
     {booking && <BookingDetailsModal booking={booking} data={data} setData={setData} onDeleteCompleted={onDeleteCompleted} onClose={() => setSelectedBooking(null)} />}
   </>;
 }

@@ -267,7 +267,7 @@ async function readLegacyBookings(db) {
   });
 }
 async function readWorkspace(db) {
-  const [customers, bookings, services, addons, bs, ba, meta, contacts, imports, dismissals, hiddenBookings, archivedClients, unlinked] = await Promise.all([
+  const [customers, bookings, services, addons, bs, ba, meta, contacts, imports, dismissals, hiddenBookings, archivedClients, unlinked, coatingRows] = await Promise.all([
     allRows(db, "customer", "id,full_name,email,phone"),
     allRows(db, "booking", "id,customer_id,preferred_at,status,vehicle_info,notes"),
     allRows(db, "service", "id,name,base_price,duration_min,active"),
@@ -280,7 +280,8 @@ async function readWorkspace(db) {
     allRows(db, "testing_client_review_dismissals", "first_id,second_id"),
     allRows(db, "testing_hidden_bookings", "booking_id"),
     allRows(db, "testing_archived_clients", "client_id"),
-    allRows(db, "testing_unlinked_bookings", "id,payload")
+    allRows(db, "testing_unlinked_bookings", "id,payload"),
+    allRows(db, "testing_vehicle_coatings", "id,client_id,vehicle_id,coating_type,applied_on,last_maintained_on,last_contacted_on,next_due,notes,events")
   ]);
   const archivedIds = new Set(archivedClients.map((row) => row.client_id));
   const hiddenIds = new Set(hiddenBookings.map((row) => row.booking_id));
@@ -385,7 +386,19 @@ async function readWorkspace(db) {
     candidateIds: i.candidate_ids ?? []
   }));
   const dismissedClientMatches = dismissals.map((d) => [d.first_id, d.second_id]);
-  return { data: { clients, bookings: result, catalog, clientImportReviews, dismissedClientMatches }, employee };
+  const coatings = coatingRows.map((c) => ({
+    id: c.id,
+    clientId: c.client_id,
+    vehicleId: c.vehicle_id,
+    coatingType: c.coating_type,
+    appliedOn: c.applied_on,
+    lastMaintainedOn: c.last_maintained_on,
+    lastContactedOn: c.last_contacted_on,
+    nextDue: c.next_due,
+    notes: c.notes,
+    events: c.events ?? []
+  }));
+  return { data: { clients, bookings: result, catalog, coatings, clientImportReviews, dismissedClientMatches }, employee };
 }
 function employeeProjection(data) {
   const bookings = data.bookings.filter((b) => !b.hidden && b.assignedTo && b.status !== "Pending");
@@ -881,6 +894,32 @@ async function handler(req, res) {
       const snapshot = await readWorkspace(db);
       return res.status(200).json({ ...snapshot, data: identity.role === "admin" ? snapshot.data : employeeProjection(snapshot.data), role: identity.role });
     }
+    if (req.body?.coating !== void 0) {
+      if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
+      const date = z2.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+      const id = z2.string().uuid();
+      const coating = z2.discriminatedUnion("action", [
+        z2.object({
+          action: z2.enum(["create", "update"]),
+          id,
+          clientId: id,
+          vehicleId: z2.string().min(1).max(100),
+          coatingType: z2.string().trim().min(1).max(100),
+          appliedOn: date,
+          notes: z2.string().max(5e3)
+        }),
+        z2.object({ action: z2.literal("delete"), id }),
+        z2.object({ action: z2.enum(["contacted", "maintained"]), id, date })
+      ]);
+      const parsed = z2.object({ coating }).strict().safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "Invalid coating details." });
+      const { error } = await db.rpc("testing_change_vehicle_coating", { p_action: parsed.data.coating });
+      if (error?.message.includes("Coating not found")) return res.status(409).json({ error: "Coating changed. Refresh and try again." });
+      if (error?.message.includes("Invalid coating") || error?.code === "22007" || error?.code === "22008")
+        return res.status(400).json({ error: "Check the coating details and dates." });
+      if (error) throw error;
+      return res.status(200).json({ ok: true });
+    }
     if (req.body?.dayBlock !== void 0) {
       if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
       const parsed = z2.object({ dayBlock: z2.object({ date: z2.string().regex(/^\d{4}-\d{2}-\d{2}$/), blocked: z2.boolean() }) }).strict().safeParse(req.body);
@@ -1071,6 +1110,7 @@ async function handler(req, res) {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error?.message ?? "");
     if (message.includes("Catalog item is used")) return res.status(409).json({ error: "This item is used by bookings. Disable it instead." });
+    if (message.includes("Vehicle has coating records")) return res.status(409).json({ error: "Move or remove this vehicle\u2019s coating records before deleting it." });
     if (message.includes("Employee data changed")) return res.status(409).json({ error: "Attendance changed elsewhere. The workspace has been refreshed." });
     if (message.includes("no longer available") || message.includes("studio block")) return res.status(409).json({ error: "That appointment time is no longer available." });
     if (error instanceof z2.ZodError || message.startsWith("Invalid")) return res.status(400).json({ error: "Invalid workspace data." });

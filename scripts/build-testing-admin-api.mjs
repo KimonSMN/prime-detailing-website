@@ -1,6 +1,6 @@
 import { build } from "esbuild";
 
-for (const name of ["testing-workspace", "testing-admin-availability"]) {
+for (const name of ["testing-workspace", "testing-admin-availability", "testing-page-access", "testing-booking"]) {
   await build({
     entryPoints: ["server/entries/" + name + ".ts"],
     outfile: "api/" + name + ".js",

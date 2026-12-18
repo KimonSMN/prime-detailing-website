@@ -31,3 +31,12 @@ export async function adminAvailability(query: URLSearchParams) {
     headers: { Authorization: "Bearer " + data.session.access_token },
   });
 }
+
+export async function adminTestingRequest<T>(url: string, options: RequestInit = {}): Promise<T> {
+  const { data, error } = await testingAuth().auth.getSession();
+  if (error || !data.session) throw new Error("Please sign in again.");
+  return requestJson<T>(url, {
+    ...options,
+    headers: { ...options.headers, Authorization: "Bearer " + data.session.access_token },
+  });
+}

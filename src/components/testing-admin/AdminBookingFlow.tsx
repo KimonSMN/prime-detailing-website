@@ -198,7 +198,7 @@ export function AdminBookingFlow({ data, setData, onDone, connected = false }: {
       </div>
       {!!overlapCount && <p role="status" className="mt-3 text-sm text-amber-300">This time overlaps {overlapCount} other booking{overlapCount === 1 ? "" : "s"}. You can still book it.</p>}
       {!historical && <><label className="mt-4 flex items-center gap-2 text-sm text-[#aaa]"><input type="checkbox" checked={suppress} onChange={(e) => setSuppress(e.target.checked)} /> Suppress confirmation email</label>
-      <p className="mt-2 text-xs text-[#888]">When enabled, confirmation emails are sent after the booking is saved.</p></>}
+      <p className="mt-2 text-xs text-[#888]">When checked, no confirmation email is sent to the client or owner.</p></>}
       <div className="mt-6 flex justify-end gap-3 border-t border-[#444] pt-5"><button type="button" className={secondary} onClick={() => setStep(2)}><ArrowLeft size={15} /> Back</button><button disabled={!validTime || !validHours || !validPaid} className={primary}>{historical ? "Save to archive" : "Book now"}</button></div>
     </form> : <div className="mt-6 flex justify-end gap-3 border-t border-[#444] pt-5">
       {step > 0 && <button className={secondary} onClick={() => setStep(step - 1)}><ArrowLeft size={15} /> Back</button>}

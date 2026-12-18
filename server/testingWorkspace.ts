@@ -131,14 +131,14 @@ export async function readWorkspace(db: Db) {
     const workMinutes = service ? bookingWorkMinutes(date, Number(service.duration_min ?? 0),
       addonLinks.map((l) => { const a = addons.find((row) => row.id === l.addon_id);
         return { duration_min: Number(a?.duration_min ?? 0), slug: a?.slug?.replace(/^testing_/, "") }; })) : 120;
-    return { id: b.id, clientId: b.customer_id ?? "", clientName: extra.clientName, serviceId: service?.id, service: (service && metadata.get("catalog:" + service.id)?.name) ?? service?.name ?? extra.service ?? "Custom service",
+    return { id: b.id, clientId: b.customer_id ?? "", clientName: extra.clientName ?? undefined, serviceId: service?.id, service: (service && metadata.get("catalog:" + service.id)?.name) ?? service?.name ?? extra.service ?? "Custom service",
       addons: addonDetails.map((a) => a.id), addonDetails: extra.addonDetails ?? addonDetails,
       date, time: formatInTimeZone(b.preferred_at, studioZone, "HH:mm"),
       price: extra.price ?? servicePrice + addonDetails.reduce((sum, a) => sum + a.price, 0),
       duration: extra.duration ?? (service ? String(service.duration_min ?? 0) + " minutes" : "Custom"),
       status: status === "completed" ? "Completed" : status === "confirmed" ? "Confirmed" : "Pending",
       receipt: !!extra.receipt, notes: cleanImportedTechnicianNotes(b.notes ?? ""), assignedTo: extra.assignedTo, workStatus: extra.workStatus,
-      estimatedMinutes: extra.estimatedMinutes ?? workMinutes, tip: extra.tip ?? 0, vehicleId: extra.vehicleId, vehicleName: b.vehicle_info ?? extra.vehicleName,
+      estimatedMinutes: extra.estimatedMinutes ?? workMinutes, tip: extra.tip ?? 0, vehicleId: extra.vehicleId ?? undefined, vehicleName: b.vehicle_info ?? extra.vehicleName ?? undefined,
       hidden: status === "completed" && hiddenIds.has(b.id), dateOnly: !!extra.dateOnly, maintenanceCoatingIds: extra.maintenanceCoatingIds };
   });
   for (const row of unlinked) {
@@ -192,12 +192,12 @@ const longevityMonths = z.number().int().min(1).max(1200).nullable();
 const coatingLongevitySchema = z.object({ longevityMinMonths: longevityMonths, longevityMaxMonths: longevityMonths,
   productName: z.string().trim().min(1).max(100).nullable().optional() })
   .refine(v => v.longevityMaxMonths === null || (v.longevityMinMonths !== null && v.longevityMaxMonths >= v.longevityMinMonths));
-const bookingSchema = z.object({ id: z.string().min(1), clientId: z.string(), clientName: z.string().trim().min(1).max(200).optional(), serviceId: z.string().optional(), service: z.string().min(1).max(200),
+export const bookingSchema = z.object({ id: z.string().min(1), clientId: z.string(), clientName: z.string().trim().min(1).max(200).nullish().transform(v => v ?? undefined), serviceId: z.string().optional(), service: z.string().min(1).max(200),
   addons: z.array(z.string()).max(100), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
   price: z.number().nonnegative().finite(), duration: z.string().max(100), status: z.enum(["Pending", "Confirmed", "Completed"]),
   receipt: z.boolean(), notes: z.string().max(10000), suppressEmail: z.boolean().optional(), assignedTo: z.enum(["Haris", "John"]).optional(),
   workStatus: z.enum(["Scheduled", "In progress", "Completed"]).optional(), estimatedMinutes: z.number().int().positive().max(100000).optional(),
-  tip: z.number().nonnegative().finite().optional(), vehicleId: z.string().optional(), vehicleName: z.string().max(200).optional(), dateOnly: z.boolean().optional(),
+  tip: z.number().nonnegative().finite().optional(), vehicleId: z.string().nullish().transform(v => v ?? undefined), vehicleName: z.string().max(200).optional(), dateOnly: z.boolean().optional(),
   addonDetails: z.array(z.object({ id: z.string(), name: z.string().max(200), price: z.number().nonnegative().finite() })).max(100).optional(),
   coatingTypesToLog: z.array(z.string().trim().min(1).max(100)).max(12).optional(),
   maintenanceCoatingIds: z.array(z.string().uuid()).max(100).optional(),

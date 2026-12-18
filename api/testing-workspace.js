@@ -360,7 +360,7 @@ async function readWorkspace(db) {
     return {
       id: b.id,
       clientId: b.customer_id ?? "",
-      clientName: extra.clientName,
+      clientName: extra.clientName ?? void 0,
       serviceId: service?.id,
       service: (service && metadata.get("catalog:" + service.id)?.name) ?? service?.name ?? extra.service ?? "Custom service",
       addons: addonDetails.map((a) => a.id),
@@ -376,8 +376,8 @@ async function readWorkspace(db) {
       workStatus: extra.workStatus,
       estimatedMinutes: extra.estimatedMinutes ?? workMinutes,
       tip: extra.tip ?? 0,
-      vehicleId: extra.vehicleId,
-      vehicleName: b.vehicle_info ?? extra.vehicleName,
+      vehicleId: extra.vehicleId ?? void 0,
+      vehicleName: b.vehicle_info ?? extra.vehicleName ?? void 0,
       hidden: status === "completed" && hiddenIds.has(b.id),
       dateOnly: !!extra.dateOnly,
       maintenanceCoatingIds: extra.maintenanceCoatingIds
@@ -480,7 +480,7 @@ var coatingLongevitySchema = z.object({
 var bookingSchema = z.object({
   id: z.string().min(1),
   clientId: z.string(),
-  clientName: z.string().trim().min(1).max(200).optional(),
+  clientName: z.string().trim().min(1).max(200).nullish().transform((v) => v ?? void 0),
   serviceId: z.string().optional(),
   service: z.string().min(1).max(200),
   addons: z.array(z.string()).max(100),
@@ -496,7 +496,7 @@ var bookingSchema = z.object({
   workStatus: z.enum(["Scheduled", "In progress", "Completed"]).optional(),
   estimatedMinutes: z.number().int().positive().max(1e5).optional(),
   tip: z.number().nonnegative().finite().optional(),
-  vehicleId: z.string().optional(),
+  vehicleId: z.string().nullish().transform((v) => v ?? void 0),
   vehicleName: z.string().max(200).optional(),
   dateOnly: z.boolean().optional(),
   addonDetails: z.array(z.object({ id: z.string(), name: z.string().max(200), price: z.number().nonnegative().finite() })).max(100).optional(),

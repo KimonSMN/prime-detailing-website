@@ -209,7 +209,7 @@ var coatingLongevitySchema = z.object({
 var bookingSchema = z.object({
   id: z.string().min(1),
   clientId: z.string(),
-  clientName: z.string().trim().min(1).max(200).optional(),
+  clientName: z.string().trim().min(1).max(200).nullish().transform((v) => v ?? void 0),
   serviceId: z.string().optional(),
   service: z.string().min(1).max(200),
   addons: z.array(z.string()).max(100),
@@ -225,7 +225,7 @@ var bookingSchema = z.object({
   workStatus: z.enum(["Scheduled", "In progress", "Completed"]).optional(),
   estimatedMinutes: z.number().int().positive().max(1e5).optional(),
   tip: z.number().nonnegative().finite().optional(),
-  vehicleId: z.string().optional(),
+  vehicleId: z.string().nullish().transform((v) => v ?? void 0),
   vehicleName: z.string().max(200).optional(),
   dateOnly: z.boolean().optional(),
   addonDetails: z.array(z.object({ id: z.string(), name: z.string().max(200), price: z.number().nonnegative().finite() })).max(100).optional(),

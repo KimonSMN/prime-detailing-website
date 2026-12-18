@@ -26,14 +26,16 @@ export async function allRows(db: Db, table: string, columns = "*") {
 // The legacy CRM uses the same bookings as the workspace. Read them with the
 // server credentials only after the caller has verified the admin role.
 export async function readLegacyBookings(db: Db) {
-  const [bookings, customers, services, addons, serviceLinks, addonLinks] = await Promise.all([
+  const [bookings, customers, services, addons, serviceLinks, addonLinks, metadata] = await Promise.all([
     allRows(db, "booking", "id,created_at,preferred_at,status,vehicle_info,notes,customer_id"),
     allRows(db, "customer", "id,full_name,email,phone"),
     allRows(db, "service", "id,name,base_price,duration_min,min_minutes"),
     allRows(db, "addon", "id,slug,name,base_price,duration_min"),
     allRows(db, "booking_service", "booking_id,quantity,price_at_booking,service_id"),
     allRows(db, "booking_addon", "booking_id,quantity,price_at_booking,addon_id"),
+    allRows(db, "testing_workspace_meta", "kind,entity_id,payload"),
   ]);
+  const meta = new Map(metadata.map((row) => [row.kind + ":" + row.entity_id, row.payload]));
   const byId = (rows: any[]) => new Map(rows.map((row) => [row.id, row]));
   const group = (rows: any[]) => {
     const result = new Map<string, any[]>();
@@ -44,7 +46,23 @@ export async function readLegacyBookings(db: Db) {
   const serviceGroups = group(serviceLinks), addonGroups = group(addonLinks);
   return bookings.sort((a, b) => a.preferred_at.localeCompare(b.preferred_at)).map((booking) => {
     const customer = customerMap.get(booking.customer_id);
+    const saved = meta.get("booking:" + booking.id);
+    const servicesForBooking = serviceGroups.get(booking.id) ?? [];
+    const addonsForBooking = addonGroups.get(booking.id) ?? [];
+    const linkedTotal = servicesForBooking.reduce((sum, link) => sum + Number(link.price_at_booking ??
+      serviceMap.get(link.service_id)?.base_price ?? 0) * Number(link.quantity ?? 1), 0) +
+      addonsForBooking.reduce((sum, link) => sum + Number(link.price_at_booking ??
+        addonMap.get(link.addon_id)?.base_price ?? 0) * Number(link.quantity ?? 1), 0);
+    const estimate = saved?.price != null && Number.isFinite(Number(saved.price)) ? Number(saved.price)
+      : servicesForBooking.length || addonsForBooking.length ? linkedTotal : null;
+    const displayServices = servicesForBooking.map((link) => meta.get("catalog:" + link.service_id)?.name ??
+      serviceMap.get(link.service_id)?.name).filter(Boolean);
+    if (!displayServices.length && saved?.service) displayServices.push(saved.service);
+    const displayAddons = addonsForBooking.map((link) => meta.get("catalog:" + link.addon_id)?.name ??
+      addonMap.get(link.addon_id)?.name).filter(Boolean);
+    if (!displayAddons.length) displayAddons.push(...(saved?.addonDetails ?? []).map((a: { name: string }) => a.name));
     return { ...booking, customer: customer ?? { full_name: "Unknown", email: null, phone: null },
+      estimate, displayServices, displayAddons,
       booking_service: (serviceGroups.get(booking.id) ?? []).map((link) => ({
         quantity: link.quantity, price_at_booking: link.price_at_booking, service: serviceMap.get(link.service_id) ?? null,
       })),

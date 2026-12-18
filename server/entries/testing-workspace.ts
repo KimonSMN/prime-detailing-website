@@ -130,7 +130,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (!address.success) return res.status(400).json({ error: "Invalid notification email." });
         recipients.set(change.id, address.data.trim().toLowerCase());
       }
-      const { error } = await db.rpc("testing_workspace_apply_with_unlinked", { p_changes: changes });
+      const { error } = await db.rpc("testing_workspace_apply_matching", { p_changes: changes });
       if (error) throw error;
       const created = changes.filter((c) => c.kind === "booking" && c.op === "create" &&
         (c.value as { status?: string }).status !== "Completed");

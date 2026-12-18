@@ -218,14 +218,16 @@ async function allRows(db, table, columns = "*") {
   }
 }
 async function readLegacyBookings(db) {
-  const [bookings, customers, services, addons, serviceLinks, addonLinks] = await Promise.all([
+  const [bookings, customers, services, addons, serviceLinks, addonLinks, metadata] = await Promise.all([
     allRows(db, "booking", "id,created_at,preferred_at,status,vehicle_info,notes,customer_id"),
     allRows(db, "customer", "id,full_name,email,phone"),
     allRows(db, "service", "id,name,base_price,duration_min,min_minutes"),
     allRows(db, "addon", "id,slug,name,base_price,duration_min"),
     allRows(db, "booking_service", "booking_id,quantity,price_at_booking,service_id"),
-    allRows(db, "booking_addon", "booking_id,quantity,price_at_booking,addon_id")
+    allRows(db, "booking_addon", "booking_id,quantity,price_at_booking,addon_id"),
+    allRows(db, "testing_workspace_meta", "kind,entity_id,payload")
   ]);
+  const meta = new Map(metadata.map((row) => [row.kind + ":" + row.entity_id, row.payload]));
   const byId = (rows) => new Map(rows.map((row) => [row.id, row]));
   const group = (rows) => {
     const result = /* @__PURE__ */ new Map();
@@ -236,9 +238,21 @@ async function readLegacyBookings(db) {
   const serviceGroups = group(serviceLinks), addonGroups = group(addonLinks);
   return bookings.sort((a, b) => a.preferred_at.localeCompare(b.preferred_at)).map((booking) => {
     const customer = customerMap.get(booking.customer_id);
+    const saved = meta.get("booking:" + booking.id);
+    const servicesForBooking = serviceGroups.get(booking.id) ?? [];
+    const addonsForBooking = addonGroups.get(booking.id) ?? [];
+    const linkedTotal = servicesForBooking.reduce((sum, link) => sum + Number(link.price_at_booking ?? serviceMap.get(link.service_id)?.base_price ?? 0) * Number(link.quantity ?? 1), 0) + addonsForBooking.reduce((sum, link) => sum + Number(link.price_at_booking ?? addonMap.get(link.addon_id)?.base_price ?? 0) * Number(link.quantity ?? 1), 0);
+    const estimate = saved?.price != null && Number.isFinite(Number(saved.price)) ? Number(saved.price) : servicesForBooking.length || addonsForBooking.length ? linkedTotal : null;
+    const displayServices = servicesForBooking.map((link) => meta.get("catalog:" + link.service_id)?.name ?? serviceMap.get(link.service_id)?.name).filter(Boolean);
+    if (!displayServices.length && saved?.service) displayServices.push(saved.service);
+    const displayAddons = addonsForBooking.map((link) => meta.get("catalog:" + link.addon_id)?.name ?? addonMap.get(link.addon_id)?.name).filter(Boolean);
+    if (!displayAddons.length) displayAddons.push(...(saved?.addonDetails ?? []).map((a) => a.name));
     return {
       ...booking,
       customer: customer ?? { full_name: "Unknown", email: null, phone: null },
+      estimate,
+      displayServices,
+      displayAddons,
       booking_service: (serviceGroups.get(booking.id) ?? []).map((link) => ({
         quantity: link.quantity,
         price_at_booking: link.price_at_booking,
@@ -803,7 +817,7 @@ async function notifyBooking(input) {
     html: "<h2>New Booking</h2>" + summary,
     ...input.email ? { replyTo: input.email } : {}
   })];
-  if (input.email) {
+  if (input.email && !input.suppressClient && input.email.trim().toLowerCase() !== OWNER_EMAIL.toLowerCase()) {
     const html = input.confirmed ? bookingConfirmationHtml({
       name: input.name,
       serviceName: input.service,
@@ -883,6 +897,11 @@ async function handler(req, res) {
       changes: z2.unknown().optional(),
       employee: employeeSchema.optional(),
       previousEmployee: employeeSchema.optional(),
+      mergeVehicles: z2.object({
+        clientId: z2.string().uuid(),
+        vehicleIds: z2.array(z2.string().min(1).max(100)).min(2).max(100),
+        name: z2.string().trim().min(1).max(200)
+      }).optional(),
       review: z2.object({ action: z2.enum(["merge", "dismiss", "resolve_import", "keep_import_separate"]), source: z2.string().uuid(), target: z2.string().uuid() }).optional(),
       clientArchive: z2.object({ action: z2.enum(["restore", "restore_all", "promote_reentry"]), id: z2.string().uuid().optional() }).optional(),
       deleteCompleted: z2.string().uuid().optional(),
@@ -901,8 +920,19 @@ async function handler(req, res) {
         reentry: z2.boolean().optional()
       }).optional()
     }).parse(req.body);
-    if ([body.review, body.visibility, body.quickEntry, body.clientArchive, body.deleteCompleted, body.changes, body.employee].filter((v) => v !== void 0).length !== 1)
+    if ([body.review, body.visibility, body.quickEntry, body.clientArchive, body.deleteCompleted, body.mergeVehicles, body.changes, body.employee].filter((v) => v !== void 0).length !== 1)
       return res.status(400).json({ error: "Provide one update." });
+    if (body.mergeVehicles) {
+      if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
+      const { clientId, vehicleIds, name } = body.mergeVehicles;
+      const { error } = await db.rpc("testing_merge_client_vehicles", { p_client_id: clientId, p_vehicle_ids: vehicleIds, p_name: name });
+      if (error?.message.includes("Vehicle selection changed")) return res.status(409).json({ error: "Vehicles changed. Refresh and try again." });
+      if (error?.message.includes("Combined vehicle details are too long")) return res.status(400).json({ error: "Combined vehicle notes are too long. Shorten them before merging." });
+      if (error?.message.includes("Invalid vehicle selection") || error?.message.includes("Client not found") || error?.message.includes("Client was deleted"))
+        return res.status(400).json({ error: "Invalid client or vehicle selection." });
+      if (error) throw error;
+      return res.status(200).json({ ok: true });
+    }
     if (body.clientArchive || body.deleteCompleted) {
       if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
       if (body.clientArchive?.action === "restore" && !body.clientArchive.id) return res.status(400).json({ error: "Client ID required." });
@@ -987,9 +1017,9 @@ async function handler(req, res) {
         if (!address.success) return res.status(400).json({ error: "Invalid notification email." });
         recipients.set(change.id, address.data.trim().toLowerCase());
       }
-      const { error } = await db.rpc("testing_workspace_apply_with_unlinked", { p_changes: changes });
+      const { error } = await db.rpc("testing_workspace_apply_matching", { p_changes: changes });
       if (error) throw error;
-      const created = changes.filter((c) => c.kind === "booking" && c.op === "create" && !c.value.suppressEmail && c.value.status !== "Completed");
+      const created = changes.filter((c) => c.kind === "booking" && c.op === "create" && c.value.status !== "Completed");
       if (created.length) {
         let data;
         try {
@@ -1019,7 +1049,8 @@ async function handler(req, res) {
               confirmed: booking.status === "Confirmed",
               price: booking.price,
               durationMinutes: booking.estimatedMinutes,
-              addons: booking.addonDetails?.map((a) => a.name) ?? []
+              addons: booking.addonDetails?.map((a) => a.name) ?? [],
+              suppressClient: !!change.value.suppressEmail
             });
             emailSent = emailSent && sent;
           } catch {

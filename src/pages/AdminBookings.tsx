@@ -99,6 +99,9 @@ function AdminSignIn({ onSignedIn }: { onSignedIn: () => void }) {
 
 /* -------------------- Types -------------------- */
 type BookingRow = {
+  estimate?: number | null;
+  displayServices?: string[];
+  displayAddons?: string[];
   id: string;
   created_at: string;
   preferred_at: string;
@@ -741,8 +744,8 @@ const BookingCard = memo(function BookingCard({
       return sum + price * qty;
     }, 0);
 
-    return svc + addons;
-  }, [row.booking_service, row.booking_addon]);
+    return row.estimate === null ? null : row.estimate ?? svc + addons;
+  }, [row.estimate, row.booking_service, row.booking_addon]);
 
   const addonsList = useMemo(() => {
     const items =
@@ -753,8 +756,8 @@ const BookingCard = memo(function BookingCard({
             : null,
         )
         .filter(Boolean) || [];
-    return items.length ? items.join(", ") : "—";
-  }, [row.booking_addon]);
+    return (row.displayAddons ?? items).length ? (row.displayAddons ?? items).join(", ") : "—";
+  }, [row.booking_addon, row.displayAddons]);
 
   return (
     <Card>
@@ -777,10 +780,10 @@ const BookingCard = memo(function BookingCard({
         <div className="text-sm">Vehicle: {row.vehicle_info ?? "—"}</div>
         <div className="text-sm">Notes: {row.notes ?? "—"}</div>
         <div className="text-sm">
-          Services: {(row.booking_service || []).map((bs) => bs.service?.name).filter(Boolean).join(", ") || "—"}
+          Services: {(row.displayServices ?? (row.booking_service || []).map((bs) => bs.service?.name).filter(Boolean)).join(", ") || "—"}
         </div>
         <div className="text-sm">Add-ons: <span className="opacity-90">{addonsList}</span></div>
-        <div className="text-sm font-medium">Estimate: €{total.toFixed(2)}</div>
+        <div className="text-sm font-medium">Estimate: {total === null ? "—" : `€${total.toFixed(2)}`}</div>
 
         <div className="flex flex-wrap gap-2 pt-3">
           <Button onClick={onConfirm}>Confirm</Button>

@@ -4,12 +4,13 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "prebuild": "node scripts/build-testing-admin-api.mjs && node scripts/build-booking-api.mjs",
     "build": "vite build",
     "postbuild": "node generate-sitemap.js",
     "dev": "vite",
     "preview": "vite preview",
     "lint": "eslint .",
-    "test:workspace": "node --import tsx tests/testing-workspace.test.ts"
+    "test:workspace": "node --import tsx --test tests/*.test.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.1",

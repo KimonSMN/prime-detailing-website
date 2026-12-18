@@ -197,7 +197,7 @@ async function notifyBooking(input) {
     html: "<h2>New Booking</h2>" + summary,
     ...input.email ? { replyTo: input.email } : {}
   })];
-  if (input.email) {
+  if (input.email && !input.suppressClient && input.email.trim().toLowerCase() !== OWNER_EMAIL.toLowerCase()) {
     const html = input.confirmed ? bookingConfirmationHtml({
       name: input.name,
       serviceName: input.service,

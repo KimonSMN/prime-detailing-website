@@ -205,6 +205,13 @@ import { randomUUID } from "node:crypto";
 var OWNER_EMAIL = "kimonsmirlianos@gmail.com";
 var isOwnerEmail = (email) => (email ?? "").trim().toLowerCase() === OWNER_EMAIL;
 
+// src/lib/technicianNotes.ts
+function cleanImportedTechnicianNotes(notes) {
+  const lines = notes.replace(/\r\n?/g, "\n").split("\n");
+  if (!lines.some((line) => /^Source: Detailing Clients, row \d+$/i.test(line.trim()))) return notes;
+  return lines.filter((line) => !/^(?:Source: Detailing Clients, row \d+|Source hm:.*|Source time taken:.*|Review:.*)$/i.test(line.trim())).join("\n").replace(/^\n+|\n+$/g, "");
+}
+
 // server/testingWorkspace.ts
 var studioZone = "Europe/Athens";
 var emptyEmployee = () => ({ attendance: [], corrections: [], notifications: true });
@@ -361,7 +368,7 @@ async function readWorkspace(db) {
       duration: extra.duration ?? (service ? String(service.duration_min ?? 0) + " minutes" : "Custom"),
       status: status === "completed" ? "Completed" : status === "confirmed" ? "Confirmed" : "Pending",
       receipt: !!extra.receipt,
-      notes: b.notes ?? "",
+      notes: cleanImportedTechnicianNotes(b.notes ?? ""),
       assignedTo: extra.assignedTo,
       workStatus: extra.workStatus,
       estimatedMinutes: extra.estimatedMinutes ?? workMinutes,
@@ -373,7 +380,7 @@ async function readWorkspace(db) {
     };
   });
   for (const row of unlinked) {
-    result.push({ ...row.payload, id: row.id, clientId: "" });
+    result.push({ ...row.payload, notes: cleanImportedTechnicianNotes(row.payload?.notes ?? ""), id: row.id, clientId: "" });
   }
   const employee = metadata.get("employee:Haris") ?? emptyEmployee();
   const clientImportReviews = imports.filter((i) => i.status === "pending").map((i) => ({
@@ -546,6 +553,7 @@ async function normalizeChanges(raw, db) {
       return { ...change, value: { ...v2, durationMinutes: v2.durationMinutes ?? durationFromLabel(v2.duration) } };
     }
     const v = bookingSchema.parse(change.value);
+    v.notes = cleanImportedTechnicianNotes(v.notes);
     const preferredAt = zonedTimeToUtc3(v.date + "T" + v.time + ":00", studioZone);
     if (Number.isNaN(preferredAt.getTime()) || formatInTimeZone2(preferredAt, studioZone, "yyyy-MM-dd HH:mm") !== v.date + " " + v.time) throw new Error("Invalid appointment date");
     const service = serviceRows.find((s) => s.id === v.serviceId) ?? serviceRows.find((s) => s.name === v.service);

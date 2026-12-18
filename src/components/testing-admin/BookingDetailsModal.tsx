@@ -4,7 +4,8 @@ import { Mail, Phone, Plus, Trash2 } from "lucide-react";
 import { appointmentWindow, bookingOverlapCount, durationLabelMinutes } from "@/lib/bookingSchedule";
 import { formatPhone } from "@/lib/clientContact";
 import { bookingClientName, bookingVehicle, clientVehicles, makeId, type AdminBooking, type AdminData, type BookingStatus } from "@/lib/testingAdminData";
-import { coatingTypes, localCoatingChange } from "@/lib/vehicleCoatings";
+import { coatingTypes, emptyLongevity, localCoatingChange, parseLongevity, type LongevityInput } from "@/lib/vehicleCoatings";
+import { CoatingLongevityField } from "./CoatingLongevityField";
 import { control, Field, Modal, primary, secondary } from "./AdminUI";
 
 type Addon = { id: string; name: string; price: number };
@@ -35,6 +36,7 @@ export function BookingDetailsModal({ booking, data, setData, onClose, onDeleteC
   const needsCoating = draft.status === "Completed" && isCeramicApplication(draft.service) && !linkedCoatings.length;
   const [logCoatings, setLogCoatings] = useState(isCeramicApplication(booking.service) && !linkedCoatings.length);
   const [selectedCoatings, setSelectedCoatings] = useState<string[]>(["Paint / exterior"]);
+  const [longevityByType, setLongevityByType] = useState<Record<string, LongevityInput>>({});
   const [error, setError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -73,6 +75,14 @@ export function BookingDetailsModal({ booking, data, setData, onClose, onDeleteC
     if (shouldLog && (!client || !selectedCoatings.length || !coatingVehicle || (coatingVehicle === "__new" && !newVehicleName.trim()))) {
       setError("Choose a vehicle and at least one coating area."); return;
     }
+    const coatingLongevity: NonNullable<AdminBooking["coatingLongevity"]> = {};
+    if (shouldLog) {
+      for (const type of selectedCoatings) {
+        const parsed = parseLongevity(longevityByType[type] ?? emptyLongevity());
+        if (!parsed) { setError("Enter a valid longevity for " + type + "."); return; }
+        if (parsed.longevityMinMonths !== null) coatingLongevity[type] = parsed;
+      }
+    }
     if (!draft.service.trim()) { setError("Enter the service performed."); return; }
     const chosenVehicle = vehicles.find(v => v.id === coatingVehicle);
     const createdVehicle = shouldLog && coatingVehicle === "__new"
@@ -81,7 +91,7 @@ export function BookingDetailsModal({ booking, data, setData, onClose, onDeleteC
     const updated: AdminBooking = { ...draft, price: Number(price), tip: Number(tip), estimatedMinutes: minutes,
       duration: String(Math.round(minutes / 60 * 100) / 100) + " hours",
       addons: addons.map((a) => a.id), addonDetails: addons,
-      ...(shouldLog && vehicle ? { vehicleId: vehicle.id, vehicleName: vehicle.name, coatingTypesToLog: selectedCoatings } : {}),
+      ...(shouldLog && vehicle ? { vehicleId: vehicle.id, vehicleName: vehicle.name, coatingTypesToLog: selectedCoatings, coatingLongevity } : {}),
       workStatus: draft.status === "Completed" ? "Completed" : booking.status === "Completed" ? "Scheduled" : draft.workStatus };
     setData((d) => {
       let next = { ...d, clients: createdVehicle ? d.clients.map(c => c.id === client?.id
@@ -93,7 +103,7 @@ export function BookingDetailsModal({ booking, data, setData, onClose, onDeleteC
             c.coatingType.toLowerCase() === coatingType.toLowerCase() && c.appliedOn === updated.date)) continue;
           const id = makeId();
           next = localCoatingChange(next, { action: "create", id, clientId: client.id, vehicleId: vehicle.id,
-            coatingType, appliedOn: updated.date, notes: "Logged from visit: " + updated.service });
+            coatingType, appliedOn: updated.date, notes: "Logged from visit: " + updated.service, ...coatingLongevity[coatingType] });
           next = { ...next, coatings: next.coatings?.map(c => c.id === id ? { ...c, sourceBookingId: updated.id } : c) };
         }
       }
@@ -155,6 +165,11 @@ export function BookingDetailsModal({ booking, data, setData, onClose, onDeleteC
                 setSelectedCoatings(current => checked ? [...current, type] : current.filter(t => t !== type));
               }} />{type}</label>)}
           </div></div>
+          {selectedCoatings.map(type => <div key={type} className="space-y-2 rounded-md border border-[#303030] p-3">
+            <p className="text-sm font-medium">{type}</p>
+            <CoatingLongevityField value={longevityByType[type] ?? emptyLongevity()}
+              onChange={value => setLongevityByType(current => ({ ...current, [type]: value }))} />
+          </div>)}
           <p className="text-xs text-[#999]">Coatings use the completed visit date and appear on the vehicle with a six-month maintenance reminder.</p>
         </>}
       </section>}

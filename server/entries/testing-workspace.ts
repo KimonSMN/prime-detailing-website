@@ -33,7 +33,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const id = z.string().uuid();
       const coating = z.discriminatedUnion("action", [
         z.object({ action: z.enum(["create", "update"]), id, clientId: id, vehicleId: z.string().min(1).max(100),
-          coatingType: z.string().trim().min(1).max(100), appliedOn: date, notes: z.string().max(5000) }),
+          coatingType: z.string().trim().min(1).max(100), appliedOn: date, notes: z.string().max(5000),
+          longevityMinMonths: z.number().int().min(1).max(1200).nullable().optional(),
+          longevityMaxMonths: z.number().int().min(1).max(1200).nullable().optional() }),
         z.object({ action: z.literal("delete"), id }),
         z.object({ action: z.enum(["contacted", "maintained"]), id, date }),
       ]);

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { coatingDueDate, coatingPriority, localCoatingChange } from "../src/lib/vehicleCoatings";
+import { coatingDueDate, coatingPriority, localCoatingChange, emptyLongevity, longevityInput, longevityLabel, parseLongevity } from "../src/lib/vehicleCoatings";
 import type { AdminData } from "../src/lib/testingAdminData";
 
 test("maintenance uses six calendar months and clamps month ends", () => {
@@ -27,4 +27,23 @@ test("coatings remain independent and maintenance advances only the selected coa
   assert.equal(data.coatings?.[0].nextDue, "2027-02-28");
   assert.equal(data.coatings?.[1].nextDue, "2026-07-31");
   assert.equal(data.coatings?.[0].events.length, 2);
+});
+
+test("coating longevity supports single durations, ranges, and clearing", () => {
+  assert.deepEqual(parseLongevity(emptyLongevity()), { longevityMinMonths: null, longevityMaxMonths: null });
+  assert.deepEqual(parseLongevity({ min: "18", max: "", unit: "months" }), { longevityMinMonths: 18, longevityMaxMonths: null });
+  assert.deepEqual(parseLongevity({ min: "2", max: "5", unit: "years" }), { longevityMinMonths: 24, longevityMaxMonths: 60 });
+  assert.equal(parseLongevity({ min: "5", max: "2", unit: "years" }), undefined);
+  assert.equal(parseLongevity({ min: "", max: "2", unit: "years" }), undefined);
+  assert.equal(parseLongevity({ min: "0.5", max: "", unit: "months" }), undefined);
+  assert.deepEqual(longevityInput(24, 60), { min: "2", max: "5", unit: "years" });
+  assert.equal(longevityLabel(24, 60), "2–5 years");
+  assert.equal(longevityLabel(18), "18 months");
+  assert.equal(longevityLabel(12, 12), "1 year");
+  const data = localCoatingChange({ clients: [], bookings: [], catalog: [] }, {
+    action: "create", id: "paint", clientId: "client", vehicleId: "vehicle", coatingType: "Paint / exterior",
+    appliedOn: "2026-01-15", notes: "", longevityMinMonths: 24, longevityMaxMonths: 60,
+  });
+  assert.equal(data.coatings?.[0].longevityMaxMonths, 60);
+  assert.equal(data.coatings?.[0].nextDue, "2026-07-15");
 });

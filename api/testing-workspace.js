@@ -281,7 +281,7 @@ async function readWorkspace(db) {
     allRows(db, "testing_hidden_bookings", "booking_id"),
     allRows(db, "testing_archived_clients", "client_id"),
     allRows(db, "testing_unlinked_bookings", "id,payload"),
-    allRows(db, "testing_vehicle_coatings", "id,client_id,vehicle_id,coating_type,applied_on,last_maintained_on,last_contacted_on,next_due,notes,events,source_booking_id")
+    allRows(db, "testing_vehicle_coatings", "id,client_id,vehicle_id,coating_type,applied_on,last_maintained_on,last_contacted_on,next_due,notes,events,source_booking_id,longevity_min_months,longevity_max_months")
   ]);
   const archivedIds = new Set(archivedClients.map((row) => row.client_id));
   const hiddenIds = new Set(hiddenBookings.map((row) => row.booking_id));
@@ -397,7 +397,9 @@ async function readWorkspace(db) {
     nextDue: c.next_due,
     notes: c.notes,
     events: c.events ?? [],
-    sourceBookingId: c.source_booking_id
+    sourceBookingId: c.source_booking_id,
+    longevityMinMonths: c.longevity_min_months,
+    longevityMaxMonths: c.longevity_max_months
   }));
   return { data: { clients, bookings: result, catalog, coatings, clientImportReviews, dismissedClientMatches }, employee };
 }
@@ -454,6 +456,8 @@ var catalogSchema = z.object({
   quote: z.boolean().optional(),
   sortOrder: z.number().optional()
 });
+var longevityMonths = z.number().int().min(1).max(1200).nullable();
+var coatingLongevitySchema = z.object({ longevityMinMonths: longevityMonths, longevityMaxMonths: longevityMonths }).refine((v) => v.longevityMaxMonths === null || v.longevityMinMonths !== null && v.longevityMaxMonths >= v.longevityMinMonths);
 var bookingSchema = z.object({
   id: z.string().min(1),
   clientId: z.string(),
@@ -477,7 +481,8 @@ var bookingSchema = z.object({
   vehicleName: z.string().max(200).optional(),
   dateOnly: z.boolean().optional(),
   addonDetails: z.array(z.object({ id: z.string(), name: z.string().max(200), price: z.number().nonnegative().finite() })).max(100).optional(),
-  coatingTypesToLog: z.array(z.string().trim().min(1).max(100)).max(12).optional()
+  coatingTypesToLog: z.array(z.string().trim().min(1).max(100)).max(12).optional(),
+  coatingLongevity: z.record(z.string().max(100), coatingLongevitySchema).refine((v) => Object.keys(v).length <= 12).optional()
 }).refine((b) => !!b.clientId || !!b.clientName, "A client name is required for an unlinked booking");
 var employeeSchema = z.object({
   attendance: z.array(z.object({ id: z.string(), clockIn: z.string().datetime(), clockOut: z.string().datetime().nullable() })).max(2e4),
@@ -908,7 +913,9 @@ async function handler(req, res) {
           vehicleId: z2.string().min(1).max(100),
           coatingType: z2.string().trim().min(1).max(100),
           appliedOn: date,
-          notes: z2.string().max(5e3)
+          notes: z2.string().max(5e3),
+          longevityMinMonths: z2.number().int().min(1).max(1200).nullable().optional(),
+          longevityMaxMonths: z2.number().int().min(1).max(1200).nullable().optional()
         }),
         z2.object({ action: z2.literal("delete"), id }),
         z2.object({ action: z2.enum(["contacted", "maintained"]), id, date })

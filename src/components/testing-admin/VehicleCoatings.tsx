@@ -2,9 +2,10 @@ import { useState, type FormEvent } from "react";
 import { addDays, format, parseISO } from "date-fns";
 import { CalendarCheck, CalendarClock, ChevronRight, Phone, Plus, ShieldCheck } from "lucide-react";
 import { clientVehicles, makeId, type AdminClient, type AdminData, type ChangeCoating, type VehicleCoating } from "@/lib/testingAdminData";
-import { coatingDueDate, coatingPriority, coatingToday, coatingTypes } from "@/lib/vehicleCoatings";
+import { coatingDueDate, coatingPriority, coatingToday, coatingTypes, longevityInput, longevityLabel, parseLongevity } from "@/lib/vehicleCoatings";
 import { formatPhone } from "@/lib/clientContact";
 import { control, Empty, Field, heading, Modal, panel, primary, secondary } from "./AdminUI";
+import { CoatingLongevityField } from "./CoatingLongevityField";
 
 const dateLabel = (date: string) => format(parseISO(date), "dd MMM yyyy");
 const statusStyle = {
@@ -31,6 +32,7 @@ function CoatingEditor({ client, vehicleId, coating, onClose, onChange }: {
   const [customType, setCustomType] = useState(known ? "" : initialType);
   const [applied, setApplied] = useState(coating?.appliedOn ?? coatingToday());
   const [notes, setNotes] = useState(coating?.notes ?? "");
+  const [longevity, setLongevity] = useState(() => longevityInput(coating?.longevityMinMonths, coating?.longevityMaxMonths));
   const [event, setEvent] = useState<"contacted" | "maintained" | null>(null);
   const [eventDate, setEventDate] = useState(coatingToday());
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -47,8 +49,10 @@ function CoatingEditor({ client, vehicleId, coating, onClose, onChange }: {
     e.preventDefault();
     const coatingType = (type === "Other" ? customType : type).trim();
     if (!coatingType || !applied) return;
+    const duration = parseLongevity(longevity);
+    if (!duration) { setError("Enter a valid longevity or leave it blank."); return; }
     void run({ action: coating ? "update" : "create", id: coating?.id ?? makeId(), clientId: client.id,
-      vehicleId, coatingType, appliedOn: applied, notes: notes.trim() });
+      vehicleId, coatingType, appliedOn: applied, notes: notes.trim(), ...duration });
   }
   return <Modal title={coating ? "Coating details" : "Add ceramic coating"} onClose={onClose}>
     <p className="text-sm text-[#aaa]">{client.name} · {name}</p>
@@ -61,6 +65,7 @@ function CoatingEditor({ client, vehicleId, coating, onClose, onChange }: {
       </select></Field>
       {type === "Other" && <Field label="Coating name"><input required maxLength={100} value={customType} onChange={e => setCustomType(e.target.value)} className={control} /></Field>}
       <Field label="Date applied"><input required type="date" min="1900-01-01" max={coating?.lastMaintainedOn ?? coatingToday()} value={applied} onChange={e => setApplied(e.target.value)} className={control} /></Field>
+      <CoatingLongevityField value={longevity} onChange={setLongevity} />
       <Field label="Notes (product, warranty, details)"><textarea rows={3} maxLength={5000} value={notes} onChange={e => setNotes(e.target.value)} className={control} /></Field>
       <div className="rounded-md border border-[#343b38] bg-[#18221d] p-3 text-sm text-[#bdd8c7]">
         Suggested maintenance · {dateLabel(coating?.lastMaintainedOn ? coating.nextDue : coatingDueDate(applied || coatingToday()))}
@@ -105,7 +110,7 @@ export function VehicleCoatingList({ client, vehicleId, data, onChange }: {
       <button className={secondary + " px-2 py-1 text-xs"} onClick={() => setEditing("new")}><Plus size={13} /> Add coating</button>
     </div>
     {rows.length ? rows.map(c => <button key={c.id} onClick={() => setEditing(c.id)} className="mt-2 flex w-full flex-wrap items-center justify-between gap-2 rounded border border-[#303030] bg-[#1c1d1d] p-3 text-left hover:bg-[#262727]">
-      <span><span className="block text-sm font-medium">{c.coatingType}</span><span className="text-xs text-[#aaa]">Applied {dateLabel(c.appliedOn)}</span></span>
+      <span><span className="block text-sm font-medium">{c.coatingType}</span><span className="text-xs text-[#aaa]">Applied {dateLabel(c.appliedOn)} · Longevity {longevityLabel(c.longevityMinMonths, c.longevityMaxMonths)}</span></span>
       <span className="flex items-center gap-2"><DueBadge date={c.nextDue} /><span className="text-xs text-[#aaa]">{dateLabel(c.nextDue)}</span><ChevronRight size={14} /></span>
     </button>) : <p className="mt-2 text-xs text-[#999]">No coatings recorded.</p>}
     {editing && <CoatingEditor key={editing} client={client} vehicleId={vehicleId} coating={rows.find(c => c.id === editing)}
@@ -144,7 +149,8 @@ export function CoatingsView({ data, onChange }: { data: AdminData; onChange: Ch
         const owner = data.clients.find(x => x.id === c.clientId);
         return <button key={c.id} onClick={() => setSelected(c.id)} className={panel + " grid w-full items-center gap-3 p-4 text-left hover:bg-[#242424] sm:grid-cols-[1.4fr_1fr_1fr_auto]"}>
           <span><span className="block font-semibold">{owner?.name ?? "Client unavailable"}</span><span className="text-sm text-[#aaa]">{vehicleName(data, c.clientId, c.vehicleId)}</span></span>
-          <span><span className="block text-sm">{c.coatingType}</span><span className="text-xs text-[#aaa]">Applied {dateLabel(c.appliedOn)}</span></span>
+          <span><span className="block text-sm">{c.coatingType}</span><span className="block text-xs text-[#aaa]">Applied {dateLabel(c.appliedOn)}</span>
+            <span className="block text-xs text-[#aaa]">Longevity {longevityLabel(c.longevityMinMonths, c.longevityMaxMonths)}</span></span>
           <span><span className="flex items-center gap-1.5 text-xs text-[#aaa]"><CalendarClock size={14} /> Suggested maintenance</span>
             <span className="mt-1 block text-sm">{dateLabel(c.nextDue)}</span></span>
           <span className="flex items-center gap-2"><DueBadge date={c.nextDue} /><ChevronRight size={16} className="text-[#aaa]" /></span>

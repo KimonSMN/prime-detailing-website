@@ -172,6 +172,7 @@ var clientSchema = z.object({
   fallbackEmail: z.string().max(320).optional(),
   fallbackPhone: z.string().max(100).optional(),
   reentry: z.boolean().optional(),
+  contactEdited: z.boolean().optional(),
   id: z.string().min(1),
   name: z.string().min(1).max(200),
   email: z.union([z.string().email().max(320), z.literal("")]).transform((value) => value || null),

@@ -43,11 +43,12 @@ function ClientForm({ client, onClose, onSave }: { client: AdminClient | null; o
     }
     onSave({ ...client, id: client?.id ?? makeId(), name: String(form.get("name")).trim(),
       email: String(form.get("email")).trim(),
-      phone: String(form.get("phone")).trim(), vehicle: client?.vehicle ?? String(form.get("vehicle") ?? "").trim() });
+      phone: String(form.get("phone")).trim(), contactEdited: client ? true : undefined,
+      vehicle: client?.vehicle ?? String(form.get("vehicle") ?? "").trim() });
   }}>
     <Field label="Full name"><input required name="name" defaultValue={client?.name} className={control} /></Field>
     <Field label="Email (optional)"><input type="email" name="email" defaultValue={client?.email} className={control} /></Field>
-    <Field label="Phone (optional)"><input type="tel" name="phone" defaultValue={client?.phone ? formatPhone(client.phone) : ""}
+    <Field label="Phone (optional)"><input type="tel" name="phone" defaultValue={client?.phone || client?.fallbackPhone ? formatPhone(client.phone || client.fallbackPhone) : ""}
       onBlur={(e) => { if (phoneKey(e.currentTarget.value).length === 10) e.currentTarget.value = formatPhone(e.currentTarget.value); }} className={control} /></Field>
     {!client && <Field label="Vehicle"><input name="vehicle" className={control} /></Field>}
     {error && <p role="alert" className="text-sm text-red-400">{error}</p>}

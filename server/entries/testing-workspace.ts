@@ -248,6 +248,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const message = error instanceof Error ? error.message : String((error as { message?: string })?.message ?? "");
     if (message.includes("Catalog item is used")) return res.status(409).json({ error: "This item is used by bookings. Disable it instead." });
     if (message.includes("Vehicle has coating records")) return res.status(409).json({ error: "Move or remove this vehicle’s coating records before deleting it." });
+    if (message.includes("Contact belongs to another client")) return res.status(409).json({ error: "This contact belongs to another client. Use Merge clients to combine their records." });
     if (message.includes("Visit coating")) return res.status(400).json({ error: "Choose a linked client and vehicle for the coating, and check the completed visit date." });
     if (message.includes("Employee data changed")) return res.status(409).json({ error: "Attendance changed elsewhere. The workspace has been refreshed." });
     if (message.includes("no longer available") || message.includes("studio block")) return res.status(409).json({ error: "That appointment time is no longer available." });

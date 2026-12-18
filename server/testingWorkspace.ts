@@ -179,7 +179,7 @@ export function employeeProjection(data: AdminData): AdminData {
 }
 
 const vehicleSchema = z.object({ id: z.string().min(1), name: z.string().max(200), color: z.string().max(100), plate: z.string().max(100), notes: z.string().max(5000) });
-const clientSchema = z.object({ nameAliases: z.array(z.string().max(200)).max(100).optional(), fallbackEmail: z.string().max(320).optional(), fallbackPhone: z.string().max(100).optional(), reentry: z.boolean().optional(), id: z.string().min(1), name: z.string().min(1).max(200),
+const clientSchema = z.object({ nameAliases: z.array(z.string().max(200)).max(100).optional(), fallbackEmail: z.string().max(320).optional(), fallbackPhone: z.string().max(100).optional(), reentry: z.boolean().optional(), contactEdited: z.boolean().optional(), id: z.string().min(1), name: z.string().min(1).max(200),
   email: z.union([z.string().email().max(320), z.literal("")]).transform((value) => value || null),
   phone: z.string().max(100), emails: z.array(z.string().email().max(320)).max(100).optional(),
   phones: z.array(z.string().min(1).max(100)).max(100).optional(),
@@ -246,15 +246,16 @@ export async function normalizeChanges(raw: unknown, db: Db) {
       const phone = client.phone.replace(/\D/g, "").replace(/^30(?=\d{10}$)/, "");
       const ignoredEmail = (v: string) => ignored.some((r) => r.kind === "email" && r.value === v.toLowerCase().trim());
       const ignoredPhone = (v: string) => ignored.some((r) => r.kind === "phone" && r.value === v.replace(/\D/g, "").replace(/^30(?=\d{10}$)/, ""));
-      const usableEmail = !isOwnerEmail(email) && !ignoredEmail(email) ? client.email : null;
-      const usablePhone = ignoredPhone(phone) ? "" : client.phone;
+      const explicitEdit = change.op === "update" && client.contactEdited === true;
+      const usableEmail = !isOwnerEmail(email) && (explicitEdit || !ignoredEmail(email)) ? client.email : null;
+      const usablePhone = !explicitEdit && ignoredPhone(phone) ? "" : client.phone;
       if (change.op === "create" && !usableEmail && !/\d/.test(usablePhone))
         throw new Error("Invalid client: a client email or phone is required. The owner email is for notifications only.");
       return { ...change, value: { ...client, reentry: false,
         email: usableEmail,
         phone: usablePhone,
-        fallbackEmail: ignoredEmail(email) ? email : client.fallbackEmail,
-        fallbackPhone: ignoredPhone(phone) ? client.phone : client.fallbackPhone,
+        fallbackEmail: explicitEdit ? "" : ignoredEmail(email) ? email : client.fallbackEmail,
+        fallbackPhone: explicitEdit ? "" : ignoredPhone(phone) ? client.phone : client.fallbackPhone,
         emails: client.emails?.filter((v) => !isOwnerEmail(v) && !ignoredEmail(v)),
         phones: client.phones?.filter((v) => !ignoredPhone(v)) } };
     }

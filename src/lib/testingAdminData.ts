@@ -57,6 +57,7 @@ export type AdminClient = {
   deleted?: boolean;
   archived?: boolean;
   reentry?: boolean;
+  contactEdited?: boolean;
   vehicle: string;
   profession?: string;
   vehicles?: AdminVehicle[];

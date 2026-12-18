@@ -25,8 +25,8 @@ function Contact({ client, onEdit, onDelete }: { client: AdminClient; onEdit?: (
     <div className="mt-3 flex flex-wrap items-center gap-2">
       {client.phone && <a href={"tel:" + client.phone} className={chip}><Phone size={11} /> {formatPhone(client.phone)}</a>}
       {client.email && <a href={"mailto:" + client.email} className={chip + " max-w-full break-all"}><Mail size={11} className="shrink-0" /> {client.email}</a>}
-      {!client.email && client.fallbackEmail && <span className={chip}><Mail size={11} /> {client.fallbackEmail} (shared)</span>}
-      {!client.phone && client.fallbackPhone && <span className={chip}><Phone size={11} /> {formatPhone(client.fallbackPhone)} (shared)</span>}
+      {!client.email && client.fallbackEmail && <span className={chip}><Mail size={11} /> {client.fallbackEmail}</span>}
+      {!client.phone && client.fallbackPhone && <span className={chip}><Phone size={11} /> {formatPhone(client.fallbackPhone)}</span>}
       {onEdit && <button type="button" className={chip} onClick={onEdit}><Pencil size={11} /> Edit client</button>}
       {onDelete && <button type="button" className={chip + " border-red-500/25 text-red-400"} onClick={onDelete}><Trash2 size={11} /> Delete client</button>}
     </div>

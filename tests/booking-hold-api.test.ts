@@ -67,8 +67,12 @@ test("client booking rejects an admin hold and saves a free slot through the ato
     assert.equal(saved.estimatedMinutes, 0);
     assert.equal(saved.occupiedUntil, saved.preferredAt);
     assert.equal(emails, 4);
+    assert.equal((await request("2030-01-07T15:00:00Z", "long")).status, 200); // 17:00–20:00
+    assert.equal((await request("2030-01-07T17:00:00Z", "long")).status, 400); // would finish after closing
+    assert.equal((await request("2030-01-07T17:00:00Z")).status, 200); // 19:00–20:00
+    assert.equal(emails, 8);
     conflictOnSave = true;
     assert.equal((await request("2030-01-07T09:00:00Z")).status, 409);
-    assert.equal(emails, 4);
+    assert.equal(emails, 8);
   } finally { globalThis.fetch = originalFetch; }
 });

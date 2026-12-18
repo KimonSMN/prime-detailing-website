@@ -6,9 +6,10 @@ import { adminAvailability } from "@/lib/testingBackend";
 import { filterBookingAddons } from "@/lib/testingBookingAddons";
 import { emailKey, formatPhone, matchingClient, phoneKey } from "@/lib/clientContact";
 import { bookingOverlapCount, bookingWorkMinutes, durationLabelMinutes } from "@/lib/bookingSchedule";
+import { getBookingStartTimes } from "@/lib/bookingDuration";
+import { isOwnerEmail } from "@/lib/bookingContact";
 import { control, Field, heading, primary, secondary } from "./AdminUI";
 
-const slots = ["08:00", "10:00", "12:00", "14:00", "16:00", "18:00"];
 const steps = ["Select or create a service", "Select date & time", "Enhancements", "Your details"];
 const prompts = ["Choose a service or specify custom parameters", "When should we expect you?", "Any finishing touches?", "Client information"];
 const timeLabel = (time: string) => {
@@ -39,16 +40,17 @@ export function AdminBookingFlow({ data, setData, onDone, connected = false }: {
   const [addonPrice, setAddonPrice] = useState("");
   const [quotePrices, setQuotePrices] = useState<Record<string, string>>({});
   const [details, setDetails] = useState({ first: "", last: "", email: "", phone: "", brand: "", model: "", notes: "" });
-  const [suppress, setSuppress] = useState(true);
+  const [suppress, setSuppress] = useState(false);
   const [availableTimes, setAvailableTimes] = useState<string[] | null>(null);
+  const [slotOptions, setSlotOptions] = useState<Awaited<ReturnType<typeof adminAvailability>>["slots"]>([]);
   const [availabilityError, setAvailabilityError] = useState("");
   useEffect(() => {
     if (!connected || !serviceId || custom || !date || historical) return;
     let active = true;
-    setAvailableTimes(null); setAvailabilityError("");
+    setAvailableTimes(null); setSlotOptions([]); setAvailabilityError("");
     const query = new URLSearchParams({ date, serviceId, addonIds: addons.filter((id) => id !== "custom").join(",") });
-    adminAvailability(query).then(({ times }) => {
-      if (active) { setAvailableTimes(times); setTime((t) => t && !times.includes(t) ? "" : t); }
+    adminAvailability(query).then(({ times, slots }) => {
+      if (active) { setAvailableTimes(times); setSlotOptions(slots); setTime((t) => t && !times.includes(t) ? "" : t); }
     }).catch((e) => { if (active) { setAvailableTimes([]); setAvailabilityError(e.message); } });
     return () => { active = false; };
   }, [connected, serviceId, custom, date, addons, historical]);
@@ -79,12 +81,16 @@ export function AdminBookingFlow({ data, setData, onDone, connected = false }: {
   function finish(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!validService || !validTime || !validHours || !validPaid) return;
-    const existing = matchingClient(data.clients, details.email, details.phone);
-    const clientId = existing?.id ?? makeId();
+    const clientEmail = isOwnerEmail(details.email) ? "" : emailKey(details.email);
+    const hasContact = !!clientEmail || !!phoneKey(details.phone);
+    if (!historical && !hasContact) return;
+    const existing = hasContact ? matchingClient(data.clients, clientEmail, details.phone, (details.first + " " + details.last).trim()) : undefined;
+    const clientId = existing?.id ?? (hasContact ? makeId() : "");
     const vehicleName = (details.brand + " " + details.model).trim();
     const client = { ...existing, id: clientId, name: existing?.name ?? (details.first + " " + details.last).trim(),
-      email: existing?.email || emailKey(details.email), phone: existing?.phone || phoneKey(details.phone),
-      emails: [...new Set([...(existing?.emails ?? []), emailKey(details.email)].filter(Boolean))],
+      email: existing?.email || clientEmail, phone: existing?.phone || phoneKey(details.phone),
+      nameAliases: [...new Set([...(existing?.nameAliases ?? []), (details.first + " " + details.last).trim()].filter(Boolean))],
+      emails: [...new Set([...(existing?.emails ?? []), clientEmail].filter(Boolean))],
       phones: [...new Set([...(existing?.phones ?? []), phoneKey(details.phone)].filter(Boolean))],
       vehicle: existing?.vehicle || vehicleName };
     const existingVehicles = existing ? clientVehicles(existing) : [];
@@ -92,14 +98,15 @@ export function AdminBookingFlow({ data, setData, onDone, connected = false }: {
     const vehicle = vehicleName ? matchedVehicle ?? { id: makeId(), name: vehicleName, color: "", plate: "", notes: "" } : undefined;
     client.vehicles = !vehicle || matchedVehicle ? existingVehicles : [...existingVehicles, vehicle];
     const booking: AdminBooking = {
-      id: makeId(), clientId, serviceId: custom ? undefined : selected!.id, service: custom ? customName.trim() : selected!.name, addons,
-      date, time, vehicleId: vehicle?.id, vehicleName: vehicleName || undefined, addonDetails, suppressEmail: historical || suppress,
+      id: makeId(), clientId, clientName: hasContact ? undefined : (details.first + " " + details.last).trim(), serviceId: custom ? undefined : selected!.id, service: custom ? customName.trim() : selected!.name, addons,
+      date, time, vehicleId: hasContact ? vehicle?.id : undefined, vehicleName: vehicleName || undefined, addonDetails, suppressEmail: historical || suppress || !hasContact,
       price: historical && paidPrice !== null ? Number(paidPrice) : calculatedPrice,
+      notificationEmail: !historical && !suppress ? emailKey(details.email) : undefined,
       duration: overrideMinutes ? String(overrideMinutes / 60) + " hours" : custom ? customDuration : selected!.duration,
       estimatedMinutes: overrideMinutes, status: historical ? "Completed" : "Confirmed", receipt: false, tip: historical ? Number(tip || 0) : undefined,
       notes: details.notes,
     };
-    setData((d) => ({ ...d, clients: existing ? d.clients.map((c) => c.id === clientId ? client : c) : [...d.clients, client], bookings: [...d.bookings, booking] }));
+    setData((d) => ({ ...d, clients: existing ? d.clients.map((c) => c.id === clientId ? client : c) : hasContact ? [...d.clients, client] : d.clients, bookings: [...d.bookings, booking] }));
     onDone();
   }
   return <div className="max-w-3xl">
@@ -147,10 +154,15 @@ export function AdminBookingFlow({ data, setData, onDone, connected = false }: {
       </div>
       {historical ? <div className="mt-5"><Field label="Time of completed booking"><input type="time" required value={time} onChange={(e) => setTime(e.target.value)} className={control} /></Field></div> : <>
       <p className="mb-3 mt-6 text-xs uppercase text-[#aaa]">Available times</p>
-      <div className="grid grid-cols-3 gap-2 sm:gap-3">
-        {(connected && !custom ? availableTimes ?? [] : slots).map((slot) => <button key={slot} disabled={!connected && busy(date, slot)} onClick={() => { setTime(slot); setManualTime(false); }} className={"border py-3 text-sm disabled:border-[#282828] disabled:text-[#555] " + (time === slot && !manualTime ? "border-white bg-white text-black" : "border-[#555]")}>{timeLabel(slot)}</button>)}
-        <button className={secondary} onClick={() => { setManualTime(true); setTime(""); }}>Enter time</button>
-      </div>
+      <Field label="Time slot"><select className={control} value={manualTime ? "custom" : time} onChange={(e) => {
+        setManualTime(e.target.value === "custom"); setTime(e.target.value === "custom" ? "" : e.target.value);
+      }}>
+        <option value="">{connected && !custom && availableTimes === null ? "Loading times…" : "Select a time"}</option>
+        {(connected && !custom ? slotOptions : getBookingStartTimes(date, selected?.name === "Exterior Maintenance Wash" || selected?.name === "Complete Maintenance Detail")
+          .map((slot) => ({ time: slot, status: busy(date, slot) ? "booked" as const : "available" as const, booked: busy(date, slot) }))).map((slot) =>
+          <option key={slot.time} value={slot.time} disabled={slot.status !== "available"}>{timeLabel(slot.time)}{slot.booked ? " — Booked" : slot.status === "unavailable" ? " — Unavailable" : ""}</option>)}
+        <option value="custom">Enter custom time</option>
+      </select></Field>
       {availabilityError && <p role="alert" className="mt-2 text-sm text-red-400">{availabilityError}</p>}
       {connected && !custom && availableTimes?.length === 0 && <p className="mt-2 text-sm text-[#aaa]">No times available for this date.</p>}
       {manualTime && <Field label="Custom time"><input type="time" value={time} onChange={(e) => setTime(e.target.value)} className={control} /></Field>}
@@ -175,7 +187,7 @@ export function AdminBookingFlow({ data, setData, onDone, connected = false }: {
     {step === 3 ? <form onSubmit={finish}>
       <div className="mt-6 grid gap-4 sm:grid-cols-2">
         {([["first", "First name"], ["last", "Last name"], ["email", "Email"], ["phone", "Phone number"], ["brand", "Car brand"], ["model", "Car model"]] as const).map(([key, label]) =>
-          <Field key={key} label={historical && ["email", "brand", "model"].includes(key) ? label + " (optional)" : label}><input required={!historical || !["email", "brand", "model"].includes(key)} type={key === "email" ? "email" : key === "phone" ? "tel" : "text"} value={details[key]} onChange={(e) => setDetails({ ...details, [key]: e.target.value })}
+          <Field key={key} label={historical && ["email", "phone", "brand", "model"].includes(key) ? label + " (optional)" : label}><input required={!historical || !["email", "phone", "brand", "model"].includes(key)} type={key === "email" ? "email" : key === "phone" ? "tel" : "text"} value={details[key]} onChange={(e) => setDetails({ ...details, [key]: e.target.value })}
             onBlur={() => { if (key === "phone" && phoneKey(details.phone).length === 10) setDetails((d) => ({ ...d, phone: formatPhone(d.phone) })); }} className={control} /></Field>)}
         <div className="sm:col-span-2"><Field label="Optional notes"><textarea rows={4} value={details.notes} onChange={(e) => setDetails({ ...details, notes: e.target.value })} className={control} /></Field></div>
         <Field label="Estimated hours (optional)"><input type="number" min="0.016" step="any" value={estimatedHours}

@@ -5,6 +5,9 @@ import type { EmployeeData } from "../src/lib/testingEmployeeData";
 import { appointmentWindow } from "./testingSchedule";
 import { serverSupabase } from "./testingWorkspaceAuth";
 import { bookingWorkMinutes } from "../src/lib/bookingSchedule";
+import { normalizeVehicles } from "../src/lib/vehicleNames";
+import { randomUUID } from "node:crypto";
+import { isOwnerEmail } from "../src/lib/bookingContact";
 
 export const studioZone = "Europe/Athens";
 export const emptyEmployee = (): EmployeeData => ({ attendance: [], corrections: [], notifications: true });
@@ -21,7 +24,7 @@ async function allRows(db: Db, table: string, columns = "*") {
 }
 
 export async function readWorkspace(db: Db) {
-  const [customers, bookings, services, addons, bs, ba, meta, contacts] = await Promise.all([
+  const [customers, bookings, services, addons, bs, ba, meta, contacts, imports, dismissals, hiddenBookings, archivedClients, unlinked] = await Promise.all([
     allRows(db, "customer", "id,full_name,email,phone"),
     allRows(db, "booking", "id,customer_id,preferred_at,status,vehicle_info,notes"),
     allRows(db, "service", "id,name,base_price,duration_min,active"),
@@ -30,7 +33,14 @@ export async function readWorkspace(db: Db) {
     allRows(db, "booking_addon", "booking_id,addon_id,quantity,price_at_booking"),
     allRows(db, "testing_workspace_meta", "kind,entity_id,payload"),
     allRows(db, "testing_client_contacts", "kind,value,client_id"),
+    allRows(db, "testing_client_imports", "id,status,payload,candidate_ids"),
+    allRows(db, "testing_client_review_dismissals", "first_id,second_id"),
+    allRows(db, "testing_hidden_bookings", "booking_id"),
+    allRows(db, "testing_archived_clients", "client_id"),
+    allRows(db, "testing_unlinked_bookings", "id,payload"),
   ]);
+  const archivedIds = new Set(archivedClients.map((row) => row.client_id));
+  const hiddenIds = new Set(hiddenBookings.map((row) => row.booking_id));
   const metadata = new Map<string, any>(meta.map((m) => [m.kind + ":" + m.entity_id, m.payload]));
   const catalog: CatalogItem[] = meta.filter((m) => m.kind === "catalog" && m.payload?.testingManaged).map((m) => ({
     id: m.entity_id, type: m.payload.type, name: m.payload.name, description: m.payload.description ?? "",
@@ -43,9 +53,11 @@ export async function readWorkspace(db: Db) {
     const latest = bookings.filter((b) => b.customer_id === c.id && b.vehicle_info).sort((a, b) => b.preferred_at.localeCompare(a.preferred_at))[0];
     const vehicle = extra?.vehicle ?? latest?.vehicle_info ?? "";
     const aliases = contacts.filter((contact) => contact.client_id === c.id);
-    return { id: c.id, name: c.full_name ?? "", email: c.email ?? "", phone: c.phone ?? "", deleted: !!extra?.deleted,
-      emails: aliases.filter((a) => a.kind === "email").map((a) => a.value),
-      phones: aliases.filter((a) => a.kind === "phone").map((a) => a.value), vehicle,
+    return { id: c.id, name: c.full_name ?? "", email: extra?.reentry ? (extra.email ?? "") : (c.email ?? ""), phone: extra?.reentry ? (extra.phone ?? "") : (c.phone ?? ""),
+      fallbackEmail: extra?.fallbackEmail ?? "", fallbackPhone: extra?.fallbackPhone ?? "", nameAliases: extra?.nameAliases ?? [],
+      reentry: !!extra?.reentry, deleted: !!extra?.deleted, archived: archivedIds.has(c.id),
+      emails: extra?.reentry ? (extra.emails ?? []) : aliases.filter((a) => a.kind === "email").map((a) => a.value),
+      phones: extra?.reentry ? (extra.phones ?? []) : aliases.filter((a) => a.kind === "phone").map((a) => a.value), vehicle,
       profession: extra?.profession ?? "", vehicles: extra?.vehicles ?? (vehicle ? [{ id: "legacy-" + c.id, name: vehicle, color: "", plate: "", notes: "" }] : []) };
   });
   const result: AdminBooking[] = bookings.filter((b) => ["pending", "confirmed", "completed"].includes(String(b.status).toLowerCase())).map((b) => {
@@ -63,21 +75,30 @@ export async function readWorkspace(db: Db) {
     const workMinutes = service ? bookingWorkMinutes(date, Number(service.duration_min ?? 0),
       addonLinks.map((l) => { const a = addons.find((row) => row.id === l.addon_id);
         return { duration_min: Number(a?.duration_min ?? 0), slug: a?.slug?.replace(/^testing_/, "") }; })) : 120;
-    return { id: b.id, clientId: b.customer_id ?? "", serviceId: service?.id, service: (service && metadata.get("catalog:" + service.id)?.name) ?? service?.name ?? extra.service ?? "Custom service",
+    return { id: b.id, clientId: b.customer_id ?? "", clientName: extra.clientName, serviceId: service?.id, service: (service && metadata.get("catalog:" + service.id)?.name) ?? service?.name ?? extra.service ?? "Custom service",
       addons: addonDetails.map((a) => a.id), addonDetails: extra.addonDetails ?? addonDetails,
       date, time: formatInTimeZone(b.preferred_at, studioZone, "HH:mm"),
       price: extra.price ?? servicePrice + addonDetails.reduce((sum, a) => sum + a.price, 0),
       duration: extra.duration ?? (service ? String(service.duration_min ?? 0) + " minutes" : "Custom"),
       status: status === "completed" ? "Completed" : status === "confirmed" ? "Confirmed" : "Pending",
       receipt: !!extra.receipt, notes: b.notes ?? "", assignedTo: extra.assignedTo, workStatus: extra.workStatus,
-      estimatedMinutes: extra.estimatedMinutes ?? workMinutes, tip: extra.tip ?? 0, vehicleId: extra.vehicleId, vehicleName: b.vehicle_info ?? extra.vehicleName };
+      estimatedMinutes: extra.estimatedMinutes ?? workMinutes, tip: extra.tip ?? 0, vehicleId: extra.vehicleId, vehicleName: b.vehicle_info ?? extra.vehicleName,
+      hidden: status === "completed" && hiddenIds.has(b.id), dateOnly: !!extra.dateOnly };
   });
+  for (const row of unlinked) {
+    result.push({ ...row.payload, id: row.id, clientId: "" } as AdminBooking);
+  }
   const employee: EmployeeData = metadata.get("employee:Haris") ?? emptyEmployee();
-  return { data: { clients, bookings: result, catalog } as AdminData, employee };
+  const clientImportReviews = imports.filter((i) => i.status === "pending").map((i) => ({
+    id: i.id, name: i.payload?.name ?? "", email: i.payload?.email ?? "", phone: i.payload?.phone ?? "",
+    vehicle: i.payload?.vehicle ?? "", plate: i.payload?.plate ?? "", candidateIds: i.candidate_ids ?? [],
+  }));
+  const dismissedClientMatches = dismissals.map((d) => [d.first_id, d.second_id] as [string, string]);
+  return { data: { clients, bookings: result, catalog, clientImportReviews, dismissedClientMatches } as AdminData, employee };
 }
 
 export function employeeProjection(data: AdminData): AdminData {
-  const bookings = data.bookings.filter((b) => b.assignedTo && b.status !== "Pending");
+  const bookings = data.bookings.filter((b) => !b.hidden && b.assignedTo && b.status !== "Pending");
   const clients = bookings.map((b) => ({ id: "vehicle-" + b.id, name: "", email: "", phone: "", vehicle: b.vehicleName ??
     data.clients.find((c) => c.id === b.clientId)?.vehicle ?? "Vehicle not set" }));
   return { catalog: [], clients, bookings: bookings.map((b) => ({
@@ -88,7 +109,7 @@ export function employeeProjection(data: AdminData): AdminData {
 }
 
 const vehicleSchema = z.object({ id: z.string().min(1), name: z.string().max(200), color: z.string().max(100), plate: z.string().max(100), notes: z.string().max(5000) });
-const clientSchema = z.object({ id: z.string().min(1), name: z.string().min(1).max(200),
+const clientSchema = z.object({ nameAliases: z.array(z.string().max(200)).max(100).optional(), fallbackEmail: z.string().max(320).optional(), fallbackPhone: z.string().max(100).optional(), reentry: z.boolean().optional(), id: z.string().min(1), name: z.string().min(1).max(200),
   email: z.union([z.string().email().max(320), z.literal("")]).transform((value) => value || null),
   phone: z.string().max(100), emails: z.array(z.string().email().max(320)).max(100).optional(),
   phones: z.array(z.string().min(1).max(100)).max(100).optional(),
@@ -96,13 +117,14 @@ const clientSchema = z.object({ id: z.string().min(1), name: z.string().min(1).m
 const catalogSchema = z.object({ id: z.string().min(1), type: z.enum(["service", "addon"]), name: z.string().min(1).max(200),
   description: z.string().max(5000), price: z.number().nonnegative().finite(), duration: z.string().max(100),
   enabled: z.boolean(), compatible: z.array(z.string()).max(200), quote: z.boolean().optional(), sortOrder: z.number().optional() });
-const bookingSchema = z.object({ id: z.string().min(1), clientId: z.string().min(1), serviceId: z.string().optional(), service: z.string().min(1).max(200),
+const bookingSchema = z.object({ id: z.string().min(1), clientId: z.string(), clientName: z.string().trim().min(1).max(200).optional(), serviceId: z.string().optional(), service: z.string().min(1).max(200),
   addons: z.array(z.string()).max(100), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
   price: z.number().nonnegative().finite(), duration: z.string().max(100), status: z.enum(["Pending", "Confirmed", "Completed"]),
   receipt: z.boolean(), notes: z.string().max(10000), suppressEmail: z.boolean().optional(), assignedTo: z.enum(["Haris", "John"]).optional(),
   workStatus: z.enum(["Scheduled", "In progress", "Completed"]).optional(), estimatedMinutes: z.number().int().positive().max(100000).optional(),
-  tip: z.number().nonnegative().finite().optional(), vehicleId: z.string().optional(), vehicleName: z.string().max(200).optional(),
-  addonDetails: z.array(z.object({ id: z.string(), name: z.string().max(200), price: z.number().nonnegative().finite() })).max(100).optional() });
+  tip: z.number().nonnegative().finite().optional(), vehicleId: z.string().optional(), vehicleName: z.string().max(200).optional(), dateOnly: z.boolean().optional(),
+  addonDetails: z.array(z.object({ id: z.string(), name: z.string().max(200), price: z.number().nonnegative().finite() })).max(100).optional() })
+  .refine((b) => !!b.clientId || !!b.clientName, "A client name is required for an unlinked booking");
 export const employeeSchema = z.object({
   attendance: z.array(z.object({ id: z.string(), clockIn: z.string().datetime(), clockOut: z.string().datetime().nullable() })).max(20000),
   corrections: z.array(z.object({ id: z.string(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), clockIn: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
@@ -123,8 +145,38 @@ export async function normalizeChanges(raw: unknown, db: Db) {
   const list = z.array(z.object({ kind: z.enum(["client", "booking", "catalog"]), op: z.enum(["create", "update", "delete"]), id: z.string().min(1).max(100), value: z.unknown() })).max(100).parse(raw);
   const serviceRows = await allRows(db, "service", "id,name,base_price,duration_min");
   const addonRows = await allRows(db, "addon", "id,name,slug,base_price,duration_min");
+  const ignored = list.some((c) => c.kind === "client" && c.op !== "delete")
+    ? await allRows(db, "testing_ignored_contacts", "kind,value") : [];
+  const existingNames = list.some((c) => c.kind === "client" && c.op === "update")
+    ? await allRows(db, "customer", "id,full_name") : [];
   return list.map((change) => {
-    if (change.kind === "client") return { ...change, value: change.op === "delete" ? { id: change.id } : clientSchema.parse(change.value) };
+    if (change.kind === "client") {
+      if (change.op === "delete") return { ...change, value: { id: change.id } };
+      const client = clientSchema.parse(change.value);
+      if (client.vehicles?.length) {
+        client.vehicles = normalizeVehicles(client.vehicles, randomUUID).vehicles;
+        client.vehicle = client.vehicles[0]?.name ?? "";
+      }
+      if (change.op === "create" && !client.email && !/\d/.test(client.phone))
+        throw new Error("Invalid client: email or phone is required.");
+      const oldName = existingNames.find((c) => c.id === change.id)?.full_name as string | undefined;
+      if (oldName && oldName !== client.name) client.nameAliases = [...new Set([...(client.nameAliases ?? []), oldName])].slice(0, 100);
+      const email = client.email?.toLowerCase() ?? "";
+      const phone = client.phone.replace(/\D/g, "").replace(/^30(?=\d{10}$)/, "");
+      const ignoredEmail = (v: string) => ignored.some((r) => r.kind === "email" && r.value === v.toLowerCase().trim());
+      const ignoredPhone = (v: string) => ignored.some((r) => r.kind === "phone" && r.value === v.replace(/\D/g, "").replace(/^30(?=\d{10}$)/, ""));
+      const usableEmail = !isOwnerEmail(email) && !ignoredEmail(email) ? client.email : null;
+      const usablePhone = ignoredPhone(phone) ? "" : client.phone;
+      if (change.op === "create" && !usableEmail && !/\d/.test(usablePhone))
+        throw new Error("Invalid client: a client email or phone is required. The owner email is for notifications only.");
+      return { ...change, value: { ...client, reentry: false,
+        email: usableEmail,
+        phone: usablePhone,
+        fallbackEmail: ignoredEmail(email) ? email : client.fallbackEmail,
+        fallbackPhone: ignoredPhone(phone) ? client.phone : client.fallbackPhone,
+        emails: client.emails?.filter((v) => !isOwnerEmail(v) && !ignoredEmail(v)),
+        phones: client.phones?.filter((v) => !ignoredPhone(v)) } };
+    }
     if (change.kind === "catalog") {
       const v = catalogSchema.parse(change.value);
       return { ...change, value: { ...v, durationMinutes: durationFromLabel(v.duration) } };
@@ -140,7 +192,7 @@ export async function normalizeChanges(raw: unknown, db: Db) {
     const linked = details.filter((a) => addonRows.some((row) => row.id === a.id));
     const window = appointmentWindow(v.date, v.time, Number(service?.duration_min ?? durationFromLabel(v.duration)),
       linked.map((a) => { const row = addonRows.find((r) => r.id === a.id)!; return { duration_min: Number(row.duration_min ?? 0), slug: row.slug?.replace(/^testing_/, "") }; }), v.estimatedMinutes);
-    return { ...change, value: { ...v, serviceId: service?.id, ...window, allowOverlap: true, addonDetails: details, linkedAddonDetails: linked,
+    return { ...change, value: { ...v, clientId: v.clientId || null, serviceId: service?.id, ...window, allowOverlap: true, addonDetails: details, linkedAddonDetails: linked,
       servicePrice: Math.max(0, v.price - details.reduce((sum, a) => sum + a.price, 0)) } };
   });
 }

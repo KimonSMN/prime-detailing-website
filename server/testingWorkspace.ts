@@ -75,7 +75,7 @@ export async function readLegacyBookings(db: Db) {
 }
 
 export async function readWorkspace(db: Db) {
-  const [customers, bookings, services, addons, bs, ba, meta, contacts, imports, dismissals, hiddenBookings, archivedClients, unlinked, coatingRows, presets, annualVisits] = await Promise.all([
+  const [customers, bookings, services, addons, bs, ba, meta, contacts, imports, dismissals, hiddenBookings, archivedClients, unlinked, coatingRows, presets, annualVisits, coatingSkips] = await Promise.all([
     allRows(db, "customer", "id,full_name,email,phone"),
     allRows(db, "booking", "id,customer_id,preferred_at,status,vehicle_info,notes"),
     allRows(db, "service", "id,name,base_price,duration_min,active"),
@@ -92,6 +92,7 @@ export async function readWorkspace(db: Db) {
     allRows(db, "testing_vehicle_coatings", "id,client_id,vehicle_id,coating_type,applied_on,last_maintained_on,last_contacted_on,next_due,notes,events,source_booking_id,longevity_min_months,longevity_max_months,product_name,annual_maintained_on"),
     allRows(db, "testing_coating_presets", "id,name,longevity_months"),
     allRows(db, "testing_coating_annual_visits", "booking_id,coating_id,maintained_on"),
+    allRows(db, "testing_coating_maintenance_skips", "coating_id,base_due,due_on"),
   ]);
   const archivedIds = new Set(archivedClients.map((row) => row.client_id));
   const hiddenIds = new Set(hiddenBookings.map((row) => row.booking_id));
@@ -158,6 +159,8 @@ export async function readWorkspace(db: Db) {
       .sort((a, b) => a.date.localeCompare(b.date)), sourceBookingId: c.source_booking_id,
     longevityMinMonths: c.longevity_min_months, longevityMaxMonths: c.longevity_max_months,
     productName: c.product_name,
+    skippedMaintenanceDates: coatingSkips.filter(s => s.coating_id === c.id && s.base_due === c.next_due)
+      .map(s => s.due_on).sort(),
   }));
   const coatingPresets = presets.map(p => ({ id: p.id, name: p.name, longevityMonths: p.longevity_months }))
     .sort((a, b) => a.name.localeCompare(b.name));

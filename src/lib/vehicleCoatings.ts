@@ -7,6 +7,12 @@ export const coatingToday = () => athensDateKey(new Date());
 export const annualCoatingServiceId = "c0a71000-0000-4000-8000-000000000001";
 export const isAnnualCoatingService = (id?: string) => id === annualCoatingServiceId;
 export const annualCoatingDueDate = (date: string) => format(addMonths(parseISO(date), 12), "yyyy-MM-dd");
+export function coatingScheduledDue(coating: Pick<VehicleCoating, "nextDue" | "skippedMaintenanceDates">): string {
+  let due = coating.nextDue;
+  const skips = new Set(coating.skippedMaintenanceDates ?? []);
+  while (skips.has(due)) due = annualCoatingDueDate(due);
+  return due;
+}
 export type CoatingProductInput = { name: string; months: string };
 export const coatingProductInput = (coating?: { productName?: string | null; longevityMinMonths?: number | null }): CoatingProductInput =>
   ({ name: coating?.productName ?? "", months: coating?.longevityMinMonths ? String(coating.longevityMinMonths) : "" });
@@ -52,7 +58,8 @@ export function localAnnualMaintenance(data: AdminData, booking: AdminBooking): 
     const baseline = c.lastMaintainedOn ?? c.appliedOn;
     const nextDue = annualMaintainedOn && annualMaintainedOn >= baseline
       ? annualCoatingDueDate(annualMaintainedOn) : coatingDueDate(baseline);
-    return { ...c, events, annualMaintainedOn, nextDue };
+    return { ...c, events, annualMaintainedOn, nextDue,
+      skippedMaintenanceDates: nextDue === c.nextDue ? c.skippedMaintenanceDates : [] };
   }) };
 }
 export type CoatedVehicle = { clientId: string; vehicleId: string; coatings: VehicleCoating[]; expiredForReapplication: VehicleCoating[]; nextDue: string | null; reapplyOn: string | null };
@@ -81,7 +88,7 @@ export function coatedVehicles(coatings: VehicleCoating[], today: string): Coate
       continue;
     }
     group.coatings.push(c);
-    const recommendation = coatingRecommendation(c.nextDue, expiry, today);
+    const recommendation = coatingRecommendation(coatingScheduledDue(c), expiry, today);
     if (recommendation.kind === "maintenance" && (!group.nextDue || recommendation.date < group.nextDue)) group.nextDue = recommendation.date;
     if (recommendation.kind === "reapply" && (!group.reapplyOn || recommendation.date < group.reapplyOn)) group.reapplyOn = recommendation.date;
     groups.set(key, group);
@@ -97,6 +104,12 @@ export function coatingPriority(due: string, today: string): "Overdue" | "Due to
 export function localCoatingChange(data: AdminData, action: CoatingAction): AdminData {
   const rows = data.coatings ?? [];
   if (action.action === "delete") return { ...data, coatings: rows.filter(c => c.id !== action.id) };
+  if (action.action === "skip_maintenance" || action.action === "undo_maintenance_skip") {
+    return { ...data, coatings: rows.map(c => c.id !== action.id ? c : { ...c,
+      skippedMaintenanceDates: action.action === "skip_maintenance"
+        ? [...new Set([...(c.skippedMaintenanceDates ?? []), action.date])]
+        : (c.skippedMaintenanceDates ?? []).filter(date => date !== action.date) }) };
+  }
   if (action.action === "create" || action.action === "update") {
     const old = rows.find(c => c.id === action.id);
     const row: VehicleCoating = { ...old, id: action.id, clientId: action.clientId, vehicleId: action.vehicleId,
@@ -106,12 +119,13 @@ export function localCoatingChange(data: AdminData, action: CoatingAction): Admi
       longevityMinMonths: action.longevityMinMonths === undefined ? old?.longevityMinMonths : action.longevityMinMonths,
       longevityMaxMonths: action.longevityMaxMonths === undefined ? old?.longevityMaxMonths : action.longevityMaxMonths,
       productName: action.productName === undefined ? old?.productName : action.productName };
+    if (old && old.nextDue !== row.nextDue) row.skippedMaintenanceDates = [];
     return { ...data, coatings: [...rows.filter(c => c.id !== row.id), row] };
   }
   if (!("date" in action)) return data;
   return { ...data, coatings: rows.map(c => c.id !== action.id ? c : action.action === "contacted"
     ? { ...c, lastContactedOn: c.lastContactedOn && c.lastContactedOn > action.date ? c.lastContactedOn : action.date,
       events: [...c.events, { type: "contacted", date: action.date }] }
-    : { ...c, lastMaintainedOn: action.date, nextDue: coatingDueDate(action.date),
+    : { ...c, lastMaintainedOn: action.date, nextDue: coatingDueDate(action.date), skippedMaintenanceDates: [],
       events: [...c.events, { type: "maintained", date: action.date }] }) };
 }

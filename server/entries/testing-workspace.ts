@@ -33,6 +33,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
       const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
       const id = z.string().uuid();
+      if (["skip_maintenance", "undo_maintenance_skip"].includes(req.body.coating?.action)) {
+        const parsed = z.object({ coating: z.object({ action: z.enum(["skip_maintenance", "undo_maintenance_skip"]), id, date }) }).strict().safeParse(req.body);
+        if (!parsed.success) return res.status(400).json({ error: "Invalid maintenance suggestion." });
+        const action = parsed.data.coating;
+        const { error } = await db.rpc("testing_change_coating_maintenance_skip", { p_id: action.id,
+          p_action: action.action === "skip_maintenance" ? "skip" : "undo", p_due_on: action.date });
+        if (error?.message.includes("Coating not found") || error?.message.includes("Maintenance suggestion changed"))
+          return res.status(409).json({ error: "The maintenance suggestion changed. Refresh and try again." });
+        if (error) throw error;
+        return res.status(200).json({ ok: true });
+      }
       const coating = z.discriminatedUnion("action", [
         z.object({ action: z.enum(["create", "update"]), id, clientId: id, vehicleId: z.string().min(1).max(100),
           coatingType: z.string().trim().min(1).max(100), appliedOn: date, notes: z.string().max(5000),

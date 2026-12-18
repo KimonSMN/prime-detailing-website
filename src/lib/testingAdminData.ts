@@ -30,6 +30,7 @@ export type VehicleCoating = {
   sourceBookingId?: string | null;
   productName?: string | null;
   longevityMinMonths?: number | null; longevityMaxMonths?: number | null;
+  skippedMaintenanceDates?: string[];
   events: { type: "contacted" | "maintained"; date: string; bookingId?: string }[];
 };
 export type CoatingPreset = { id: string; name: string; longevityMonths: number };
@@ -41,7 +42,7 @@ export type CoatingAction =
   | { action: "create" | "update"; id: string; clientId: string; vehicleId: string; coatingType: string; appliedOn: string; notes: string;
       longevityMinMonths?: number | null; longevityMaxMonths?: number | null; productName?: string | null }
   | { action: "delete"; id: string }
-  | { action: "contacted" | "maintained"; id: string; date: string };
+  | { action: "contacted" | "maintained" | "skip_maintenance" | "undo_maintenance_skip"; id: string; date: string };
 export type ChangeCoating = (action: CoatingAction) => Promise<void>;
 export type AdminClient = {
   id: string;

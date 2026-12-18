@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { activeCoatings, annualCoatingServiceId, coatedVehicles, coatingExpiryDate, coatingDueDate, coatingPriority, coatingRecommendation, coatingsForVisit, localAnnualMaintenance, localCoatingChange, maintenanceOptions, coatingProductInput, monthlyLongevityLabel, nextCoatingAction, parseCoatingProduct } from "../src/lib/vehicleCoatings";
+import { activeCoatings, annualCoatingServiceId, coatedVehicles, coatingExpiryDate, coatingDueDate, coatingPriority, coatingRecommendation, coatingScheduledDue, coatingsForVisit, localAnnualMaintenance, localCoatingChange, maintenanceOptions, coatingProductInput, monthlyLongevityLabel, nextCoatingAction, parseCoatingProduct } from "../src/lib/vehicleCoatings";
 import type { AdminBooking, AdminData, VehicleCoating } from "../src/lib/testingAdminData";
 
 test("maintenance uses six calendar months and clamps month ends", () => {
@@ -71,6 +71,21 @@ test("maintenance on the expiry date becomes a reapplication suggestion", () => 
   assert.deepEqual(coatingRecommendation("2027-08-01", "2027-07-01"), { kind: "reapply", date: "2027-07-01" });
   assert.deepEqual(coatingRecommendation("2026-07-01", "2027-07-01", "2027-07-02"), { kind: "reapply", date: "2027-07-01" });
   assert.deepEqual(coatingRecommendation("2027-08-01", null), { kind: "maintenance", date: "2027-08-01" });
+});
+
+test("skipping advances the suggestion without recording maintenance and can be undone", () => {
+  const coating: VehicleCoating = { id: "paint", clientId: "client", vehicleId: "car", coatingType: "Paint / exterior",
+    appliedOn: "2026-01-01", nextDue: "2026-07-01", notes: "", events: [], longevityMinMonths: 18 };
+  let data: AdminData = { clients: [], bookings: [], catalog: [], coatings: [coating] };
+  data = localCoatingChange(data, { action: "skip_maintenance", id: coating.id, date: coating.nextDue });
+  const skipped = data.coatings![0];
+  assert.equal(coatingScheduledDue(skipped), "2027-07-01");
+  assert.equal(skipped.lastMaintainedOn, undefined);
+  assert.deepEqual(skipped.events, []);
+  assert.equal(coatedVehicles([skipped], "2026-07-01")[0].nextDue, null);
+  assert.equal(coatedVehicles([skipped], "2026-07-01")[0].reapplyOn, "2027-07-01");
+  data = localCoatingChange(data, { action: "undo_maintenance_skip", id: coating.id, date: coating.nextDue });
+  assert.equal(coatingScheduledDue(data.coatings![0]), "2026-07-01");
 });
 
 test("coatings remain independent and maintenance advances only the selected coating", () => {

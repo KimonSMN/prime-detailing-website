@@ -13,6 +13,7 @@ import DayBlocksView from "@/components/testing-admin/DayBlocksView";
 import { AdminTimeCorrections } from "@/components/testing-admin/AdminTimeCorrections";
 import { verifyHarisPassword } from "@/lib/testingEmployeeData";
 import { type ClientReviewAction } from "@/components/testing-admin/ClientReviewQueue";
+import type { VehicleMerge } from "@/lib/vehicleNames";
 
 type Section = "dashboard" | "bookings" | "clients" | "catalog" | "blocks" | "new";
 const navigation = [
@@ -76,7 +77,7 @@ function DemoWorkspace() {
 
 type DataSetter = React.Dispatch<React.SetStateAction<AdminData>>;
 type EmployeeSetter = React.Dispatch<React.SetStateAction<EmployeeData>>;
-function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onChangePassword, onReview, onQuickEntry, onVisibility, onClientArchive, onDeleteCompleted }: {
+function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onChangePassword, onReview, onQuickEntry, onVisibility, onClientArchive, onDeleteCompleted, onMergeVehicles }: {
   role: Role; data: AdminData; setData: DataSetter; logout: () => void;
   employee?: EmployeeData; setEmployee?: EmployeeSetter; onChangePassword?: (current: string, next: string) => Promise<boolean>;
   onReview?: (action: ClientReviewAction, source: string, target: string) => Promise<void>;
@@ -84,6 +85,7 @@ function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onC
   onVisibility?: (action: BookingVisibilityAction) => Promise<void>;
   onClientArchive?: (action: ClientArchiveAction) => Promise<void>;
   onDeleteCompleted?: (id: string) => Promise<void>;
+  onMergeVehicles?: VehicleMerge;
 }) {
   const [section, setSection] = useState<Section>("dashboard");
   function navigate(next: Section) {
@@ -110,7 +112,7 @@ function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onC
       <main className="min-w-0 flex-1 px-5 py-7 sm:px-8 lg:px-12 lg:py-8 2xl:px-16">
         {section === "dashboard" && <><Dashboard data={data} onBookings={() => navigate("bookings")} /><AdminTimeCorrections employee={employee} setEmployee={setEmployee} /></>}
         {section === "bookings" && <BookingsView data={data} setData={setData} onNew={() => navigate("new")} onQuickEntry={onQuickEntry} onVisibility={onVisibility} onDeleteCompleted={onDeleteCompleted} />}
-        {section === "clients" && <ClientsView data={data} setData={setData} onClientArchive={onClientArchive} onDeleteCompleted={onDeleteCompleted} />}
+        {section === "clients" && <ClientsView data={data} setData={setData} onClientArchive={onClientArchive} onDeleteCompleted={onDeleteCompleted} onMergeVehicles={onMergeVehicles} />}
         {section === "blocks" && <DayBlocksView />}
         {section === "catalog" && <CatalogView data={data} setData={setData} onReview={onReview} />}
         {section === "new" && <AdminBookingFlow data={data} setData={setData} connected={Boolean(employee)} onDone={() => navigate("bookings")} />}
@@ -258,6 +260,7 @@ function ConnectedWorkspace() {
       <div aria-busy={saving} className={saving ? "pointer-events-none select-none" : ""}><WorkspaceView role={snapshot.role} data={snapshot.data} setData={setData} logout={logout} onReview={reviewClient}
         onQuickEntry={(quickEntry) => archiveRequest({ quickEntry })} onVisibility={(visibility) => archiveRequest({ visibility })}
         onClientArchive={(clientArchive) => archiveRequest({ clientArchive })} onDeleteCompleted={(deleteCompleted) => archiveRequest({ deleteCompleted })}
+        onMergeVehicles={(clientId, vehicleIds, name) => archiveRequest({ mergeVehicles: { clientId, vehicleIds, name } })}
         employee={snapshot.employee} setEmployee={setEmployee} onChangePassword={changePassword} /></div>
     </> : <main className="flex min-h-dvh items-center justify-center px-5 py-10"><div className={panel + " w-full max-w-sm p-7 sm:p-9"}>
       <p className="text-sm text-[#aaa]">Prime Detailing</p><h1 className="mt-2 text-3xl font-semibold">Workspace login</h1>

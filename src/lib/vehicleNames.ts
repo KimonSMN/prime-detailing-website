@@ -1,5 +1,7 @@
 import type { AdminVehicle } from "./testingAdminData";
 
+export type VehicleMerge = (clientId: string, vehicleIds: string[], name: string) => Promise<void>;
+
 const brands = new Set([
   "alfa", "alfa-romeo", "audi", "aston", "bentley", "bmw", "bugatti", "cadillac", "chevrolet",
   "citroen", "citroën", "cupra", "dacia", "dodge", "ds", "ferrari", "fiat", "ford", "honda",

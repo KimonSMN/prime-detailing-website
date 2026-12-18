@@ -10,6 +10,8 @@ import { BookingDetailsModal } from "./BookingDetailsModal";
 import { clientNameKey, formatPhone, phoneKey, matchingClients } from "@/lib/clientContact";
 import { sections as defaultServiceSections } from "@/lib/testingServiceContent";
 import { durationLabelMinutes } from "@/lib/bookingSchedule";
+import { sortClients, type ClientSort } from "@/lib/clientSorting";
+import type { VehicleMerge } from "@/lib/vehicleNames";
 import { athensDateKey, earningsProgression } from "@/lib/earningsProgression";
 
 type ViewProps = { data: AdminData; setData: Dispatch<SetStateAction<AdminData>> };
@@ -188,10 +190,13 @@ export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility,
   </>;
 }
 
-export function ClientsView({ data, setData, onClientArchive, onDeleteCompleted }: ViewProps & {
+export function ClientsView({ data, setData, onClientArchive, onDeleteCompleted, onMergeVehicles }: ViewProps & {
   onClientArchive?: (action: ClientArchiveAction) => Promise<void>; onDeleteCompleted?: (id: string) => Promise<void>;
+  onMergeVehicles?: VehicleMerge;
 }) {
   const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<ClientSort>("name");
+  const [direction, setDirection] = useState<"asc" | "desc">("asc");
   const [adding, setAdding] = useState(false);
   const [selectedClient, setSelectedClient] = useState<string | null>(null);
   const [selectedBooking, setSelectedBooking] = useState<string | null>(null);
@@ -202,16 +207,27 @@ export function ClientsView({ data, setData, onClientArchive, onDeleteCompleted 
   }).filter(({ client }) => [client.name, ...clientVehicles(client).map((v) => v.name), client.phone, client.email, client.fallbackEmail, client.fallbackPhone, ...(client.nameAliases ?? [])].join(" ").toLowerCase().includes(search.toLowerCase()) ||
     (!!phoneKey(search) && [client.phone, ...(client.phones ?? [])].some((p) => phoneKey(p).includes(phoneKey(search)))) ||
     (!!clientNameKey(search) && [client.name, ...(client.nameAliases ?? [])].some((n) => clientNameKey(n).includes(clientNameKey(search)))));
+  const sortedClients = sortClients(clients, sort, direction);
   const booking = data.bookings.find((b) => b.id === selectedBooking);
   return <>
     <h1 className={heading}>Clients Overview</h1>
     <div className="my-7 flex flex-wrap gap-3">
       <label className={control + " flex min-w-52 flex-1 items-center gap-2"}><Search size={16} /><input placeholder="Search by client name, vehicle, or phone..." value={search} onChange={(e) => setSearch(e.target.value)} className="w-full bg-transparent outline-none" /></label>
+      <label className={control + " flex items-center gap-2"}>Sort by
+        <select className="bg-[#1b1b1b] text-white" value={sort} onChange={(e) => setSort(e.target.value as ClientSort)}>
+          {([["name", "Client name"], ["vehicles", "Number of vehicles"], ["vehicleName", "Vehicle name"], ["visits", "Visits"],
+            ["revenue", "Lifetime revenue"], ["average", "Average ticket"], ["lastVisit", "Last visit"]] as const)
+            .map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+      </label>
+      <button className={secondary} onClick={() => setDirection(d => d === "asc" ? "desc" : "asc")}>
+        {direction === "asc" ? "Ascending ↑" : "Descending ↓"}
+      </button>
       <button onClick={() => setAdding(true)} className={secondary}><Plus size={16} /> Add client</button>
     </div>
     <div className={panel + " overflow-x-auto"}><table className="w-full min-w-[650px] text-left text-sm">
       <thead className="text-xs uppercase text-[#999]"><tr>{["Full name", "Vehicles", "Visits", "Lifetime revenue", "Average ticket", "Last visit"].map((s) => <th key={s} className="px-4 py-4">{s}</th>)}</tr></thead>
-      <tbody>{clients.map(({ client, visits, revenue }) => <tr key={client.id} onClick={() => setSelectedClient(client.id)} className="cursor-pointer border-t border-[#303030] hover:bg-[#292929]">
+      <tbody>{sortedClients.map(({ client, visits, revenue }) => <tr key={client.id} onClick={() => setSelectedClient(client.id)} className="cursor-pointer border-t border-[#303030] hover:bg-[#292929]">
         <td className="px-4 py-3"><button onClick={(e) => { e.stopPropagation(); setSelectedClient(client.id); }} className="text-left font-medium hover:underline">{client.name}</button><p className="text-xs text-[#999]">{client.email || client.fallbackEmail}</p>
           {!client.email && !phoneKey(client.phone) && !client.emails?.some(Boolean) && !client.phones?.some((p) => !!phoneKey(p)) && <span className="text-xs text-amber-400">Missing contact</span>}</td>
         <td className="px-4 text-[#aaa]">{clientVehicles(client).length}</td><td className="px-4">{visits.length}</td><td className="px-4">{money(revenue)}</td>
@@ -222,7 +238,7 @@ export function ClientsView({ data, setData, onClientArchive, onDeleteCompleted 
     {adding && <ClientEditor client={null} onClose={() => setAdding(false)} onSave={(client) => {
       setData((d) => ({ ...d, clients: [...d.clients, client] })); setAdding(false); setSelectedClient(client.id);
     }} />}
-    {selectedClient && !booking && <ClientProfileModal clientId={selectedClient} data={data} setData={setData} onClose={() => setSelectedClient(null)} onOpenBooking={setSelectedBooking} />}
+    {selectedClient && !booking && <ClientProfileModal clientId={selectedClient} data={data} setData={setData} onClose={() => setSelectedClient(null)} onOpenBooking={setSelectedBooking} onMergeVehicles={onMergeVehicles} />}
     {booking && <BookingDetailsModal booking={booking} data={data} setData={setData} onDeleteCompleted={onDeleteCompleted} onClose={() => setSelectedBooking(null)} />}
   </>;
 }

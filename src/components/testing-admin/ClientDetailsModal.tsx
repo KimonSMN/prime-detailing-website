@@ -4,7 +4,7 @@ import { Mail, Pencil, Phone, Plus, Trash2 } from "lucide-react";
 import { type AdminData, type AdminClient, type AdminVehicle, type AdminBooking, bookingVehicle, clientVehicles, makeId, money, todayKey } from "@/lib/testingAdminData";
 import { control, Empty, Field, Modal, panel, primary, secondary } from "./AdminUI";
 import { formatPhone, phoneKey } from "@/lib/clientContact";
-import { normalizeVehicles } from "@/lib/vehicleNames";
+import { normalizeVehicles, type VehicleMerge } from "@/lib/vehicleNames";
 
 type UpdateData = Dispatch<SetStateAction<AdminData>>;
 const dateLabel = (date: string) => format(parseISO(date), "dd MMM yyyy");
@@ -76,13 +76,49 @@ function VehicleForm({ vehicle, onSave, onCancel }: { vehicle: AdminVehicle | nu
   </form>;
 }
 
-export function ClientProfileModal({ clientId, data, setData, onClose, onOpenBooking }: {
+function MergeVehiclesForm({ clientId, vehicles, onMerge, onCancel }: {
+  clientId: string; vehicles: AdminVehicle[]; onMerge: VehicleMerge; onCancel: () => void;
+}) {
+  const [selected, setSelected] = useState<string[]>([]);
+  const [name, setName] = useState("");
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  return <form className={card + " mt-3 space-y-3 p-4"} onSubmit={async (event) => {
+    event.preventDefault();
+    if (selected.length < 2 || !name.trim()) return;
+    setSaving(true); setError("");
+    try { await onMerge(clientId, selected, name.trim()); onCancel(); }
+    catch (e) { setError(e instanceof Error ? e.message : "Could not merge vehicles."); }
+    finally { setSaving(false); }
+  }}>
+    <h3 className="font-semibold">Merge vehicles</h3>
+    <p className="text-sm text-[#aaa]">Select the entries for the same car. Their visits will stay in the history under the name you save.</p>
+    {vehicles.map(v => <label key={v.id} className="flex items-center gap-2 text-sm">
+      <input type="checkbox" checked={selected.includes(v.id)} disabled={saving} onChange={(e) => {
+        const next = e.target.checked ? [...selected, v.id] : selected.filter(id => id !== v.id);
+        setSelected(next);
+        if (!name || vehicles.some(item => item.name === name && !next.includes(item.id)))
+          setName(vehicles.find(item => next.includes(item.id))?.name ?? "");
+      }} />
+      {v.name}{v.plate ? " · " + v.plate : ""}
+    </label>)}
+    <Field label="Name to save"><input required maxLength={200} value={name} onChange={e => setName(e.target.value)} className={control} /></Field>
+    <p className="text-xs text-[#999]">Vehicle notes are combined. Visits keep their dates, services and prices.</p>
+    {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
+    <div className="flex gap-2"><button disabled={saving || selected.length < 2 || !name.trim()} className={primary}>{saving ? "Merging…" : "Merge and save"}</button>
+      <button type="button" disabled={saving} className={secondary} onClick={onCancel}>Cancel</button></div>
+  </form>;
+}
+
+export function ClientProfileModal({ clientId, data, setData, onClose, onOpenBooking, onMergeVehicles }: {
   clientId: string; data: AdminData; setData: UpdateData; onClose: () => void; onOpenBooking: (id: string) => void;
+  onMergeVehicles?: VehicleMerge;
 }) {
   const [editingClient, setEditingClient] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [editingVehicle, setEditingVehicle] = useState<string | null>(null);
   const [deletingVehicle, setDeletingVehicle] = useState<string | null>(null);
+  const [mergingVehicles, setMergingVehicles] = useState(false);
   const client = data.clients.find((c) => c.id === clientId);
   if (!client) return null;
   const vehicles = clientVehicles(client);
@@ -137,7 +173,9 @@ export function ClientProfileModal({ clientId, data, setData, onClose, onOpenBoo
           <p className="mt-1 text-sm">{next ? dateLabel(next.date) + " · " + next.time : "None scheduled"}</p><p className="mt-1 text-[11px] text-[#999]">{next?.service}</p></div>
       </div>
       <div className="mt-6 flex items-center justify-between"><h3 className="text-[11px] font-semibold uppercase">Vehicles</h3>
-        <button className={chip} onClick={() => { setEditingVehicle("new"); setDeletingVehicle(null); }}><Plus size={12} /> Add vehicle</button></div>
+        <div className="flex gap-2">{onMergeVehicles && vehicles.length > 1 && <button className={chip} onClick={() => setMergingVehicles(true)}>Merge vehicles</button>}
+        <button className={chip} onClick={() => { setEditingVehicle("new"); setDeletingVehicle(null); }}><Plus size={12} /> Add vehicle</button></div></div>
+      {mergingVehicles && onMergeVehicles && <MergeVehiclesForm clientId={clientId} vehicles={vehicles} onMerge={onMergeVehicles} onCancel={() => setMergingVehicles(false)} />}
       {vehicles.map((v) => <div key={v.id} className={card + " mt-3 p-3.5"}>
         <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-semibold">{v.name}</p>
           <p className={caption}>{[v.color && "Color: " + v.color, v.plate && "Plate: " + v.plate].filter(Boolean).join(" · ") || "No vehicle details"}</p></div>

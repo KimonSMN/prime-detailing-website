@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { activeCoatings, annualCoatingServiceId, coatedVehicles, coatingExpiryDate, coatingDueDate, coatingPriority, coatingsForVisit, localAnnualMaintenance, localCoatingChange, maintenanceOptions, coatingProductInput, monthlyLongevityLabel, parseCoatingProduct } from "../src/lib/vehicleCoatings";
+import { activeCoatings, annualCoatingServiceId, coatedVehicles, coatingExpiryDate, coatingDueDate, coatingPriority, coatingRecommendation, coatingsForVisit, localAnnualMaintenance, localCoatingChange, maintenanceOptions, coatingProductInput, monthlyLongevityLabel, nextCoatingAction, parseCoatingProduct } from "../src/lib/vehicleCoatings";
 import type { AdminBooking, AdminData, VehicleCoating } from "../src/lib/testingAdminData";
 
 test("maintenance uses six calendar months and clamps month ends", () => {
@@ -28,7 +28,13 @@ test("maintenance groups active coatings by vehicle and excludes expired reminde
   assert.deepEqual(groups.find(v => v.vehicleId === "car")?.coatings.map(c => c.id), ["glass"]);
   assert.equal(groups.find(v => v.vehicleId === "car")?.nextDue, "2025-08-31");
   assert.equal(coatedVehicles([{ ...base, nextDue: "2026-03-01" }], "2026-01-01")[0].nextDue, null);
-  assert.equal(coatedVehicles([base, glass], "2026-09-01").length, 0);
+  const [expired] = coatedVehicles([base, glass], "2026-09-01");
+  assert.equal(expired.coatings.length, 0);
+  assert.deepEqual(expired.expiredForReapplication.map(c => c.id), ["paint", "glass"]);
+  const replacement = { ...base, id: "replacement", appliedOn: "2026-08-15", nextDue: "2027-02-15" };
+  const [replaced] = coatedVehicles([base, replacement], "2026-09-01");
+  assert.deepEqual(replaced.expiredForReapplication, []);
+  assert.deepEqual(replaced.coatings.map(c => c.id), ["replacement"]);
 });
 
 test("annual maintenance advances selected coatings and only schedules reminders within their life", () => {
@@ -48,6 +54,23 @@ test("annual maintenance advances selected coatings and only schedules reminders
   data = localAnnualMaintenance(data, { ...booking, status: "Confirmed" });
   assert.equal(data.coatings?.[1].nextDue, "2025-07-15");
   assert.equal(data.coatings?.[1].events.length, 0);
+});
+
+test("maintenance on the expiry date becomes a reapplication suggestion", () => {
+  const coating: VehicleCoating = { id: "paint", clientId: "client", vehicleId: "car", coatingType: "Paint / exterior",
+    appliedOn: "2026-01-01", nextDue: "2027-07-01", annualMaintainedOn: "2026-07-01",
+    notes: "", events: [], longevityMinMonths: 18 };
+  assert.deepEqual(coatingRecommendation(coating.nextDue, coatingExpiryDate(coating)), { kind: "reapply", date: "2027-07-01" });
+  assert.equal(maintenanceOptions([coating], "client", "car", "2026-07-01")[0].canRemindAgain, false);
+  assert.deepEqual(maintenanceOptions([coating], "client", "car", "2027-07-01"), []);
+  const wheels = { ...coating, id: "wheels", coatingType: "Wheels", longevityMinMonths: 36 };
+  const [vehicle] = coatedVehicles([coating, wheels], "2026-07-01");
+  assert.equal(vehicle.nextDue, "2027-07-01");
+  assert.equal(vehicle.reapplyOn, "2027-07-01");
+  assert.equal(nextCoatingAction(vehicle), "2027-07-01");
+  assert.deepEqual(coatingRecommendation("2027-08-01", "2027-07-01"), { kind: "reapply", date: "2027-07-01" });
+  assert.deepEqual(coatingRecommendation("2026-07-01", "2027-07-01", "2027-07-02"), { kind: "reapply", date: "2027-07-01" });
+  assert.deepEqual(coatingRecommendation("2027-08-01", null), { kind: "maintenance", date: "2027-08-01" });
 });
 
 test("coatings remain independent and maintenance advances only the selected coating", () => {

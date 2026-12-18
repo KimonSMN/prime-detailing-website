@@ -25,17 +25,21 @@ export function coatingsForVisit(coatings: VehicleCoating[], booking: AdminBooki
 }
 export const coatingDueDate = (date: string) => format(addMonths(parseISO(date), 6), "yyyy-MM-dd");
 // Longevity runs from application, even when maintenance has been performed.
-export function coatingExpiryDate(coating: VehicleCoating): string | null {
+export function coatingExpiryDate(coating: Pick<VehicleCoating, "appliedOn" | "longevityMinMonths">): string | null {
   const months = coating.longevityMinMonths;
   return months && months > 0 ? format(addMonths(parseISO(coating.appliedOn), months), "yyyy-MM-dd") : null;
+}
+export function coatingRecommendation(nextDue: string, expiry: string | null, today?: string): { kind: "maintenance" | "reapply"; date: string } {
+  return expiry && (nextDue >= expiry || (today && today >= expiry)) ? { kind: "reapply", date: expiry } : { kind: "maintenance", date: nextDue };
 }
 export function activeCoatings(coatings: VehicleCoating[], today: string): VehicleCoating[] {
   return coatings.filter(c => { const expiry = coatingExpiryDate(c); return !expiry || expiry >= today; });
 }
 export function maintenanceOptions(coatings: VehicleCoating[], clientId: string, vehicleId: string, date: string) {
-  return activeCoatings(coatings, date).filter(c => c.clientId === clientId && c.vehicleId === vehicleId && c.appliedOn <= date)
+  return activeCoatings(coatings, date).filter(c => c.clientId === clientId && c.vehicleId === vehicleId && c.appliedOn <= date &&
+    (!coatingExpiryDate(c) || coatingExpiryDate(c)! > date))
     .map(c => ({ coating: c, nextAnnualDue: annualCoatingDueDate(date),
-      canRemindAgain: !coatingExpiryDate(c) || coatingExpiryDate(c)! >= annualCoatingDueDate(date) }));
+      canRemindAgain: !coatingExpiryDate(c) || coatingExpiryDate(c)! > annualCoatingDueDate(date) }));
 }
 export function localAnnualMaintenance(data: AdminData, booking: AdminBooking): AdminData {
   const ids = new Set(isAnnualCoatingService(booking.serviceId) && booking.status === "Completed" ? booking.maintenanceCoatingIds ?? [] : []);
@@ -51,18 +55,38 @@ export function localAnnualMaintenance(data: AdminData, booking: AdminBooking): 
     return { ...c, events, annualMaintainedOn, nextDue };
   }) };
 }
-export type CoatedVehicle = { clientId: string; vehicleId: string; coatings: VehicleCoating[]; nextDue: string | null };
+export type CoatedVehicle = { clientId: string; vehicleId: string; coatings: VehicleCoating[]; expiredForReapplication: VehicleCoating[]; nextDue: string | null; reapplyOn: string | null };
+export const nextCoatingAction = (vehicle: CoatedVehicle) =>
+  [vehicle.nextDue, vehicle.reapplyOn].filter((date): date is string => !!date).sort()[0] ?? null;
 export function coatedVehicles(coatings: VehicleCoating[], today: string): CoatedVehicle[] {
   const groups = new Map<string, CoatedVehicle>();
-  for (const c of activeCoatings(coatings, today)) {
-    const key = JSON.stringify([c.clientId, c.vehicleId]);
-    const group = groups.get(key) ?? { clientId: c.clientId, vehicleId: c.vehicleId, coatings: [], nextDue: null };
-    group.coatings.push(c);
+  const latest = new Map<string, string>();
+  const areaKey = (c: VehicleCoating) => JSON.stringify([c.clientId, c.vehicleId, c.coatingType.trim().toLowerCase()]);
+  for (const c of coatings) {
+    const key = areaKey(c);
+    if (!latest.has(key) || latest.get(key)! < c.appliedOn) latest.set(key, c.appliedOn);
+  }
+  for (const c of coatings) {
     const expiry = coatingExpiryDate(c);
-    if ((!expiry || c.nextDue <= expiry) && (!group.nextDue || c.nextDue < group.nextDue)) group.nextDue = c.nextDue;
+    const expired = !!expiry && expiry < today;
+    // Keep a reapplication suggestion for the latest application in each area.
+    // A newer application supersedes the older suggestion.
+    if (expired && latest.get(areaKey(c))! > c.appliedOn) continue;
+    const key = JSON.stringify([c.clientId, c.vehicleId]);
+    const group = groups.get(key) ?? { clientId: c.clientId, vehicleId: c.vehicleId, coatings: [], expiredForReapplication: [], nextDue: null, reapplyOn: null };
+    if (expired) {
+      group.expiredForReapplication.push(c);
+      if (!group.reapplyOn || expiry! < group.reapplyOn) group.reapplyOn = expiry;
+      groups.set(key, group);
+      continue;
+    }
+    group.coatings.push(c);
+    const recommendation = coatingRecommendation(c.nextDue, expiry, today);
+    if (recommendation.kind === "maintenance" && (!group.nextDue || recommendation.date < group.nextDue)) group.nextDue = recommendation.date;
+    if (recommendation.kind === "reapply" && (!group.reapplyOn || recommendation.date < group.reapplyOn)) group.reapplyOn = recommendation.date;
     groups.set(key, group);
   }
-  return [...groups.values()].sort((a, b) => (a.nextDue ?? "9999").localeCompare(b.nextDue ?? "9999") ||
+  return [...groups.values()].sort((a, b) => (nextCoatingAction(a) ?? "9999").localeCompare(nextCoatingAction(b) ?? "9999") ||
     a.clientId.localeCompare(b.clientId) || a.vehicleId.localeCompare(b.vehicleId));
 }
 export function coatingPriority(due: string, today: string): "Overdue" | "Due today" | "Due soon" | "Upcoming" {

@@ -16,7 +16,7 @@ import { type ClientReviewAction } from "@/components/testing-admin/ClientReview
 import type { VehicleDelete, VehicleMerge } from "@/lib/vehicleNames";
 import type { MergeClients } from "@/lib/clientMerge";
 import { CoatingsView } from "@/components/testing-admin/VehicleCoatings";
-import { coatedVehicles, localCoatingChange } from "@/lib/vehicleCoatings";
+import { coatedVehicles, localCoatingChange, nextCoatingAction } from "@/lib/vehicleCoatings";
 import { useCoatingToday } from "@/components/testing-admin/useCoatingToday";
 import { addDays, format, parseISO } from "date-fns";
 
@@ -105,7 +105,7 @@ function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onC
   const [section, setSection] = useState<Section>("dashboard");
   const today = useCoatingToday();
   const dueLimit = format(addDays(parseISO(today), 30), "yyyy-MM-dd");
-  const coatingDue = coatedVehicles(data.coatings ?? [], today).filter(v => v.nextDue && v.nextDue <= dueLimit).length;
+  const coatingDue = coatedVehicles(data.coatings ?? [], today).filter(v => nextCoatingAction(v) && nextCoatingAction(v)! <= dueLimit).length;
   const changeCoating: ChangeCoating = onChangeCoating ?? (async (action) => setData(d => localCoatingChange(d, action)));
   function navigate(next: Section) {
     setSection(next);
@@ -133,7 +133,7 @@ function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onC
         {section === "dashboard" && <><Dashboard data={data} onBookings={() => navigate("bookings")} />
           {coatingDue > 0 && <button onClick={() => navigate("coatings")} className={panel + " mt-6 flex w-full max-w-xl items-center gap-3 p-4 text-left hover:bg-[#262626]"}>
             <ShieldCheck className="text-amber-300" size={22} /><span><span className="block font-semibold">Coating maintenance</span>
-              <span className="text-sm text-[#bbb]">{coatingDue} vehicle{coatingDue === 1 ? "" : "s"} overdue or due within 30 days</span></span></button>}
+              <span className="text-sm text-[#bbb]">{coatingDue} vehicle{coatingDue === 1 ? "" : "s"} with maintenance or reapplication due within 30 days</span></span></button>}
           <AdminTimeCorrections employee={employee} setEmployee={setEmployee} /></>}
         {section === "bookings" && <BookingsView data={data} setData={setData} onNew={() => navigate("new")} onQuickEntry={onQuickEntry} onVisibility={onVisibility} onDeleteCompleted={onDeleteCompleted} />}
         {section === "clients" && <ClientsView data={data} setData={setData} onClientArchive={onClientArchive} onDeleteCompleted={onDeleteCompleted} onMergeClients={onMergeClients} onMergeVehicles={onMergeVehicles} onDeleteVehicle={onDeleteVehicle} onChangeCoating={changeCoating} />}

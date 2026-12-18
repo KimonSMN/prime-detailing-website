@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { addDays, format, parseISO } from "date-fns";
 import { CalendarClock, ChevronRight, Phone, Plus, ShieldCheck } from "lucide-react";
 import { clientVehicles, makeId, type AdminClient, type AdminData, type ChangeCoating, type ChangeCoatingPreset, type CoatingPreset, type VehicleCoating } from "@/lib/testingAdminData";
-import { activeCoatings, coatedVehicles, coatingDueDate, coatingExpiryDate, coatingPriority, coatingToday, coatingTypes, coatingProductInput, monthlyLongevityLabel, parseCoatingProduct } from "@/lib/vehicleCoatings";
+import { activeCoatings, coatedVehicles, coatingDueDate, coatingExpiryDate, coatingPriority, coatingRecommendation, coatingToday, coatingTypes, coatingProductInput, monthlyLongevityLabel, nextCoatingAction, parseCoatingProduct } from "@/lib/vehicleCoatings";
 import { formatPhone } from "@/lib/clientContact";
 import { control, Empty, Field, heading, Modal, panel, primary, secondary } from "./AdminUI";
 import { CoatingProductField } from "./CoatingLongevityField";
@@ -18,6 +18,9 @@ const statusStyle = {
 function DueBadge({ date }: { date: string }) {
   const status = coatingPriority(date, coatingToday());
   return <span className={"inline-flex rounded-full border px-2.5 py-1 text-xs " + statusStyle[status]}>{status}</span>;
+}
+function ReapplicationBadge() {
+  return <span className="inline-flex rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-300">Reapplication suggested</span>;
 }
 function vehicleName(data: AdminData, clientId: string, vehicleId: string) {
   const client = data.clients.find(c => c.id === clientId);
@@ -39,6 +42,10 @@ function CoatingEditor({ client, vehicleId, coating, coatings = [], presets = []
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const name = clientVehicles(client).find(v => v.id === vehicleId)?.name ?? "Vehicle";
+  const previewApplied = applied || coatingToday();
+  const previewMonths = parseCoatingProduct(product)?.longevityMinMonths ?? null;
+  const preview = coatingRecommendation(coating?.lastMaintainedOn || coating?.annualMaintainedOn
+    ? coating.nextDue : coatingDueDate(previewApplied), coatingExpiryDate({ appliedOn: previewApplied, longevityMinMonths: previewMonths }), coatingToday());
   async function run(action: Parameters<ChangeCoating>[0]) {
     setBusy(true); setError("");
     try { await onChange(action); onClose(); }
@@ -73,8 +80,8 @@ function CoatingEditor({ client, vehicleId, coating, coatings = [], presets = []
       <Field label="Date applied"><input required type="date" min="1900-01-01" max={coating?.lastMaintainedOn ?? coatingToday()} value={applied} onChange={e => setApplied(e.target.value)} className={control} /></Field>
       <CoatingProductField value={product} onChange={setProduct} presets={presets} />
       <div className="rounded-md border border-[#343b38] bg-[#18221d] p-3 text-sm text-[#bdd8c7]">
-        Suggested maintenance · {dateLabel(coating?.lastMaintainedOn || coating?.annualMaintainedOn ? coating.nextDue : coatingDueDate(applied || coatingToday()))}
-        <p className="mt-1 text-xs text-[#9cafa2]">{coating?.annualMaintainedOn ? "Annual maintenance is scheduled 12 months after the completed visit." : "Every 6 calendar months after application or the latest maintenance."}</p>
+        {preview.kind === "reapply" ? "Reapplication suggested" : "Suggested maintenance"} · {dateLabel(preview.date)}
+        <p className="mt-1 text-xs text-[#9cafa2]">{preview.kind === "reapply" ? "The next maintenance would fall on or after coating expiry." : coating?.annualMaintainedOn ? "Annual maintenance is scheduled 12 months after the completed visit." : "Every 6 calendar months after application or the latest maintenance."}</p>
       </div>
       <button disabled={busy} className={primary}>{busy ? "Saving…" : "Save coating"}</button>
     </form>
@@ -104,7 +111,9 @@ export function VehicleCoatingList({ client, vehicleId, data, onChange }: {
     </div>
     {rows.length ? rows.map(c => <button key={c.id} onClick={() => setEditing(c.id)} className="mt-2 flex w-full flex-wrap items-center justify-between gap-2 rounded border border-[#303030] bg-[#1c1d1d] p-3 text-left hover:bg-[#262727]">
       <span><span className="block text-sm font-medium">{c.productName || c.coatingType}{c.productName ? " · " + c.coatingType : ""}</span><span className="text-xs text-[#aaa]">Applied {dateLabel(c.appliedOn)} · Longevity {monthlyLongevityLabel(c.longevityMinMonths)}</span></span>
-      <span className="flex items-center gap-2"><DueBadge date={c.nextDue} /><span className="text-xs text-[#aaa]">{dateLabel(c.nextDue)}</span><ChevronRight size={14} /></span>
+      <span className="flex items-center gap-2">{coatingRecommendation(c.nextDue, coatingExpiryDate(c)).kind === "reapply"
+        ? <ReapplicationBadge /> : <DueBadge date={c.nextDue} />}
+        <span className="text-xs text-[#aaa]">{dateLabel(coatingRecommendation(c.nextDue, coatingExpiryDate(c)).date)}</span><ChevronRight size={14} /></span>
     </button>) : <p className="mt-2 text-xs text-[#999]">No coatings recorded.</p>}
     {editing && <CoatingEditor key={editing} client={client} vehicleId={vehicleId} coating={rows.find(c => c.id === editing)}
       coatings={rows} presets={data.coatingPresets} onSelect={setEditing}
@@ -170,20 +179,20 @@ export function CoatingsView({ data, onChange, onChangePreset }: { data: AdminDa
   const today = useCoatingToday();
   const limit = format(addDays(parseISO(today), 30), "yyyy-MM-dd");
   const all = coatedVehicles(data.coatings ?? [], today);
-  const overdue = all.filter(v => v.nextDue && v.nextDue < today).length;
-  const soon = all.filter(v => v.nextDue && v.nextDue >= today && v.nextDue <= limit).length;
-  const rows = all.filter(v => (filter === "All" || (filter === "Needs attention" ? v.nextDue && v.nextDue <= limit : v.nextDue && v.nextDue > limit)) &&
+  const overdue = all.filter(v => nextCoatingAction(v) && nextCoatingAction(v)! < today).length;
+  const soon = all.filter(v => nextCoatingAction(v) && nextCoatingAction(v)! >= today && nextCoatingAction(v)! <= limit).length;
+  const rows = all.filter(v => (filter === "All" || (filter === "Needs attention" ? nextCoatingAction(v) && nextCoatingAction(v)! <= limit : nextCoatingAction(v) && nextCoatingAction(v)! > limit)) &&
     [data.clients.find(x => x.id === v.clientId)?.name ?? "", vehicleName(data, v.clientId, v.vehicleId),
       ...v.coatings.flatMap(c => [c.coatingType, c.productName ?? ""])]
       .join(" ").toLowerCase().includes(search.toLowerCase()));
-  const active = all.flatMap(v => v.coatings).find(c => c.id === selected);
+  const active = all.flatMap(v => [...v.coatings, ...v.expiredForReapplication]).find(c => c.id === selected);
   const client = active && data.clients.find(c => c.id === active.clientId);
   return <>
     <div className="flex flex-wrap items-center justify-between gap-3"><h1 className={heading}>Coating maintenance</h1>
       <button className={secondary} onClick={() => setManagingPresets(true)}>Manage coating presets</button></div>
-    <p className="mt-2 text-sm text-[#aaa]">Maintenance by vehicle, using the earliest active coating reminder.</p>
+    <p className="mt-2 text-sm text-[#aaa]">Maintenance and reapplication suggestions by vehicle.</p>
     <div className="mt-6 grid gap-3 sm:grid-cols-3">
-      {[["Vehicles overdue", overdue, "text-red-300"], ["Due within 30 days", soon, "text-amber-300"], ["Coated vehicles", all.length, "text-white"]].map(([label, count, color]) =>
+      {[["Vehicles overdue", overdue, "text-red-300"], ["Due within 30 days", soon, "text-amber-300"], ["Tracked vehicles", all.length, "text-white"]].map(([label, count, color]) =>
         <div key={label} className={panel + " p-4"}><p className="text-xs text-[#aaa]">{label}</p><p className={"mt-2 text-3xl font-semibold " + color}>{count}</p></div>)}
     </div>
     <div className="mt-7 flex flex-wrap items-center gap-3">
@@ -200,17 +209,21 @@ export function CoatingsView({ data, onChange, onChangePreset }: { data: AdminDa
           <button aria-expanded={open} onClick={() => setExpanded(open ? null : key)} className="grid w-full items-center gap-3 p-4 text-left hover:bg-[#242424] sm:grid-cols-[1.4fr_1fr_1fr_auto]">
             <span><span className="block font-semibold">{owner?.name ?? "Client unavailable"}</span><span className="text-sm text-[#aaa]">{vehicleName(data, v.clientId, v.vehicleId)}</span></span>
             <span><span className="block text-sm">{v.coatings.length} active coating{v.coatings.length === 1 ? "" : "s"}</span>
+              {!!v.expiredForReapplication.length && <span className="block text-xs text-amber-300">{v.expiredForReapplication.length} expired · reapplication suggested</span>}
               <span className="block text-xs text-[#aaa]">{v.coatings.map(c => c.coatingType).join(" · ")}</span></span>
-            <span><span className="flex items-center gap-1.5 text-xs text-[#aaa]"><CalendarClock size={14} /> Suggested maintenance</span>
-              <span className="mt-1 block text-sm">{v.nextDue ? dateLabel(v.nextDue) : "No reminder due before expiry"}</span></span>
-            <span className="flex items-center gap-2">{v.nextDue && <DueBadge date={v.nextDue} />}<ChevronRight size={16} className={"text-[#aaa] " + (open ? "rotate-90" : "")} /></span>
+            <span>{v.nextDue && <><span className="flex items-center gap-1.5 text-xs text-[#aaa]"><CalendarClock size={14} /> Suggested maintenance</span>
+              <span className="mt-1 block text-sm">{dateLabel(v.nextDue)}</span></>}
+              {v.reapplyOn && <><span className="mt-1 block text-xs text-amber-300">Reapplication suggested</span>
+                <span className="block text-sm">{dateLabel(v.reapplyOn)}</span></>}</span>
+            <span className="flex items-center gap-2">{v.reapplyOn && !v.nextDue && <ReapplicationBadge />}
+              {v.nextDue && <DueBadge date={v.nextDue} />}<ChevronRight size={16} className={"text-[#aaa] " + (open ? "rotate-90" : "")} /></span>
           </button>
           {open && <div className="space-y-2 border-t border-[#303030] p-4">
-            {v.coatings.map(c => <button key={c.id} onClick={() => setSelected(c.id)} className="flex w-full flex-wrap items-center justify-between gap-3 rounded border border-[#303030] bg-[#1c1d1d] p-3 text-left hover:bg-[#262727]">
+            {[...v.coatings, ...v.expiredForReapplication].map(c => <button key={c.id} onClick={() => setSelected(c.id)} className="flex w-full flex-wrap items-center justify-between gap-3 rounded border border-[#303030] bg-[#1c1d1d] p-3 text-left hover:bg-[#262727]">
               <span><span className="block text-sm font-medium">{c.productName || c.coatingType}{c.productName ? " · " + c.coatingType : ""}</span>
                 <span className="text-xs text-[#aaa]">Applied {dateLabel(c.appliedOn)} · Longevity {monthlyLongevityLabel(c.longevityMinMonths)}</span></span>
               <span className="flex items-center gap-2 text-xs text-[#aaa]">{coatingExpiryDate(c) && <>Expires {dateLabel(coatingExpiryDate(c)!)} · </>}
-                {(!coatingExpiryDate(c) || c.nextDue <= coatingExpiryDate(c)!) && <>Due {dateLabel(c.nextDue)}</>}<ChevronRight size={14} /></span>
+                {coatingRecommendation(c.nextDue, coatingExpiryDate(c), today).kind === "reapply" ? <>Reapplication suggested {dateLabel(coatingRecommendation(c.nextDue, coatingExpiryDate(c), today).date)}</> : <>Due {dateLabel(c.nextDue)}</>}<ChevronRight size={14} /></span>
             </button>)}
           </div>}
         </div>;
@@ -218,7 +231,8 @@ export function CoatingsView({ data, onChange, onChangePreset }: { data: AdminDa
       {!rows.length && <div className={panel}><Empty>{all.length ? "No vehicles match this view." : "Add a coating from a client’s vehicle profile to get started."}</Empty></div>}
     </div>
     {active && client && <CoatingEditor key={active.id} client={client} vehicleId={active.vehicleId} coating={active}
-      coatings={all.find(v => v.clientId === active.clientId && v.vehicleId === active.vehicleId)?.coatings ?? []} presets={data.coatingPresets} onSelect={setSelected}
+      coatings={[...(all.find(v => v.clientId === active.clientId && v.vehicleId === active.vehicleId)?.coatings ?? []),
+        ...(all.find(v => v.clientId === active.clientId && v.vehicleId === active.vehicleId)?.expiredForReapplication ?? [])]} presets={data.coatingPresets} onSelect={setSelected}
       onClose={() => setSelected(null)} onChange={onChange} />}
     {managingPresets && <CoatingPresetsEditor presets={data.coatingPresets ?? []} onChange={onChangePreset} onClose={() => setManagingPresets(false)} />}
   </>;

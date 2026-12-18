@@ -21,7 +21,7 @@ export function MaintenanceCoatingPicker({ data, clientId, vehicleId, date, valu
         <span><span className="block font-medium">{c.productName || c.coatingType}{c.productName ? " · " + c.coatingType : ""}</span>
           <span className="block text-xs text-[#aaa]">Applied {label(c.appliedOn)}{expiry ? " · Expires " + label(expiry) : " · Longevity not recorded"}</span>
           {canRemindAgain ? <span className="mt-1 block text-xs text-green-300">Next annual reminder {label(nextAnnualDue)}</span> :
-            <span className="mt-1 block text-xs text-amber-300">Longevity ends before the next annual reminder. No further annual reminder will be scheduled for this coating.</span>}
+            <span className="mt-1 block text-xs text-amber-300">Reapplication suggested {expiry ? label(expiry) : ""}. The next annual maintenance would fall on or after expiry.</span>}
         </span>
       </label>;
     })}

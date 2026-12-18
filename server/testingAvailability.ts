@@ -22,9 +22,8 @@ export function testingWindow(date: string, time: string, minutes: number) {
     minute = 480;
   }
   if (remaining > 0) throw new Error("Invalid duration");
-  const extra = date >= "2026-12-07" && date <= "2026-12-31";
   return { preferredAt: start.toISOString(), occupiedUntil: end.toISOString(),
-    durationMinutes: Math.ceil((end.getTime() - start.getTime()) / 60000), capacity: extra ? 2 : 1 };
+    durationMinutes: Math.ceil((end.getTime() - start.getTime()) / 60000), capacity: 1 };
 }
 
 export function testingSlots(date: string, minutes: number, windows: BookedWindow[], blocks: BookedWindow[], now = Date.now()): TestingSlot[] {

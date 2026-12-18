@@ -7,7 +7,7 @@ export const secondary = "inline-flex items-center justify-center gap-2 rounded-
 export const primary = "inline-flex items-center justify-center gap-2 rounded-md bg-white px-4 py-2 text-sm font-medium text-[#111] hover:bg-[#ddd] disabled:cursor-not-allowed disabled:opacity-40";
 export const heading = "text-3xl font-semibold tracking-tight text-white";
 
-export function Modal({ title, children, onClose, size = "default" }: { title: string; children: ReactNode; onClose: () => void; size?: "default" | "wide" | "compact" }) {
+export function Modal({ title, children, onClose, size = "default", hideScrollbar = false }: { title: string; children: ReactNode; onClose: () => void; size?: "default" | "wide" | "compact"; hideScrollbar?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const detail = size !== "default";
@@ -17,9 +17,9 @@ export function Modal({ title, children, onClose, size = "default" }: { title: s
     return () => dialog?.close();
   }, []);
   return (
-    <dialog ref={ref} aria-labelledby={titleId} onCancel={(event) => { event.preventDefault(); onClose(); }}
+    <dialog ref={ref} data-lenis-prevent="" aria-labelledby={titleId} onCancel={(event) => { event.preventDefault(); onClose(); }}
       onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
-      className={"m-auto w-[calc(100%-2rem)] overflow-y-auto text-white " + (detail
+      className={"m-auto w-[calc(100%-2rem)] overflow-y-auto overscroll-contain text-white " + (hideScrollbar ? "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden " : "") + (detail
         ? "relative max-h-[calc(100dvh-16px)] rounded-md border border-[#303030] bg-[#151616] p-[18px] backdrop:bg-black/70 backdrop:backdrop-blur-[2px] "
         : "max-h-[90dvh] rounded-xl border border-[#383838] bg-[#191919] p-6 shadow-2xl backdrop:bg-black/70 ") +
         (size === "wide" ? "max-w-[720px]" : size === "compact" ? "max-w-[370px]" : "max-w-lg")}>

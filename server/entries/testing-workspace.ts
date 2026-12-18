@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { z } from "zod";
+import { changeDayBlock, listDayBlocks } from "../testingDayBlocks";
 import { randomUUID } from "node:crypto";
 import { formatInTimeZone } from "date-fns-tz";
 import type { EmployeeData } from "../../src/lib/testingEmployeeData";
@@ -15,12 +16,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!identity) return res.status(401).json({ error: "A workspace account is required." });
     const db = serverSupabase();
     if (req.method === "GET") {
+      if (req.query.view === "day-blocks") {
+        if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
+        return res.status(200).json({ dates: await listDayBlocks(db) });
+      }
       if (req.query.view === "legacy-bookings") {
         if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
         return res.status(200).json({ bookings: await readLegacyBookings(db) });
       }
       const snapshot = await readWorkspace(db);
       return res.status(200).json({ ...snapshot, data: identity.role === "admin" ? snapshot.data : employeeProjection(snapshot.data), role: identity.role });
+    }
+    if (req.body?.dayBlock !== undefined) {
+      if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
+      const parsed = z.object({ dayBlock: z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), blocked: z.boolean() }) }).strict().safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "Invalid date block." });
+      try { await changeDayBlock(db, parsed.data.dayBlock.date, parsed.data.dayBlock.blocked); }
+      catch (e) { if (e instanceof Error && e.message === "Invalid date.") return res.status(400).json({ error: e.message }); throw e; }
+      return res.status(200).json({ dates: await listDayBlocks(db) });
     }
     const body = z.object({ changes: z.unknown().optional(), employee: employeeSchema.optional(), previousEmployee: employeeSchema.optional(),
       review: z.object({ action: z.enum(["merge", "dismiss", "resolve_import", "keep_import_separate"]), source: z.string().uuid(), target: z.string().uuid() }).optional(),

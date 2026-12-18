@@ -265,7 +265,7 @@ function CatalogEditor({ item, type, catalog, onClose, onSave }: { item: Catalog
   }
   const template = defaultServiceSections.flatMap(s => s.services).find(s => s.title === item?.name);
   const grouped = splitCatalogSections(item?.included ?? template?.included ?? []);
-  return <Modal title={item ? "Edit catalog item" : "Add catalog item"} onClose={onClose}><form onSubmit={submit} className="space-y-4">
+  return <Modal hideScrollbar title={item ? "Edit catalog item" : "Add catalog item"} onClose={onClose}><form onSubmit={submit} className="space-y-4">
     <Field label="Name"><input required name="name" defaultValue={item?.name} className={control} /></Field>
     <Field label="Short booking description"><textarea name="bookingDescription" defaultValue={item?.bookingDescription ?? item?.description} className={control} /></Field>
     <Field label="Catalog description"><textarea name="description" defaultValue={item?.description} className={control} /></Field>

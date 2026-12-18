@@ -1,258 +1,16 @@
 // server/entries/testing-workspace.ts
 import { z as z2 } from "zod";
-import { randomUUID as randomUUID2 } from "node:crypto";
-import { formatInTimeZone as formatInTimeZone4 } from "date-fns-tz";
 
-// server/testingNotifications.ts
-import { Resend } from "resend";
-import { formatInTimeZone, zonedTimeToUtc } from "date-fns-tz";
-
-// server/bookingEmail.ts
-function bookingConfirmationHtml(input) {
-  const { name, serviceName, dateStr, timeStr, preferredHuman, estimatedPrice, estimatedDuration, addonsHtml } = input;
-  const escapeHtml = (value) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#039;");
-  return `
- <div style="margin:0;padding:0;background:#f6f7fb;">
-  <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">
-    \u0397 \u03BA\u03C1\u03AC\u03C4\u03B7\u03C3\u03B7 \u03C3\u03B1\u03C2 \u03B5\u03C0\u03B9\u03B2\u03B5\u03B2\u03B1\u03B9\u03CE\u03B8\u03B7\u03BA\u03B5 \u2014 Prime Detailing Cholargos
-  </div>
-
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
-    <tr>
-      <td align="center" style="padding:28px 16px;">
-
-        <!-- Container -->
-        <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:600px;max-width:600px;border-collapse:collapse;">
-          <tr>
-            <td style="padding:0 0 14px 0;">
-              <!-- Top brand row -->
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
-                <tr>
-                  <td align="left" style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial; font-size:14px; color:#475569;">
-                    <span style="font-weight:700; color:#0f172a;">Prime Detailing</span>
-                    <span style="color:#94a3b8;"> \xB7 Cholargos</span>
-                  </td>
-                  <td align="right" style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial; font-size:12px; color:#94a3b8;">
-                    Booking Confirmed \u2705
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-
-          <!-- Card -->
-          <tr>
-            <td style="background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;overflow:hidden;box-shadow:0 8px 24px rgba(15,23,42,0.08);">
-
-              <!-- Header -->
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
-                <tr>
-                  <td style="padding:22px 22px 14px 22px;background:linear-gradient(135deg,#0ea5e9 0%,#2563eb 60%,#1d4ed8 100%);">
-                    <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial; color:#ffffff;">
-                      <div style="font-size:18px;font-weight:800;letter-spacing:-0.2px;">
-                        \u0397 \u03BA\u03C1\u03AC\u03C4\u03B7\u03C3\u03B7 \u03C3\u03B1\u03C2 \u03B5\u03C0\u03B9\u03B2\u03B5\u03B2\u03B1\u03B9\u03CE\u03B8\u03B7\u03BA\u03B5 \u2705
-                      </div>
-                      <div style="margin-top:6px;font-size:13px;opacity:0.92;">
-                        \u0391\u03BD \u03C7\u03C1\u03B5\u03B9\u03B1\u03C3\u03C4\u03B5\u03AF\u03C4\u03B5 \u03B1\u03BB\u03BB\u03B1\u03B3\u03AE, \u03B1\u03C0\u03B1\u03BD\u03C4\u03AE\u03C3\u03C4\u03B5 \u03C3\u03B5 \u03B1\u03C5\u03C4\u03CC \u03C4\u03BF email \u03AE \u03BA\u03B1\u03BB\u03AD\u03C3\u03C4\u03B5 \u03BC\u03B1\u03C2.
-                      </div>
-                    </div>
-                  </td>
-                </tr>
-              </table>
-
-              <!-- Body -->
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
-                <tr>
-                  <td style="padding:18px 22px 8px 22px;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;color:#0f172a;">
-                    <div style="font-size:14px;line-height:1.6;">
-                      \u0393\u03B5\u03B9\u03B1 \u03C3\u03BF\u03C5 <b>${escapeHtml(name)}</b>,
-                      <br />
-                      \u03A3\u03B5 \u03C0\u03B5\u03C1\u03B9\u03BC\u03AD\u03BD\u03BF\u03C5\u03BC\u03B5! \u03A0\u03B1\u03C1\u03B1\u03BA\u03AC\u03C4\u03C9 \u03B8\u03B1 \u03B2\u03C1\u03B5\u03B9\u03C2 \u03C4\u03B1 \u03C3\u03C4\u03BF\u03B9\u03C7\u03B5\u03AF\u03B1 \u03C4\u03B7\u03C2 \u03BA\u03C1\u03AC\u03C4\u03B7\u03C3\u03B7\u03C2 \u03C3\u03BF\u03C5.
-                    </div>
-                  </td>
-                </tr>
-
-                <!-- Summary box -->
-                <tr>
-                  <td style="padding:10px 22px 0 22px;">
-                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;background:#f8fafc;border:1px solid #e5e7eb;border-radius:14px;">
-                      <tr>
-                        <td style="padding:14px 14px;">
-                          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
-                            <tr>
-                              <td style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:12px;color:#64748b;padding-bottom:4px;">
-                                \u03A5\u03C0\u03B7\u03C1\u03B5\u03C3\u03AF\u03B1
-                              </td>
-                            </tr>
-                            <tr>
-                              <td style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:15px;font-weight:800;color:#0f172a;padding-bottom:12px;">
-                                ${escapeHtml(serviceName ?? "\u2014")}
-                              </td>
-                            </tr>
-
-                            <tr>
-                              <td>
-                                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
-                                  <tr>
-                                    <td width="50%" style="padding-right:8px;vertical-align:top;">
-                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:12px;color:#64748b;margin-bottom:4px;">\u03A0\u03CC\u03C4\u03B5</div>
-                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:14px;font-weight:700;color:#0f172a;">
-                                        ${escapeHtml(dateStr ?? preferredHuman ?? "\u2014")}
-                                      </div>
-                                    </td>
-                                    <td width="50%" style="padding-left:8px;vertical-align:top;">
-                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:12px;color:#64748b;margin-bottom:4px;">\u038F\u03C1\u03B1</div>
-                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:14px;font-weight:700;color:#0f172a;">
-                                        ${escapeHtml(timeStr ?? "\u2014")}
-                                      </div>
-                                    </td>
-                                  </tr>
-                                </table>
-                              </td>
-                            </tr>
-
-                            <tr>
-                              <td style="padding-top:12px;">
-                                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
-                                  <tr>
-                                    <td width="50%" style="padding-right:8px;vertical-align:top;">
-                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:12px;color:#64748b;margin-bottom:4px;">\u0395\u03BA\u03C4\u03B9\u03BC\u03CE\u03BC\u03B5\u03BD\u03BF \u03BA\u03CC\u03C3\u03C4\u03BF\u03C2</div>
-                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:14px;font-weight:800;color:#0f172a;">
-                                        ${escapeHtml(estimatedPrice ?? "\u2014")}
-                                      </div>
-                                    </td>
-                                    <td width="50%" style="padding-left:8px;vertical-align:top;">
-                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:12px;color:#64748b;margin-bottom:4px;">\u0395\u03BA\u03C4\u03B9\u03BC\u03CE\u03BC\u03B5\u03BD\u03BF\u03C2 \u03C7\u03C1\u03CC\u03BD\u03BF\u03C2 \u03C5\u03C0\u03B7\u03C1\u03B5\u03C3\u03AF\u03B1\u03C2</div>
-                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:14px;font-weight:800;color:#0f172a;">
-                                        ${escapeHtml(estimatedDuration ?? "\u2014")}
-                                      </div>
-                                    </td>
-                                  </tr>
-                                </table>
-                              </td>
-                            </tr>
-
-                            <tr>
-                              <td style="padding-top:12px;">
-                               
-                              </td>
-                            </tr>
-
-                          </table>
-                        </td>
-                      </tr>
-                    </table>
-                  </td>
-                </tr>
-
-                <!-- Add-ons (kept) -->
-                <tr>
-                  <td style="padding:16px 22px 0 22px;">
-                    <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:13px;font-weight:800;color:#0f172a;margin-bottom:10px;">
-                      Add-ons
-                    </div>
-
-                    <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:13px;color:#0f172a;line-height:1.6;text-align:left;">
-                      ${addonsHtml}
-                    </div>
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-
-          <!-- Outer footer spacing -->
-          <tr><td style="height:16px;line-height:16px;font-size:1px;">&nbsp;</td></tr>
-        </table>
-
-      </td>
-    </tr>
-  </table>
-</div>
-      `;
-}
-
-// src/lib/bookingContact.ts
-var OWNER_EMAIL = "kimonsmirlianos@gmail.com";
-var isOwnerEmail = (email) => (email ?? "").trim().toLowerCase() === OWNER_EMAIL;
-
-// server/testingNotifications.ts
-var escape = (v) => String(v ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#039;");
-function durationLabel(minutes) {
-  const hours = Math.floor(minutes / 60), rest = Math.round(minutes % 60);
-  return [hours ? hours + " \u03CE\u03C1\u03B5\u03C2" : "", rest ? rest + " \u03BB\u03B5\u03C0\u03C4\u03AC" : ""].filter(Boolean).join(" ") || "\u2014";
-}
-async function notifyBooking(input) {
-  const { RESEND_API_KEY, RESEND_FROM } = process.env;
-  if (!RESEND_API_KEY || !RESEND_FROM) return false;
-  const resend = new Resend(RESEND_API_KEY);
-  const at = zonedTimeToUtc(input.date + "T" + input.time + ":00", "Europe/Athens");
-  const dateStr = formatInTimeZone(at, "Europe/Athens", "EEEE, dd/MM/yyyy");
-  const timeStr = formatInTimeZone(at, "Europe/Athens", "HH:mm");
-  const preferredHuman = dateStr + " " + timeStr;
-  const addonsHtml = input.addons.length ? "<ul>" + input.addons.map((a) => "<li>" + escape(a) + "</li>").join("") + "</ul>" : "<em>None</em>";
-  const summary = `<ul><li><b>Name:</b> ${escape(input.name)}</li><li><b>Email:</b> ${escape(input.email || "\u2014")}</li>
-    <li><b>Phone:</b> ${escape(input.phone)}</li><li><b>Date/Time:</b> ${escape(preferredHuman)}</li>
-    <li><b>Status:</b> ${input.confirmed ? "confirmed" : "pending"}</li><li><b>Service:</b> ${escape(input.service)}</li>
-    <li><b>Vehicle:</b> ${escape(input.vehicle)}</li><li><b>Notes:</b> ${escape(input.notes)}</li><li><b>Booking ID:</b> ${escape(input.id)}</li></ul>
-    <h3>Selected Add-ons</h3>${addonsHtml}`;
-  const messages = [resend.emails.send({
-    from: RESEND_FROM,
-    to: OWNER_EMAIL,
-    subject: `New Booking: ${input.name} \u2014 ${preferredHuman}`,
-    html: "<h2>New Booking</h2>" + summary,
-    ...input.email ? { replyTo: input.email } : {}
-  })];
-  if (input.email) {
-    const html = input.confirmed ? bookingConfirmationHtml({
-      name: input.name,
-      serviceName: input.service,
-      dateStr,
-      timeStr,
-      preferredHuman,
-      estimatedPrice: input.price === void 0 ? "\u2014" : input.price.toFixed(2) + "\u20AC",
-      estimatedDuration: input.durationMinutes ? durationLabel(input.durationMinutes) : "\u2014",
-      addonsHtml
-    }) : `<p>Thank you, ${escape(input.name)}. Your request is awaiting confirmation.</p>${summary}`;
-    messages.push(resend.emails.send({
-      from: RESEND_FROM,
-      to: input.email,
-      subject: input.confirmed ? "Booking Confirmed \u2705 \u2014 Prime Detailing Cholargos" : "Prime Detailing appointment request",
-      html,
-      replyTo: OWNER_EMAIL
-    }));
-  }
-  const results = await Promise.allSettled(messages);
-  return results.every((r) => r.status === "fulfilled" && !r.value.error);
-}
-
-// server/testingWorkspaceAuth.ts
-import { createClient } from "@supabase/supabase-js";
-function serverSupabase() {
-  const url = process.env.SUPABASE_URL;
-  const key2 = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key2) throw new Error("Missing Supabase server configuration");
-  return createClient(url, key2, { auth: { persistSession: false, autoRefreshToken: false } });
-}
-async function workspaceIdentity(req) {
-  const token = req.headers.authorization?.match(/^Bearer (.+)$/i)?.[1];
-  if (!token) return null;
-  const { data, error } = await serverSupabase().auth.getUser(token);
-  if (error || !data.user) return null;
-  const role = data.user.app_metadata?.workspace_role;
-  if (role === "admin") return { role: "admin", id: data.user.id };
-  if (role === "employee" && data.user.app_metadata?.employee_name === "Haris") {
-    return { role: "employee", id: data.user.id };
-  }
-  return null;
-}
+// server/testingDayBlocks.ts
+import { addDays as addDays2, format as format2, parseISO as parseISO3 } from "date-fns";
+import { formatInTimeZone as formatInTimeZone3, zonedTimeToUtc as zonedTimeToUtc4 } from "date-fns-tz";
 
 // server/testingWorkspace.ts
-import { formatInTimeZone as formatInTimeZone3, zonedTimeToUtc as zonedTimeToUtc4 } from "date-fns-tz";
+import { formatInTimeZone as formatInTimeZone2, zonedTimeToUtc as zonedTimeToUtc3 } from "date-fns-tz";
 import { z } from "zod";
 
 // server/testingSchedule.ts
-import { zonedTimeToUtc as zonedTimeToUtc3 } from "date-fns-tz";
+import { zonedTimeToUtc as zonedTimeToUtc2 } from "date-fns-tz";
 import { parseISO as parseISO2 } from "date-fns";
 
 // src/lib/bookingDuration.ts
@@ -281,7 +39,7 @@ function scheduledAddonMinutes(minutes, extraStaff, _slug) {
 }
 
 // src/lib/bookingSchedule.ts
-import { formatInTimeZone as formatInTimeZone2, zonedTimeToUtc as zonedTimeToUtc2 } from "date-fns-tz";
+import { formatInTimeZone, zonedTimeToUtc } from "date-fns-tz";
 import { addDays, format, parseISO } from "date-fns";
 var zone = "Europe/Athens";
 function bookingWorkMinutes(date, serviceMinutes, addons) {
@@ -289,8 +47,8 @@ function bookingWorkMinutes(date, serviceMinutes, addons) {
   return scheduledServiceMinutes(serviceMinutes, extra) + addons.reduce((sum, a) => sum + scheduledAddonMinutes(a.duration_min, extra, a.slug), 0);
 }
 function appointmentWindow(date, time, serviceMinutes, addons, overrideMinutes) {
-  const start = zonedTimeToUtc2(date + "T" + time + ":00", zone);
-  if (!Number.isFinite(start.getTime()) || formatInTimeZone2(start, zone, "yyyy-MM-dd HH:mm") !== date + " " + time) throw new Error("Invalid appointment date");
+  const start = zonedTimeToUtc(date + "T" + time + ":00", zone);
+  if (!Number.isFinite(start.getTime()) || formatInTimeZone(start, zone, "yyyy-MM-dd HH:mm") !== date + " " + time) throw new Error("Invalid appointment date");
   const extra = isExtraStaffPeriod(date);
   let remaining = overrideMinutes ?? bookingWorkMinutes(date, serviceMinutes, addons);
   if (!Number.isInteger(remaining) || remaining < 0) throw new Error("Invalid appointment duration");
@@ -309,7 +67,7 @@ function appointmentWindow(date, time, serviceMinutes, addons, overrideMinutes) 
         remaining -= used;
         if (!remaining) {
           const endTime = String(Math.floor((begin + used) / 60)).padStart(2, "0") + ":" + String((begin + used) % 60).padStart(2, "0");
-          const end = zonedTimeToUtc2(day + "T" + endTime + ":00", zone);
+          const end = zonedTimeToUtc(day + "T" + endTime + ":00", zone);
           return { preferredAt: start.toISOString(), occupiedUntil: end.toISOString(), durationMinutes: Math.max(1, Math.ceil((end.getTime() - start.getTime()) / 6e4)), capacity: extra ? 2 : 1 };
         }
         minute = to;
@@ -442,6 +200,12 @@ function normalizeVehicles(vehicles, makeId) {
 
 // server/testingWorkspace.ts
 import { randomUUID } from "node:crypto";
+
+// src/lib/bookingContact.ts
+var OWNER_EMAIL = "kimonsmirlianos@gmail.com";
+var isOwnerEmail = (email) => (email ?? "").trim().toLowerCase() === OWNER_EMAIL;
+
+// server/testingWorkspace.ts
 var studioZone = "Europe/Athens";
 var emptyEmployee = () => ({ attendance: [], corrections: [], notifications: true });
 async function allRows(db, table, columns = "*") {
@@ -559,7 +323,7 @@ async function readWorkspace(db) {
     });
     const servicePrice = serviceLinks.reduce((sum, l) => sum + Number(l.price_at_booking ?? services.find((s) => s.id === l.service_id)?.base_price ?? 0) * Number(l.quantity ?? 1), 0);
     const status = String(b.status).toLowerCase();
-    const date = formatInTimeZone3(b.preferred_at, studioZone, "yyyy-MM-dd");
+    const date = formatInTimeZone2(b.preferred_at, studioZone, "yyyy-MM-dd");
     const workMinutes = service ? bookingWorkMinutes(
       date,
       Number(service.duration_min ?? 0),
@@ -577,7 +341,7 @@ async function readWorkspace(db) {
       addons: addonDetails.map((a) => a.id),
       addonDetails: extra.addonDetails ?? addonDetails,
       date,
-      time: formatInTimeZone3(b.preferred_at, studioZone, "HH:mm"),
+      time: formatInTimeZone2(b.preferred_at, studioZone, "HH:mm"),
       price: extra.price ?? servicePrice + addonDetails.reduce((sum, a) => sum + a.price, 0),
       duration: extra.duration ?? (service ? String(service.duration_min ?? 0) + " minutes" : "Custom"),
       status: status === "completed" ? "Completed" : status === "confirmed" ? "Confirmed" : "Pending",
@@ -748,8 +512,8 @@ async function normalizeChanges(raw, db) {
       return { ...change, value: { ...v2, durationMinutes: v2.durationMinutes ?? durationFromLabel(v2.duration) } };
     }
     const v = bookingSchema.parse(change.value);
-    const preferredAt = zonedTimeToUtc4(v.date + "T" + v.time + ":00", studioZone);
-    if (Number.isNaN(preferredAt.getTime()) || formatInTimeZone3(preferredAt, studioZone, "yyyy-MM-dd HH:mm") !== v.date + " " + v.time) throw new Error("Invalid appointment date");
+    const preferredAt = zonedTimeToUtc3(v.date + "T" + v.time + ":00", studioZone);
+    if (Number.isNaN(preferredAt.getTime()) || formatInTimeZone2(preferredAt, studioZone, "yyyy-MM-dd HH:mm") !== v.date + " " + v.time) throw new Error("Invalid appointment date");
     const service = serviceRows.find((s) => s.id === v.serviceId) ?? serviceRows.find((s) => s.name === v.service);
     const details = v.addonDetails ?? v.addons.map((id) => {
       const a = addonRows.find((row) => row.id === id);
@@ -804,9 +568,283 @@ function validateEmployeeUpdate(previous, next) {
     if (priorRequests.has(request.id)) {
       if (priorRequests.get(request.id) !== JSON.stringify(request)) return false;
       priorRequests.delete(request.id);
-    } else if (request.status || request.date > formatInTimeZone3(/* @__PURE__ */ new Date(), studioZone, "yyyy-MM-dd") || request.clockOut <= request.clockIn) return false;
+    } else if (request.status || request.date > formatInTimeZone2(/* @__PURE__ */ new Date(), studioZone, "yyyy-MM-dd") || request.clockOut <= request.clockIn) return false;
   }
   return priorRequests.size === 0;
+}
+
+// server/testingDayBlocks.ts
+var zone2 = "Europe/Athens";
+function dayBlockRange(date) {
+  const day = parseISO3(date);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(day.getTime()) || format2(day, "yyyy-MM-dd") !== date)
+    throw new Error("Invalid date.");
+  const start = zonedTimeToUtc4(date + "T00:00:00", zone2);
+  const end = zonedTimeToUtc4(format2(addDays2(day, 1), "yyyy-MM-dd") + "T00:00:00", zone2);
+  return { start: start.toISOString(), minutes: (end.getTime() - start.getTime()) / 6e4 };
+}
+async function listDayBlocks(db) {
+  const rows = await allRows(db, "admin_block", "start_at,minutes");
+  return rows.flatMap((row) => {
+    const date = formatInTimeZone3(row.start_at, zone2, "yyyy-MM-dd");
+    const range = dayBlockRange(date);
+    return Date.parse(row.start_at) === Date.parse(range.start) && Number(row.minutes) === range.minutes ? [date] : [];
+  }).sort();
+}
+async function changeDayBlock(db, date, blocked) {
+  const range = dayBlockRange(date);
+  if (blocked) {
+    if ((await listDayBlocks(db)).includes(date)) return;
+    const { error } = await db.from("admin_block").insert({ start_at: range.start, minutes: range.minutes });
+    if (error) throw error;
+  } else {
+    const { error } = await db.from("admin_block").delete().eq("start_at", range.start).eq("minutes", range.minutes);
+    if (error) throw error;
+  }
+}
+
+// server/entries/testing-workspace.ts
+import { randomUUID as randomUUID2 } from "node:crypto";
+import { formatInTimeZone as formatInTimeZone5 } from "date-fns-tz";
+
+// server/testingNotifications.ts
+import { Resend } from "resend";
+import { formatInTimeZone as formatInTimeZone4, zonedTimeToUtc as zonedTimeToUtc5 } from "date-fns-tz";
+
+// server/bookingEmail.ts
+function bookingConfirmationHtml(input) {
+  const { name, serviceName, dateStr, timeStr, preferredHuman, estimatedPrice, estimatedDuration, addonsHtml } = input;
+  const escapeHtml = (value) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#039;");
+  return `
+ <div style="margin:0;padding:0;background:#f6f7fb;">
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">
+    \u0397 \u03BA\u03C1\u03AC\u03C4\u03B7\u03C3\u03B7 \u03C3\u03B1\u03C2 \u03B5\u03C0\u03B9\u03B2\u03B5\u03B2\u03B1\u03B9\u03CE\u03B8\u03B7\u03BA\u03B5 \u2014 Prime Detailing Cholargos
+  </div>
+
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+    <tr>
+      <td align="center" style="padding:28px 16px;">
+
+        <!-- Container -->
+        <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:600px;max-width:600px;border-collapse:collapse;">
+          <tr>
+            <td style="padding:0 0 14px 0;">
+              <!-- Top brand row -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+                <tr>
+                  <td align="left" style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial; font-size:14px; color:#475569;">
+                    <span style="font-weight:700; color:#0f172a;">Prime Detailing</span>
+                    <span style="color:#94a3b8;"> \xB7 Cholargos</span>
+                  </td>
+                  <td align="right" style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial; font-size:12px; color:#94a3b8;">
+                    Booking Confirmed \u2705
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Card -->
+          <tr>
+            <td style="background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;overflow:hidden;box-shadow:0 8px 24px rgba(15,23,42,0.08);">
+
+              <!-- Header -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+                <tr>
+                  <td style="padding:22px 22px 14px 22px;background:linear-gradient(135deg,#0ea5e9 0%,#2563eb 60%,#1d4ed8 100%);">
+                    <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial; color:#ffffff;">
+                      <div style="font-size:18px;font-weight:800;letter-spacing:-0.2px;">
+                        \u0397 \u03BA\u03C1\u03AC\u03C4\u03B7\u03C3\u03B7 \u03C3\u03B1\u03C2 \u03B5\u03C0\u03B9\u03B2\u03B5\u03B2\u03B1\u03B9\u03CE\u03B8\u03B7\u03BA\u03B5 \u2705
+                      </div>
+                      <div style="margin-top:6px;font-size:13px;opacity:0.92;">
+                        \u0391\u03BD \u03C7\u03C1\u03B5\u03B9\u03B1\u03C3\u03C4\u03B5\u03AF\u03C4\u03B5 \u03B1\u03BB\u03BB\u03B1\u03B3\u03AE, \u03B1\u03C0\u03B1\u03BD\u03C4\u03AE\u03C3\u03C4\u03B5 \u03C3\u03B5 \u03B1\u03C5\u03C4\u03CC \u03C4\u03BF email \u03AE \u03BA\u03B1\u03BB\u03AD\u03C3\u03C4\u03B5 \u03BC\u03B1\u03C2.
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Body -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+                <tr>
+                  <td style="padding:18px 22px 8px 22px;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;color:#0f172a;">
+                    <div style="font-size:14px;line-height:1.6;">
+                      \u0393\u03B5\u03B9\u03B1 \u03C3\u03BF\u03C5 <b>${escapeHtml(name)}</b>,
+                      <br />
+                      \u03A3\u03B5 \u03C0\u03B5\u03C1\u03B9\u03BC\u03AD\u03BD\u03BF\u03C5\u03BC\u03B5! \u03A0\u03B1\u03C1\u03B1\u03BA\u03AC\u03C4\u03C9 \u03B8\u03B1 \u03B2\u03C1\u03B5\u03B9\u03C2 \u03C4\u03B1 \u03C3\u03C4\u03BF\u03B9\u03C7\u03B5\u03AF\u03B1 \u03C4\u03B7\u03C2 \u03BA\u03C1\u03AC\u03C4\u03B7\u03C3\u03B7\u03C2 \u03C3\u03BF\u03C5.
+                    </div>
+                  </td>
+                </tr>
+
+                <!-- Summary box -->
+                <tr>
+                  <td style="padding:10px 22px 0 22px;">
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;background:#f8fafc;border:1px solid #e5e7eb;border-radius:14px;">
+                      <tr>
+                        <td style="padding:14px 14px;">
+                          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+                            <tr>
+                              <td style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:12px;color:#64748b;padding-bottom:4px;">
+                                \u03A5\u03C0\u03B7\u03C1\u03B5\u03C3\u03AF\u03B1
+                              </td>
+                            </tr>
+                            <tr>
+                              <td style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:15px;font-weight:800;color:#0f172a;padding-bottom:12px;">
+                                ${escapeHtml(serviceName ?? "\u2014")}
+                              </td>
+                            </tr>
+
+                            <tr>
+                              <td>
+                                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+                                  <tr>
+                                    <td width="50%" style="padding-right:8px;vertical-align:top;">
+                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:12px;color:#64748b;margin-bottom:4px;">\u03A0\u03CC\u03C4\u03B5</div>
+                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:14px;font-weight:700;color:#0f172a;">
+                                        ${escapeHtml(dateStr ?? preferredHuman ?? "\u2014")}
+                                      </div>
+                                    </td>
+                                    <td width="50%" style="padding-left:8px;vertical-align:top;">
+                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:12px;color:#64748b;margin-bottom:4px;">\u038F\u03C1\u03B1</div>
+                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:14px;font-weight:700;color:#0f172a;">
+                                        ${escapeHtml(timeStr ?? "\u2014")}
+                                      </div>
+                                    </td>
+                                  </tr>
+                                </table>
+                              </td>
+                            </tr>
+
+                            <tr>
+                              <td style="padding-top:12px;">
+                                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+                                  <tr>
+                                    <td width="50%" style="padding-right:8px;vertical-align:top;">
+                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:12px;color:#64748b;margin-bottom:4px;">\u0395\u03BA\u03C4\u03B9\u03BC\u03CE\u03BC\u03B5\u03BD\u03BF \u03BA\u03CC\u03C3\u03C4\u03BF\u03C2</div>
+                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:14px;font-weight:800;color:#0f172a;">
+                                        ${escapeHtml(estimatedPrice ?? "\u2014")}
+                                      </div>
+                                    </td>
+                                    <td width="50%" style="padding-left:8px;vertical-align:top;">
+                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:12px;color:#64748b;margin-bottom:4px;">\u0395\u03BA\u03C4\u03B9\u03BC\u03CE\u03BC\u03B5\u03BD\u03BF\u03C2 \u03C7\u03C1\u03CC\u03BD\u03BF\u03C2 \u03C5\u03C0\u03B7\u03C1\u03B5\u03C3\u03AF\u03B1\u03C2</div>
+                                      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:14px;font-weight:800;color:#0f172a;">
+                                        ${escapeHtml(estimatedDuration ?? "\u2014")}
+                                      </div>
+                                    </td>
+                                  </tr>
+                                </table>
+                              </td>
+                            </tr>
+
+                            <tr>
+                              <td style="padding-top:12px;">
+                               
+                              </td>
+                            </tr>
+
+                          </table>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+
+                <!-- Add-ons (kept) -->
+                <tr>
+                  <td style="padding:16px 22px 0 22px;">
+                    <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:13px;font-weight:800;color:#0f172a;margin-bottom:10px;">
+                      Add-ons
+                    </div>
+
+                    <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;font-size:13px;color:#0f172a;line-height:1.6;text-align:left;">
+                      ${addonsHtml}
+                    </div>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Outer footer spacing -->
+          <tr><td style="height:16px;line-height:16px;font-size:1px;">&nbsp;</td></tr>
+        </table>
+
+      </td>
+    </tr>
+  </table>
+</div>
+      `;
+}
+
+// server/testingNotifications.ts
+var escape = (v) => String(v ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#039;");
+function durationLabel(minutes) {
+  const hours = Math.floor(minutes / 60), rest = Math.round(minutes % 60);
+  return [hours ? hours + " \u03CE\u03C1\u03B5\u03C2" : "", rest ? rest + " \u03BB\u03B5\u03C0\u03C4\u03AC" : ""].filter(Boolean).join(" ") || "\u2014";
+}
+async function notifyBooking(input) {
+  const { RESEND_API_KEY, RESEND_FROM } = process.env;
+  if (!RESEND_API_KEY || !RESEND_FROM) return false;
+  const resend = new Resend(RESEND_API_KEY);
+  const at = zonedTimeToUtc5(input.date + "T" + input.time + ":00", "Europe/Athens");
+  const dateStr = formatInTimeZone4(at, "Europe/Athens", "EEEE, dd/MM/yyyy");
+  const timeStr = formatInTimeZone4(at, "Europe/Athens", "HH:mm");
+  const preferredHuman = dateStr + " " + timeStr;
+  const addonsHtml = input.addons.length ? "<ul>" + input.addons.map((a) => "<li>" + escape(a) + "</li>").join("") + "</ul>" : "<em>None</em>";
+  const summary = `<ul><li><b>Name:</b> ${escape(input.name)}</li><li><b>Email:</b> ${escape(input.email || "\u2014")}</li>
+    <li><b>Phone:</b> ${escape(input.phone)}</li><li><b>Date/Time:</b> ${escape(preferredHuman)}</li>
+    <li><b>Status:</b> ${input.confirmed ? "confirmed" : "pending"}</li><li><b>Service:</b> ${escape(input.service)}</li>
+    <li><b>Vehicle:</b> ${escape(input.vehicle)}</li><li><b>Notes:</b> ${escape(input.notes)}</li><li><b>Booking ID:</b> ${escape(input.id)}</li></ul>
+    <h3>Selected Add-ons</h3>${addonsHtml}`;
+  const messages = [resend.emails.send({
+    from: RESEND_FROM,
+    to: OWNER_EMAIL,
+    subject: `New Booking: ${input.name} \u2014 ${preferredHuman}`,
+    html: "<h2>New Booking</h2>" + summary,
+    ...input.email ? { replyTo: input.email } : {}
+  })];
+  if (input.email) {
+    const html = input.confirmed ? bookingConfirmationHtml({
+      name: input.name,
+      serviceName: input.service,
+      dateStr,
+      timeStr,
+      preferredHuman,
+      estimatedPrice: input.price === void 0 ? "\u2014" : input.price.toFixed(2) + "\u20AC",
+      estimatedDuration: input.durationMinutes ? durationLabel(input.durationMinutes) : "\u2014",
+      addonsHtml
+    }) : `<p>Thank you, ${escape(input.name)}. Your request is awaiting confirmation.</p>${summary}`;
+    messages.push(resend.emails.send({
+      from: RESEND_FROM,
+      to: input.email,
+      subject: input.confirmed ? "Booking Confirmed \u2705 \u2014 Prime Detailing Cholargos" : "Prime Detailing appointment request",
+      html,
+      replyTo: OWNER_EMAIL
+    }));
+  }
+  const results = await Promise.allSettled(messages);
+  return results.every((r) => r.status === "fulfilled" && !r.value.error);
+}
+
+// server/testingWorkspaceAuth.ts
+import { createClient } from "@supabase/supabase-js";
+function serverSupabase() {
+  const url = process.env.SUPABASE_URL;
+  const key2 = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key2) throw new Error("Missing Supabase server configuration");
+  return createClient(url, key2, { auth: { persistSession: false, autoRefreshToken: false } });
+}
+async function workspaceIdentity(req) {
+  const token = req.headers.authorization?.match(/^Bearer (.+)$/i)?.[1];
+  if (!token) return null;
+  const { data, error } = await serverSupabase().auth.getUser(token);
+  if (error || !data.user) return null;
+  const role = data.user.app_metadata?.workspace_role;
+  if (role === "admin") return { role: "admin", id: data.user.id };
+  if (role === "employee" && data.user.app_metadata?.employee_name === "Haris") {
+    return { role: "employee", id: data.user.id };
+  }
+  return null;
 }
 
 // server/entries/testing-workspace.ts
@@ -818,12 +856,28 @@ async function handler(req, res) {
     if (!identity) return res.status(401).json({ error: "A workspace account is required." });
     const db = serverSupabase();
     if (req.method === "GET") {
+      if (req.query.view === "day-blocks") {
+        if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
+        return res.status(200).json({ dates: await listDayBlocks(db) });
+      }
       if (req.query.view === "legacy-bookings") {
         if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
         return res.status(200).json({ bookings: await readLegacyBookings(db) });
       }
       const snapshot = await readWorkspace(db);
       return res.status(200).json({ ...snapshot, data: identity.role === "admin" ? snapshot.data : employeeProjection(snapshot.data), role: identity.role });
+    }
+    if (req.body?.dayBlock !== void 0) {
+      if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
+      const parsed = z2.object({ dayBlock: z2.object({ date: z2.string().regex(/^\d{4}-\d{2}-\d{2}$/), blocked: z2.boolean() }) }).strict().safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "Invalid date block." });
+      try {
+        await changeDayBlock(db, parsed.data.dayBlock.date, parsed.data.dayBlock.blocked);
+      } catch (e) {
+        if (e instanceof Error && e.message === "Invalid date.") return res.status(400).json({ error: e.message });
+        throw e;
+      }
+      return res.status(200).json({ dates: await listDayBlocks(db) });
     }
     const body = z2.object({
       changes: z2.unknown().optional(),
@@ -872,7 +926,7 @@ async function handler(req, res) {
         if (error) throw error;
       } else if (body.quickEntry) {
         const v = body.quickEntry;
-        if (v.date > formatInTimeZone4(/* @__PURE__ */ new Date(), "Europe/Athens", "yyyy-MM-dd")) return res.status(400).json({ error: "Completed dates cannot be in the future." });
+        if (v.date > formatInTimeZone5(/* @__PURE__ */ new Date(), "Europe/Athens", "yyyy-MM-dd")) return res.status(400).json({ error: "Completed dates cannot be in the future." });
         const hasContact = !!v.email.trim() || /\d/.test(v.phone);
         let existingByName = false;
         if (!hasContact) {

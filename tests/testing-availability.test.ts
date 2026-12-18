@@ -18,3 +18,8 @@ test("bookings and blocks have distinct labels", () => {
   assert.equal(testingSlots(date, 60, [], [window], now)[0].status, "not-enough-time");
   assert.equal(testingSlots(date, 180, [], [], now).at(-1)?.time, "17:00");
 });
+test("one booking holds the slot during December too", () => {
+  const w = testingWindow("2026-12-24", "12:00", 60);
+  const window = { start: Date.parse(w.preferredAt), end: Date.parse(w.occupiedUntil) };
+  assert.equal(testingSlots("2026-12-24", 60, [window], [], Date.parse("2026-12-18T00:00:00Z")).find(s => s.time === "12:00")?.status, "booked");
+});

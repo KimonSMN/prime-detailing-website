@@ -9,16 +9,18 @@ import { AdminBookingFlow } from "@/components/testing-admin/AdminBookingFlow";
 import { BookingsView, CatalogView, ClientsView, Dashboard } from "@/components/testing-admin/AdminViews";
 import { control, Field, panel, primary } from "@/components/testing-admin/AdminUI";
 import EmployeeWorkspace from "@/components/testing-admin/EmployeeWorkspace";
+import DayBlocksView from "@/components/testing-admin/DayBlocksView";
 import { AdminTimeCorrections } from "@/components/testing-admin/AdminTimeCorrections";
 import { verifyHarisPassword } from "@/lib/testingEmployeeData";
 import { type ClientReviewAction } from "@/components/testing-admin/ClientReviewQueue";
 
-type Section = "dashboard" | "bookings" | "clients" | "catalog" | "new";
+type Section = "dashboard" | "bookings" | "clients" | "catalog" | "blocks" | "new";
 const navigation = [
   { id: "dashboard", label: "Dashboard", icon: BarChart3 },
   { id: "bookings", label: "Bookings & Revenue Hub", icon: CalendarDays },
   { id: "clients", label: "Clients", icon: Users },
   { id: "catalog", label: "Catalog & Services", icon: Layers },
+  { id: "blocks", label: "Blocked Dates", icon: CalendarDays },
   { id: "new", label: "New Admin Booking", icon: PlusCircle },
 ] as const;
 const authKey = "prime-testing-admin-session-v1";
@@ -109,6 +111,7 @@ function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onC
         {section === "dashboard" && <><Dashboard data={data} onBookings={() => navigate("bookings")} /><AdminTimeCorrections employee={employee} setEmployee={setEmployee} /></>}
         {section === "bookings" && <BookingsView data={data} setData={setData} onNew={() => navigate("new")} onQuickEntry={onQuickEntry} onVisibility={onVisibility} onDeleteCompleted={onDeleteCompleted} />}
         {section === "clients" && <ClientsView data={data} setData={setData} onClientArchive={onClientArchive} onDeleteCompleted={onDeleteCompleted} />}
+        {section === "blocks" && <DayBlocksView />}
         {section === "catalog" && <CatalogView data={data} setData={setData} onReview={onReview} />}
         {section === "new" && <AdminBookingFlow data={data} setData={setData} connected={Boolean(employee)} onDone={() => navigate("bookings")} />}
       </main>

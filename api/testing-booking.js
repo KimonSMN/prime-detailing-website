@@ -426,12 +426,11 @@ function testingWindow(date, time, minutes) {
     minute = 480;
   }
   if (remaining > 0) throw new Error("Invalid duration");
-  const extra = date >= "2026-12-07" && date <= "2026-12-31";
   return {
     preferredAt: start.toISOString(),
     occupiedUntil: end.toISOString(),
     durationMinutes: Math.ceil((end.getTime() - start.getTime()) / 6e4),
-    capacity: extra ? 2 : 1
+    capacity: 1
   };
 }
 function testingSlots(date, minutes, windows, blocks, now = Date.now()) {

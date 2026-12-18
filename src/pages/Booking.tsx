@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useCallback, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState, useCallback, useRef } from "react";
 import { format } from "date-fns";
 import { zonedTimeToUtc } from "date-fns-tz";
 import { Button } from "@/components/ui/button";
@@ -29,7 +29,7 @@ import { Helmet } from "react-helmet-async";
 import { Checkbox } from "@/components/ui/checkbox";
 import { fitsBookingDay, getBookingStartTimes, isExtraStaffPeriod, scheduledAddonMinutes, scheduledServiceMinutes } from "@/lib/bookingDuration";
 import { cn } from "@/lib/utils";
-import { fetchBusyDays } from "@/lib/publicBookingAvailability";
+import { BookingAvailabilityCache } from "@/lib/bookingAvailabilityCache";
 
 // OLD time selection UI
 import {
@@ -381,6 +381,8 @@ const Booking = () => {
   const [dateObj, setDateObj] = useState<Date | undefined>(undefined);
   const [availabilityDate, setAvailabilityDate] = useState("");
   const availabilityRequest = useRef(0);
+  const [availabilityCache] = useState(() => new BookingAvailabilityCache());
+  const [availabilityError, setAvailabilityError] = useState(false);
   const [unavailableTimes, setUnavailableTimes] = useState<Set<string>>(
     new Set(),
   );
@@ -500,7 +502,7 @@ const Booking = () => {
 
     let busyDays: Record<string, string[]>;
     try {
-      busyDays = await fetchBusyDays(format(previousMonthStart, "yyyy-MM-dd"), format(nextNextMonthStart, "yyyy-MM-dd"));
+      busyDays = await availabilityCache.load(format(previousMonthStart, "yyyy-MM-dd"), format(nextNextMonthStart, "yyyy-MM-dd"));
     } catch (error) {
       console.warn("Calendar availability load failed:", error);
       return;
@@ -555,7 +557,7 @@ const Booking = () => {
     }
 
     setDayStatusMap(nextStatusMap);
-  }, [isMaintenanceSelected, getSelectedMinutes]);
+  }, [availabilityCache, isMaintenanceSelected, getSelectedMinutes]);
 
   useEffect(() => {
     void loadCalendarMonthStatus(calendarMonth);
@@ -618,10 +620,17 @@ const Booking = () => {
       }
 
       const request = ++availabilityRequest.current;
-      setAvailabilityDate("");
+      const cached = availabilityCache.getDay(yyyyMmDd);
+      setAvailabilityError(false);
+      if (cached !== undefined) {
+        setUnavailableTimes(new Set(cached));
+        setAvailabilityDate(yyyyMmDd);
+      } else {
+        setAvailabilityDate("");
+      }
       const { end } = localDayRange(yyyyMmDd);
       try {
-        const days = await fetchBusyDays(yyyyMmDd, format(end, "yyyy-MM-dd"));
+        const days = await availabilityCache.load(yyyyMmDd, format(end, "yyyy-MM-dd"));
         if (request !== availabilityRequest.current) return;
         const blocked = new Set(days[yyyyMmDd] ?? []);
         setUnavailableTimes(blocked);
@@ -631,17 +640,20 @@ const Booking = () => {
       } catch (error) {
         if (request !== availabilityRequest.current) return;
         setUnavailableTimes(new Set());
+        setAvailabilityDate("");
+        setAvailabilityError(true);
         toast({ title: t("booking.toast.availabilityFailTitle", "Couldn’t load availability"),
           description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
       }
     },
-    [toast, t],
+    [availabilityCache, toast, t],
   );
 
   /* ---------------- availability (load when date changes) ---------------- */
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!formData.date) {
       availabilityRequest.current++;
+      setAvailabilityError(false);
       setAvailabilityDate("");
       setUnavailableTimes(new Set());
       return;
@@ -816,6 +828,7 @@ const Booking = () => {
         throw new Error(j?.error || "Booking failed");
       }
 
+      availabilityCache.invalidate();
       await loadAvailabilityForDate(date);
       if (dateObj) {
         await loadCalendarMonthStatus(dateObj);
@@ -1454,14 +1467,16 @@ const Booking = () => {
                       }
                       setFormData((p) => ({ ...p, time: v }));
                     }}
-                    disabled={!formData.date}
+                    disabled={!formData.date || availabilityDate !== formData.date}
                   >
                     <SelectTrigger ref={timeTriggerRef} className="bg-background border-border hover:border-secondary">
                       <SelectValue
                         placeholder={
-                          formData.date
-                            ? t("booking.ph.selectTime")
-                            : t("booking.ph.pickDateFirst")
+                          !formData.date
+                            ? t("booking.ph.pickDateFirst")
+                            : availabilityDate !== formData.date
+                              ? t("booking.checkingAvailability", "Checking availability…")
+                              : t("booking.ph.selectTime")
                         }
                       >
                         {formData.time || undefined}
@@ -1486,15 +1501,19 @@ const Booking = () => {
                             className={cn("py-1", disabled && "opacity-50")}
                           >
                             {tm}
-                            {availabilityDate === formData.date &&
-                              ` — ${disabled
-                                ? t("booking.notEnoughRoom", "not enough time")
-                                : t("booking.timeAvailable", "available")}`}
+                            {disabled && availabilityDate === formData.date &&
+                              ` — ${t("booking.notEnoughRoom", "not enough time")}`}
                           </SelectItem>
                         );
                       })}
                     </SelectContent>
                   </Select>
+                  {availabilityError && formData.date && (
+                    <button type="button" className="text-sm text-secondary underline"
+                      onClick={() => void loadAvailabilityForDate(formData.date)}>
+                      {t("booking.retryAvailability", "Retry availability")}
+                    </button>
+                  )}
                   {estimatedCompletionTime && (
                     <div className="text-sm text-muted-foreground">
                       {t("booking.meta.estimatedCompletion", "Estimated completion:")} {" "}

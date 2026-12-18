@@ -409,7 +409,8 @@
     "minutes": "min",
     "minutesShort": "m",
     "hoursShort": "h",
-    "timeAvailable": "available",
+    "checkingAvailability": "Checking availability…",
+    "retryAvailability": "Retry availability",
     "notEnoughRoom": "not enough time",
 
     "addons": {

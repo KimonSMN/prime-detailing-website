@@ -1443,8 +1443,12 @@ const Booking = () => {
                   <Select
                     onOpenChange={(open) => {
                       const trigger = timeTriggerRef.current;
-                      if (!open || !trigger || trigger.getBoundingClientRect().top >= Math.min(260, window.innerHeight * 0.45)) return;
-                      trigger.scrollIntoView({ block: "center", behavior: "instant" });
+                      if (!open || !trigger) return;
+                      // Leave room above the trigger for the menu before it opens.
+                      const menuHeight = Math.min(384, window.innerHeight * 0.45);
+                      if (trigger.getBoundingClientRect().top < menuHeight + 12) {
+                        trigger.scrollIntoView({ block: "center", behavior: "instant" });
+                      }
                     }}
                     value={formData.time}
                     onValueChange={(v) => {
@@ -1476,7 +1480,7 @@ const Booking = () => {
                       side="top"
                       sideOffset={4}
                       avoidCollisions={false}
-                      className="flex max-h-[min(24rem,var(--radix-select-content-available-height))] flex-col bg-background border-border [&_[data-radix-select-viewport]]:h-auto [&_[data-radix-select-viewport]]:min-h-0"
+                      className="!animate-none max-h-none bg-background border-border [&_[data-radix-select-viewport]]:h-auto [&_[data-radix-select-viewport]]:max-h-[min(24rem,45dvh)]"
                     >
                       {availableTimes.map((tm) => {
                         const allowed = isSelectableTime(tm);

@@ -227,15 +227,33 @@ export function ClientsView({ data, setData, onClientArchive, onDeleteCompleted 
   </>;
 }
 
+const catalogSections = ["Exterior", "Interior", "Protection"] as const;
+
+function splitCatalogSections(groups: { title: string; items: string[] }[]) {
+  const sections: Record<string, string[]> = { Exterior: [], Interior: [], Protection: [] };
+  const other: typeof groups = [];
+  for (const group of groups) {
+    const title = group.title.toLowerCase();
+    const section = title.includes("protection") ? "Protection" : title.includes("interior") || title.includes("deep cleaning") ? "Interior" : title.includes("exterior") ? "Exterior" : null;
+    if (section) sections[section].push(...group.items);
+    else other.push(group);
+  }
+  return { sections, other };
+}
+
 function CatalogEditor({ item, type, catalog, onClose, onSave }: { item: CatalogItem | null; type: CatalogItem["type"]; catalog: CatalogItem[]; onClose: () => void; onSave: (item: CatalogItem) => void }) {
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const description = String(form.get("description") ?? "").trim();
-    const included = String(form.get("included") ?? "").split(/\n\s*\n/).filter(v => v.trim()).map((group) => {
+    const included: { title: string; items: string[] }[] = catalogSections.map(title => ({
+      title, items: String(form.get("included-" + title) ?? "").split("\n").map(v => v.trim()).filter(Boolean),
+    })).filter(group => group.items.length > 0);
+    const other = String(form.get("otherIncluded") ?? "").split(/\n\s*\n/).filter(v => v.trim()).map(group => {
       const [title, ...lines] = group.trim().split("\n");
       return { title: title.trim(), items: lines.map(v => v.trim()).filter(Boolean) };
     });
+    included.push(...other);
     const minutes = Number(form.get("minutes") ?? 0);
     onSave({ id: item?.id ?? makeId(), type, name: String(form.get("name")).trim(), description,
       bookingDescription: String(form.get("bookingDescription") ?? "").trim(),
@@ -246,16 +264,24 @@ function CatalogEditor({ item, type, catalog, onClose, onSave }: { item: Catalog
       compatible: form.getAll("compatible").map(String), sortOrder: item?.sortOrder });
   }
   const template = defaultServiceSections.flatMap(s => s.services).find(s => s.title === item?.name);
+  const grouped = splitCatalogSections(item?.included ?? template?.included ?? []);
   return <Modal title={item ? "Edit catalog item" : "Add catalog item"} onClose={onClose}><form onSubmit={submit} className="space-y-4">
     <Field label="Name"><input required name="name" defaultValue={item?.name} className={control} /></Field>
     <Field label="Short booking description"><textarea name="bookingDescription" defaultValue={item?.bookingDescription ?? item?.description} className={control} /></Field>
     <Field label="Catalog description"><textarea name="description" defaultValue={item?.description} className={control} /></Field>
     {type === "service" && <>
       <Field label="Services page description"><textarea name="detailDescription" defaultValue={item?.detailDescription ?? template?.description ?? item?.description} className={control} /></Field>
-      <Field label="Included items"><textarea rows={7} name="included" placeholder={"Exterior included\nPre-wash\nContact wash"} defaultValue={(item?.included ?? template?.included)?.map(g => [g.title, ...g.items].join("\n")).join("\n\n")} className={control} /></Field>
-      <p className="text-xs text-[#aaa]">Use the first line for a heading, then one item per line. Separate groups with a blank line.</p>
       <Field label="Category"><select name="category" defaultValue={item?.category ?? (defaultServiceSections[1].services.some(s => s.title === item?.name) ? "paint" : "detailing")} className={control}><option value="detailing">Detailing &amp; Cleaning</option><option value="paint">Paint Enhancement &amp; Correction</option></select></Field>
     </>}
+    <fieldset className="space-y-3">
+      <legend className="mb-2 text-sm text-[#bbb]">Included items</legend>
+      {catalogSections.map(section => <Field key={section} label={section}>
+        <textarea rows={4} name={"included-" + section} defaultValue={grouped.sections[section].join("\n")} placeholder="One item per line" className={control} />
+      </Field>)}
+      {grouped.other.length > 0 && <Field label="Other existing sections">
+        <textarea rows={5} name="otherIncluded" defaultValue={grouped.other.map(g => [g.title, ...g.items].join("\n")).join("\n\n")} className={control} />
+      </Field>}
+    </fieldset>
     <Field label="Starting price (€)"><input required min="0" step="0.01" type="number" name="price" defaultValue={item?.price ?? 0} className={control} /></Field>
     <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="quote" defaultChecked={item?.quote} /> Price upon quote</label>
     <Field label="Duration in minutes"><input required min="0" max="10080" step="1" type="number" name="minutes" defaultValue={item?.durationMinutes ?? (item?.duration ? durationLabelMinutes(item.duration) : 0)} className={control} /></Field>

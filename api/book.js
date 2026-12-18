@@ -32,12 +32,20 @@ function scheduledServiceMinutes(minutes, _extraStaff) {
 function scheduledAddonMinutes(minutes, extraStaff, _slug) {
   return scheduledServiceMinutes(minutes, extraStaff);
 }
-var morningBookingTimes = ["08:00", "09:00", "10:00", "11:00", "12:00", "13:00", "14:00"];
-var maintenanceBookingTimes = [...morningBookingTimes, "17:00"];
-var extraStaffBookingTimes = [...maintenanceBookingTimes, "18:00", "19:00"];
-function getBookingStartTimes(date, maintenance = false) {
-  if (isExtraStaffPeriod(date)) return extraStaffBookingTimes;
-  return maintenance ? maintenanceBookingTimes : morningBookingTimes;
+var bookingStartTimes = [
+  "08:00",
+  "09:00",
+  "10:00",
+  "11:00",
+  "12:00",
+  "13:00",
+  "14:00",
+  "17:00",
+  "18:00",
+  "19:00"
+];
+function getBookingStartTimes(_date, _maintenance = false) {
+  return bookingStartTimes;
 }
 
 // src/lib/bookingSchedule.ts

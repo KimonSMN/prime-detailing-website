@@ -27,11 +27,12 @@ export function scheduledAddonMinutes(minutes: number, extraStaff: boolean, _slu
   return scheduledServiceMinutes(minutes, extraStaff);
 }
 
-const morningBookingTimes = ["08:00", "09:00", "10:00", "11:00", "12:00", "13:00", "14:00"];
-const maintenanceBookingTimes = [...morningBookingTimes, "17:00"];
-const extraStaffBookingTimes = [...maintenanceBookingTimes, "18:00", "19:00"];
+// Show the same start-time choices for every service and date.
+const bookingStartTimes = [
+  "08:00", "09:00", "10:00", "11:00", "12:00", "13:00", "14:00",
+  "17:00", "18:00", "19:00",
+];
 
-export function getBookingStartTimes(date: string | Date, maintenance = false): readonly string[] {
-  if (isExtraStaffPeriod(date)) return extraStaffBookingTimes;
-  return maintenance ? maintenanceBookingTimes : morningBookingTimes;
+export function getBookingStartTimes(_date: string | Date, _maintenance = false): readonly string[] {
+  return bookingStartTimes;
 }

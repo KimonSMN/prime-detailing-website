@@ -1480,7 +1480,6 @@ const Booking = () => {
                     >
                       {availableTimes.map((tm) => {
                         const allowed = isSelectableTime(tm);
-                        if (!allowed && isExtraStaffPeriod(formData.date)) return null;
                         const takenByStart = unavailableTimes.has(tm);
                         const overlap = allowed && !takenByStart && wouldOverlap(tm);
                         const disabled = takenByStart || !allowed || overlap;
@@ -1491,15 +1490,9 @@ const Booking = () => {
                             disabled={disabled}
                             className={disabled ? "opacity-50" : ""}
                           >
-                            {tm}{" "}
-                            {takenByStart
-                              ? `— ${t("booking.booked")}`
-                              : overlap
-                                ? `— ${t(
-                                    "booking.notEnoughRoom",
-                                    "not enough room",
-                                  )}`
-                                : ""}
+                            {tm}
+                            {disabled && availabilityDate === formData.date &&
+                              ` — ${t("booking.notEnoughRoom", "not enough time")}`}
                           </SelectItem>
                         );
                       })}

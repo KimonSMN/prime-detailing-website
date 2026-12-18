@@ -1,9 +1,13 @@
 import { addDays, addMonths, format, parseISO } from "date-fns";
 import { athensDateKey } from "./earningsProgression";
-import type { AdminData, CoatingAction, VehicleCoating } from "./testingAdminData";
+import type { AdminBooking, AdminData, CoatingAction, VehicleCoating } from "./testingAdminData";
 
 export const coatingTypes = ["Paint / exterior", "Wheels", "Glass", "Trim", "Leather", "Fabric"] as const;
 export const coatingToday = () => athensDateKey(new Date());
+export function coatingsForVisit(coatings: VehicleCoating[], booking: AdminBooking, vehicleId?: string): VehicleCoating[] {
+  return coatings.filter(c => c.clientId === booking.clientId && (c.sourceBookingId === booking.id ||
+    (!c.sourceBookingId && !!vehicleId && c.vehicleId === vehicleId && c.appliedOn === booking.date)));
+}
 export type LongevityInput = { min: string; max: string; unit: "months" | "years" };
 export const emptyLongevity = (): LongevityInput => ({ min: "", max: "", unit: "years" });
 export function parseLongevity(input: LongevityInput): { longevityMinMonths: number | null; longevityMaxMonths: number | null } | undefined {

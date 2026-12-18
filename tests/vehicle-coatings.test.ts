@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { coatingDueDate, coatingPriority, localCoatingChange, emptyLongevity, longevityInput, longevityLabel, parseLongevity } from "../src/lib/vehicleCoatings";
-import type { AdminData } from "../src/lib/testingAdminData";
+import { coatingDueDate, coatingPriority, coatingsForVisit, localCoatingChange, emptyLongevity, longevityInput, longevityLabel, parseLongevity } from "../src/lib/vehicleCoatings";
+import type { AdminBooking, AdminData, VehicleCoating } from "../src/lib/testingAdminData";
 
 test("maintenance uses six calendar months and clamps month ends", () => {
   assert.equal(coatingDueDate("2024-08-31"), "2025-02-28");
@@ -46,4 +46,18 @@ test("coating longevity supports single durations, ranges, and clearing", () => 
   });
   assert.equal(data.coatings?.[0].longevityMaxMonths, 60);
   assert.equal(data.coatings?.[0].nextDue, "2026-07-15");
+});
+
+test("visit selections include linked coatings and matching unlinked vehicle applications only", () => {
+  const booking = { id: "visit", clientId: "client", date: "2026-01-15" } as AdminBooking;
+  const base: VehicleCoating = { id: "linked", clientId: "client", vehicleId: "car", coatingType: "Glass",
+    appliedOn: booking.date, nextDue: "2026-07-15", notes: "", events: [], sourceBookingId: "visit" };
+  const rows: VehicleCoating[] = [base,
+    { ...base, id: "manual", coatingType: "Wheels", sourceBookingId: null },
+    { ...base, id: "other-visit", sourceBookingId: "another-visit" },
+    { ...base, id: "other-car", vehicleId: "other", sourceBookingId: null },
+    { ...base, id: "other-client", clientId: "other" },
+    { ...base, id: "other-date", appliedOn: "2026-01-16", sourceBookingId: null }];
+  assert.deepEqual(coatingsForVisit(rows, booking, "car").map(c => c.id), ["linked", "manual"]);
+  assert.deepEqual(coatingsForVisit(rows, booking).map(c => c.id), ["linked"]);
 });

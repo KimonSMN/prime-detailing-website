@@ -4,7 +4,7 @@ import { Mail, Phone, Plus, Trash2 } from "lucide-react";
 import { appointmentWindow, bookingOverlapCount, durationLabelMinutes } from "@/lib/bookingSchedule";
 import { formatPhone } from "@/lib/clientContact";
 import { bookingClientName, bookingVehicle, clientVehicles, makeId, type AdminBooking, type AdminData, type BookingStatus } from "@/lib/testingAdminData";
-import { coatingTypes, emptyLongevity, localCoatingChange, parseLongevity, type LongevityInput } from "@/lib/vehicleCoatings";
+import { coatingTypes, coatingsForVisit, emptyLongevity, localCoatingChange, longevityInput, parseLongevity, type LongevityInput } from "@/lib/vehicleCoatings";
 import { CoatingLongevityField } from "./CoatingLongevityField";
 import { control, Field, Modal, primary, secondary } from "./AdminUI";
 
@@ -30,13 +30,17 @@ export function BookingDetailsModal({ booking, data, setData, onClose, onDeleteC
   const recordedName = booking.vehicleName ?? "";
   const initialVehicle = vehicles.find(v => v.id === booking.vehicleId) ??
     vehicles.find(v => v.name.trim().toLowerCase() === recordedName.trim().toLowerCase());
-  const [coatingVehicle, setCoatingVehicle] = useState(initialVehicle?.id ?? (recordedName ? "__new" : ""));
+  const visitCoatings = coatingsForVisit(data.coatings ?? [], booking, initialVehicle?.id);
+  const linkedVehicle = vehicles.find(v => v.id === visitCoatings[0]?.vehicleId);
+  const [coatingVehicle, setCoatingVehicle] = useState(linkedVehicle?.id ?? initialVehicle?.id ?? (recordedName ? "__new" : ""));
   const [newVehicleName, setNewVehicleName] = useState(recordedName);
-  const linkedCoatings = (data.coatings ?? []).filter(c => c.sourceBookingId === booking.id);
-  const needsCoating = draft.status === "Completed" && isCeramicApplication(draft.service) && !linkedCoatings.length;
-  const [logCoatings, setLogCoatings] = useState(isCeramicApplication(booking.service) && !linkedCoatings.length);
-  const [selectedCoatings, setSelectedCoatings] = useState<string[]>(["Paint / exterior"]);
-  const [longevityByType, setLongevityByType] = useState<Record<string, LongevityInput>>({});
+  const recordedTypes = [...new Set(visitCoatings.map(c => c.coatingType))];
+  const coatingOptions = [...new Set<string>([...coatingTypes, ...recordedTypes])];
+  const needsCoating = draft.status === "Completed" && isCeramicApplication(draft.service) && !visitCoatings.length;
+  const [logCoatings, setLogCoatings] = useState(isCeramicApplication(booking.service) && !visitCoatings.length);
+  const [selectedCoatings, setSelectedCoatings] = useState<string[]>(() => recordedTypes.length ? recordedTypes : ["Paint / exterior"]);
+  const [longevityByType, setLongevityByType] = useState<Record<string, LongevityInput>>(() =>
+    Object.fromEntries(visitCoatings.map(c => [c.coatingType, longevityInput(c.longevityMinMonths, c.longevityMaxMonths)])));
   const [error, setError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -62,7 +66,7 @@ export function BookingDetailsModal({ booking, data, setData, onClose, onDeleteC
   function changeService(name: string) {
     const item = data.catalog.find(c => c.type === "service" && c.name.trim().toLowerCase() === name.trim().toLowerCase());
     setDraft(d => ({ ...d, service: name, serviceId: item?.id }));
-    setLogCoatings(isCeramicApplication(name) && !linkedCoatings.length);
+    setLogCoatings(isCeramicApplication(name) && !visitCoatings.length);
   }
   function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -150,20 +154,20 @@ export function BookingDetailsModal({ booking, data, setData, onClose, onDeleteC
           <option key={c.id} value={c.name} />)}</datalist>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={logCoatings || needsCoating} disabled={needsCoating}
           onChange={e => setLogCoatings(e.target.checked)} /> Record ceramic coatings for this visit</label>
-        {linkedCoatings.length > 0 && <p className="text-xs text-[#aaa]">Already linked to this visit · {linkedCoatings.map(c => c.coatingType).join(", ")}</p>}
+        {visitCoatings.length > 0 && <p className="text-xs text-[#aaa]">Previously recorded coatings are preselected. Remove them from the vehicle’s coating details if needed.</p>}
         {(logCoatings || needsCoating) && <>
-          <Field label="Vehicle for coating"><select value={coatingVehicle} onChange={e => setCoatingVehicle(e.target.value)} className={control}>
+          <Field label="Vehicle for coating"><select value={coatingVehicle} disabled={!!visitCoatings.length} onChange={e => setCoatingVehicle(e.target.value)} className={control}>
             <option value="">Choose a vehicle</option>{vehicles.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
             <option value="__new">Add a vehicle</option>
           </select></Field>
           {coatingVehicle === "__new" && <Field label="Vehicle name"><input required maxLength={200} value={newVehicleName}
             onChange={e => setNewVehicleName(e.target.value)} className={control} /></Field>}
           <div><p className={label + " mb-2"}>Coating areas</p><div className="flex flex-wrap gap-3">
-            {coatingTypes.map(type => <label key={type} className="flex items-center gap-1.5 text-sm">
-              <input type="checkbox" checked={selectedCoatings.includes(type)} onChange={e => {
+            {coatingOptions.map(type => <label key={type} className="flex items-center gap-1.5 text-sm">
+              <input type="checkbox" checked={selectedCoatings.includes(type)} disabled={recordedTypes.includes(type)} onChange={e => {
                 const checked = e.target.checked;
                 setSelectedCoatings(current => checked ? [...current, type] : current.filter(t => t !== type));
-              }} />{type}</label>)}
+              }} />{type}{recordedTypes.includes(type) && <span className="text-xs text-[#999]">· Recorded</span>}</label>)}
           </div></div>
           {selectedCoatings.map(type => <div key={type} className="space-y-2 rounded-md border border-[#303030] p-3">
             <p className="text-sm font-medium">{type}</p>

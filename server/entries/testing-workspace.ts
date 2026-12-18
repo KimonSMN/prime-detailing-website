@@ -120,7 +120,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const { error } = await db.rpc("testing_workspace_apply_with_unlinked", { p_changes: changes });
       if (error) throw error;
       const created = changes.filter((c) => c.kind === "booking" && c.op === "create" &&
-        !(c.value as { suppressEmail?: boolean }).suppressEmail && (c.value as { status?: string }).status !== "Completed");
+        (c.value as { status?: string }).status !== "Completed");
       if (created.length) {
         let data;
         try { data = (await readWorkspace(db)).data; }
@@ -134,7 +134,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             const sent = await notifyBooking({ id: booking.id, name: client.name, email: recipients.get(booking.id) ?? client.email, phone: client.phone,
               vehicle: booking.vehicleName ?? client.vehicle, notes: booking.notes, date: booking.date, time: booking.time,
               service: booking.service, confirmed: booking.status === "Confirmed", price: booking.price,
-              durationMinutes: booking.estimatedMinutes, addons: booking.addonDetails?.map((a) => a.name) ?? [] });
+              durationMinutes: booking.estimatedMinutes, addons: booking.addonDetails?.map((a) => a.name) ?? [],
+              suppressClient: !!(change.value as { suppressEmail?: boolean }).suppressEmail });
             emailSent = emailSent && sent;
           } catch { emailSent = false; }
         }

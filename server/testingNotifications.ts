@@ -11,7 +11,7 @@ function durationLabel(minutes: number) {
 export async function notifyBooking(input: {
   name: string; email: string; phone: string; vehicle: string; notes: string;
   date: string; time: string; service: string; addons: string[]; confirmed?: boolean;
-  price?: number; durationMinutes?: number; id?: string;
+  price?: number; durationMinutes?: number; id?: string; suppressClient?: boolean;
 }) {
   const { RESEND_API_KEY, RESEND_FROM } = process.env;
   if (!RESEND_API_KEY || !RESEND_FROM) return false;
@@ -29,7 +29,7 @@ export async function notifyBooking(input: {
   const messages = [resend.emails.send({ from: RESEND_FROM, to: OWNER_EMAIL,
     subject: `New Booking: ${input.name} — ${preferredHuman}`, html: "<h2>New Booking</h2>" + summary,
     ...(input.email ? { replyTo: input.email } : {}) })];
-  if (input.email) {
+  if (input.email && !input.suppressClient && input.email.trim().toLowerCase() !== OWNER_EMAIL.toLowerCase()) {
     const html = input.confirmed ? bookingConfirmationHtml({
       name: input.name, serviceName: input.service, dateStr, timeStr, preferredHuman,
       estimatedPrice: input.price === undefined ? "—" : input.price.toFixed(2) + "€",

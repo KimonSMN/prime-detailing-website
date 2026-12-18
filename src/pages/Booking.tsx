@@ -365,6 +365,7 @@ const Booking = () => {
   }, [fullProtectionRow, selectedAddonIds, addonBySlug, ADDON_DETAILS]);
 
   const [isCalOpen, setIsCalOpen] = useState(false);
+  const timeTriggerRef = useRef<HTMLButtonElement>(null);
 
   const [formData, setFormData] = useState({
     name: "",
@@ -1443,6 +1444,11 @@ const Booking = () => {
                 {/* Time */}
                 <div className="space-y-2 ">
                   <Select
+                    onOpenChange={(open) => {
+                      const trigger = timeTriggerRef.current;
+                      if (!open || !trigger || trigger.getBoundingClientRect().top >= Math.min(260, window.innerHeight * 0.45)) return;
+                      trigger.scrollIntoView({ block: "center", behavior: "instant" });
+                    }}
                     value={formData.time}
                     onValueChange={(v) => {
                       if (!isSelectableTime(v) || wouldOverlap(v)) {
@@ -1460,7 +1466,7 @@ const Booking = () => {
                     }}
                     disabled={!formData.date}
                   >
-                    <SelectTrigger className="bg-background border-border hover:border-secondary">
+                    <SelectTrigger ref={timeTriggerRef} className="bg-background border-border hover:border-secondary">
                       <SelectValue
                         placeholder={
                           formData.date
@@ -1469,7 +1475,12 @@ const Booking = () => {
                         }
                       />
                     </SelectTrigger>
-                    <SelectContent className="bg-background border-border">
+                    <SelectContent
+                      side="top"
+                      sideOffset={4}
+                      avoidCollisions={false}
+                      className="flex max-h-[min(24rem,var(--radix-select-content-available-height))] flex-col bg-background border-border [&_[data-radix-select-viewport]]:h-auto [&_[data-radix-select-viewport]]:min-h-0"
+                    >
                       {availableTimes.map((tm) => {
                         const allowed = isSelectableTime(tm);
                         if (!allowed && isExtraStaffPeriod(formData.date)) return null;

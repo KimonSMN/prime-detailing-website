@@ -55,3 +55,22 @@ export function fitsBookingDay(time: string, durationMinutes: number): boolean {
     : close - start;
   return durationMinutes <= remaining;
 }
+
+export function overlapsBookingHours(time: string, durationMinutes: number, busyHours: ReadonlySet<string>): boolean {
+  if (busyHours.has(time)) return true;
+  if (durationMinutes <= 0 || !fitsBookingDay(time, durationMinutes)) return false;
+  const [hours, minutes] = time.split(":").map(Number);
+  const start = hours * 60 + minutes;
+  const end = start + durationMinutes + (start < 900 && start + durationMinutes > 900 ? 120 : 0);
+  for (let hour = Math.floor(start / 60); hour * 60 < end; hour++) {
+    const key = String(hour).padStart(2, "0") + ":00";
+    if (busyHours.has(key)) return true;
+  }
+  return false;
+}
+
+export function bookingTimeStatus(time: string, durationMinutes: number, busyHours: ReadonlySet<string>) {
+  if (busyHours.has(time)) return "booked";
+  if (!fitsBookingDay(time, durationMinutes)) return "insufficient";
+  return overlapsBookingHours(time, durationMinutes, busyHours) ? "booked" : "available";
+}

@@ -27,7 +27,7 @@ import { isChristmasOfferAvailable, isFullDetail, qualifiesForChristmasOffer } f
 import { useTranslation } from "react-i18next";
 import { Helmet } from "react-helmet-async";
 import { Checkbox } from "@/components/ui/checkbox";
-import { fitsBookingDay, getBookingStartTimes, isExtraStaffPeriod, scheduledAddonMinutes, scheduledServiceMinutes } from "@/lib/bookingDuration";
+import { bookingTimeStatus, overlapsBookingHours, fitsBookingDay, getBookingStartTimes, isExtraStaffPeriod, scheduledAddonMinutes, scheduledServiceMinutes } from "@/lib/bookingDuration";
 import { cn } from "@/lib/utils";
 import { BookingAvailabilityCache } from "@/lib/bookingAvailabilityCache";
 
@@ -664,21 +664,7 @@ const Booking = () => {
   /* ---------------- overlap check for the current selection ---------------- */
   const wouldOverlap = (startTimeHHmm: string) => {
     if (!formData.date || availabilityDate !== formData.date) return true;
-    const total = totalHoldMinutes || 0;
-    if (total <= 0) return false;
-
-    const start = localDateTime(formData.date, startTimeHHmm);
-    const end = addWorkingDuration(start, total);
-
-    const iter = new Date(start);
-    iter.setMinutes(0, 0, 0);
-
-    while (iter < end) {
-      const key = format(iter, "HH:mm");
-      if (unavailableTimes.has(key)) return true;
-      iter.setHours(iter.getHours() + 1);
-    }
-    return false;
+    return overlapsBookingHours(startTimeHHmm, totalHoldMinutes, unavailableTimes);
   };
 
   const isSelectableTime = useCallback(
@@ -1489,10 +1475,8 @@ const Booking = () => {
                       className="!animate-none max-h-none bg-background border-border [&_[data-radix-select-viewport]]:h-auto [&_[data-radix-select-viewport]]:max-h-[min(26rem,45dvh)]"
                     >
                       {availableTimes.map((tm) => {
-                        const allowed = isSelectableTime(tm);
-                        const takenByStart = unavailableTimes.has(tm);
-                        const overlap = allowed && !takenByStart && wouldOverlap(tm);
-                        const disabled = takenByStart || !allowed || overlap;
+                        const status = bookingTimeStatus(tm, totalHoldMinutes, unavailableTimes);
+                        const disabled = availabilityDate !== formData.date || status !== "available";
                         return (
                           <SelectItem
                             key={tm}
@@ -1502,7 +1486,9 @@ const Booking = () => {
                           >
                             {tm}
                             {disabled && availabilityDate === formData.date &&
-                              ` — ${t("booking.notEnoughRoom", "not enough time")}`}
+                              ` — ${status === "booked"
+                                ? t("booking.booked", "booked")
+                                : t("booking.notEnoughRoom", "not enough time")}`}
                           </SelectItem>
                         );
                       })}

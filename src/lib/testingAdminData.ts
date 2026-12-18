@@ -11,6 +11,11 @@ export type CatalogItem = {
   description: string;
   price: number;
   duration: string;
+  durationMinutes?: number;
+  bookingDescription?: string;
+  detailDescription?: string;
+  included?: { title: string; items: string[] }[];
+  category?: "detailing" | "paint";
   enabled: boolean;
   compatible: string[];
   quote?: boolean;

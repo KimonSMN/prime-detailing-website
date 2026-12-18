@@ -75,8 +75,9 @@ const previewCategories = [
   { title: "Detailing & Cleaning", services: services.slice(0, 5) },
   { title: "Paint Enhancement & Correction", services: services.slice(5) },
 ];
+type Slot = { time: string; status: "available" | "booked" | "not-enough-time" };
 type LiveCatalog = {
-  services: { id: string; name: string; description: string; base_price: number | null; duration_min: number | null; quote: boolean }[];
+  services: { id: string; name: string; description: string; base_price: number | null; duration_min: number | null; quote: boolean; category?: "detailing" | "paint"; duration?: string }[];
   addons: { id: string; name: string; description: string; base_price: number | null; duration_min: number | null; quote: boolean; compatible: string[] }[];
 };
 const slots = ["08:00 AM", "10:00 AM", "12:00 PM", "02:00 PM", "04:00 PM", "06:00 PM"];
@@ -112,6 +113,9 @@ export default function TestingBookingPage() {
   const requestId = useRef<string | null>(null);
   const [catalog, setCatalog] = useState<LiveCatalog | null>(null);
   const [liveTimes, setLiveTimes] = useState<string[] | null>(null);
+  const [liveSlots, setLiveSlots] = useState<Slot[] | null>(null);
+  const [calendarDays, setCalendarDays] = useState<Record<string, string>>({});
+  const monthKey = format(calendarMonth, "yyyy-MM");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [availabilityError, setAvailabilityError] = useState("");
@@ -121,11 +125,14 @@ export default function TestingBookingPage() {
     requestJson<{ catalog: LiveCatalog }>("/api/testing-booking").then(({ catalog: loaded }) => {
       if (!active) return;
       setCatalog(loaded);
-      if (requestedService) {
-        const match = loaded.services.find((s) => s.name === requestedService.name);
-        if (match) setService({ id: match.id, name: match.name, description: match.description || requestedService.description,
-          price: match.base_price ?? undefined, quote: match.quote, duration: String(match.duration_min ?? 0) + " minutes" });
-        else { setService(null); setCategory(null); }
+      const requestedId = searchParams.get("serviceId");
+      if (requestedService || requestedId) {
+        const match = loaded.services.find(s => requestedId ? s.id === requestedId : s.name === requestedService?.name);
+        if (match) {
+          setCategory(match.category ? (match.category === "paint" ? 1 : 0) : bookingServiceCategory(match.name));
+          setService({ id: match.id, name: match.name, description: match.description,
+            price: match.base_price ?? undefined, quote: match.quote, duration: match.duration || String(match.duration_min ?? 0) + " minutes" });
+        } else { setService(null); setCategory(null); }
       }
     }).catch((e) => { if (active) setError(e.message); });
     return () => { active = false; };
@@ -135,9 +142,12 @@ export default function TestingBookingPage() {
     const liveServices: Service[] = (catalog?.services ?? []).map((s) => ({
       id: s.id, name: s.name, description: s.description || services.find((p) => p.name === s.name)?.description || "",
       price: s.base_price ?? undefined, quote: s.quote || s.base_price == null,
-      duration: services.find((p) => p.name === s.name)?.duration ?? String(s.duration_min ?? 0) + " minutes",
+      duration: s.duration || String(s.duration_min ?? 0) + " minutes",
     }));
-    return previewCategories.map((c, i) => ({ ...c, services: liveServices.filter((s) => bookingServiceCategory(s.name) === i) }));
+    return previewCategories.map((c, i) => ({ ...c, services: liveServices.filter((s) => {
+      const row = catalog?.services.find(r => r.id === s.id);
+      return (row?.category ? (row.category === "paint" ? 1 : 0) : bookingServiceCategory(s.name)) === i;
+    }) }));
   }, [catalog]);
   const defaultAddons = availableBookingAddons(service?.name, category);
   const availableAddons = testingBackendEnabled ? filterBookingAddons(catalog?.addons ?? [], service, category)
@@ -146,16 +156,27 @@ export default function TestingBookingPage() {
   useEffect(() => {
     if (!testingBackendEnabled || !service?.id || !catalog || !date) return;
     let active = true;
-    setLiveTimes(null); setAvailabilityError("");
+    setLiveTimes(null); setLiveSlots(null); setAvailabilityError("");
     const ids = catalog.addons.filter((a) => selectedAddons.includes(a.name)).map((a) => a.id);
     const query = new URLSearchParams({ date, serviceId: service.id, addonIds: ids.join(",") });
-    requestJson<{ times: string[] }>("/api/testing-booking?" + query).then(({ times }) => {
+    requestJson<{ times: string[]; slots: Slot[] }>("/api/testing-booking?" + query).then(({ times, slots }) => {
       if (!active) return;
-      setLiveTimes(times);
+      setLiveTimes(times); setLiveSlots(slots);
       setTime((current) => times.includes(current) ? current : "");
     }).catch((e) => { if (active) { setAvailabilityError(e.message); setLiveTimes([]); setTime(""); } });
     return () => { active = false; };
   }, [date, service?.id, catalog, selectedAddons]);
+  useEffect(() => {
+    setCalendarDays({});
+    if (!service?.id || !catalog) return;
+    let active = true;
+    const ids = catalog.addons.filter(a => selectedAddons.includes(a.name)).map(a => a.id);
+    const query = new URLSearchParams({ month: monthKey, serviceId: service.id, addonIds: ids.join(",") });
+    requestJson<{ days: Record<string, string> }>("/api/testing-booking?" + query)
+      .then(({ days }) => { if (active) setCalendarDays(days); })
+      .catch(e => { if (active) setAvailabilityError(e.message); });
+    return () => { active = false; };
+  }, [monthKey, service?.id, catalog, selectedAddons]);
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const canContinue = step === 0 ? Boolean(service)
@@ -249,23 +270,26 @@ export default function TestingBookingPage() {
                     const outside = day.getMonth() !== calendarMonth.getMonth();
                     const closed = day.getDay() === 0 || isBefore(day, today);
                     const selected = date === key && !closed;
-                    // Preview availability until the booking calendar is connected to live data.
-                    const full = !testingBackendEnabled && day.getDate() % 11 === 0 && key !== format(today, "yyyy-MM-dd");
-                    const limited = !testingBackendEnabled && day.getDate() % 5 === 0 && key !== format(today, "yyyy-MM-dd");
-                    return <button key={key} type="button" disabled={outside || closed || full} aria-pressed={selected}
-                      aria-label={format(day, "EEEE, MMMM d, yyyy")}
+                    const status = calendarDays[key];
+                    const full = status === "full";
+                    const limited = status === "limited";
+                    return <button key={key} type="button" disabled={outside || closed || full || !status} aria-pressed={selected}
+                      aria-label={format(day, "EEEE, MMMM d, yyyy") + (full ? ", no available times" : "")}
                       onClick={() => { setDate(key); setTime(""); }}
                       className={"flex aspect-square min-w-0 items-center justify-center rounded-lg border text-base transition-colors disabled:cursor-not-allowed " +
-                        (outside ? "invisible" : closed ? "border-[#191a1a] bg-[#191a1a] text-[#555]" : selected ? "border-white bg-white text-black" :
-                        full ? "border-[#191a1a] bg-[#191a1a] text-[#b63d3d]" : limited ? "border-[#d9ae24] bg-[#202121] text-[#e2bd35] hover:bg-[#292820]" : "border-[#319751] bg-[#202121] text-[#48bd69] hover:bg-[#202b23]")}>
+                        (outside ? "invisible" : closed ? "border-[#191a1a] bg-[#191a1a] text-[#555]" : full ? "border-[#191a1a] bg-[#191a1a] text-[#b63d3d]" :
+                         selected ? "border-white bg-white text-black" : !status ? "border-[#333] bg-[#191a1a] text-[#666]" :
+                         limited ? "border-[#d9ae24] bg-[#202121] text-[#e2bd35] hover:bg-[#292820]" : "border-[#319751] bg-[#202121] text-[#48bd69] hover:bg-[#202b23]")}>
                       {format(day, "d")}
                     </button>;
                   })}
                 </div>
                 <p className="mb-3 mt-5 text-xs text-[#aaa]">AVAILABLE TIMES</p>
                 <div className="grid grid-cols-3 gap-2 sm:gap-3">
-                  {(testingBackendEnabled ? liveTimes ?? [] : slots).map(slot => <button key={slot} disabled={!date} aria-pressed={time === slot} onClick={() => setTime(slot)}
-                    className={"min-h-11 border text-sm sm:text-base " + (time === slot ? "border-white bg-white text-black" : "border-[#666] hover:border-white")}>{slot}</button>)}
+                  {(liveSlots ?? []).map(slot => <button key={slot.time} disabled={slot.status !== "available"} aria-pressed={time === slot.time} onClick={() => setTime(slot.time)}
+                    className={"min-h-11 border px-2 text-sm sm:text-base " + (time === slot.time ? "border-white bg-white text-black" : slot.status === "available" ? "border-[#666] hover:border-white" : "border-[#333] text-[#777]")}>
+                    {slot.time}{slot.status === "booked" ? " — booked" : slot.status === "not-enough-time" ? " — not enough time" : ""}
+                  </button>)}
                 </div>
                 {testingBackendEnabled && liveTimes === null && <p className="mt-3 text-sm text-[#aaa]">Loading availability…</p>}
                 {testingBackendEnabled && liveTimes?.length === 0 && <p className="mt-3 text-sm text-[#aaa]">No times available. Please choose another date.</p>}

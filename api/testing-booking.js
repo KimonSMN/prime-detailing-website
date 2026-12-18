@@ -275,21 +275,6 @@ function scheduledServiceMinutes(minutes, _extraStaff) {
 function scheduledAddonMinutes(minutes, extraStaff, _slug) {
   return scheduledServiceMinutes(minutes, extraStaff);
 }
-var bookingStartTimes = [
-  "08:00",
-  "09:00",
-  "10:00",
-  "11:00",
-  "12:00",
-  "13:00",
-  "14:00",
-  "17:00",
-  "18:00",
-  "19:00"
-];
-function getBookingStartTimes(_date, _maintenance = false) {
-  return bookingStartTimes;
-}
 
 // src/lib/bookingSchedule.ts
 import { formatInTimeZone as formatInTimeZone2, zonedTimeToUtc as zonedTimeToUtc2 } from "date-fns-tz";
@@ -330,15 +315,6 @@ function appointmentWindow(date, time, serviceMinutes, addons, overrideMinutes) 
     minute = 480;
   }
   throw new Error("Appointment duration is too long");
-}
-
-// server/testingSchedule.ts
-var zone2 = "Europe/Athens";
-function validStart(date, time, maintenance) {
-  const day = parseISO2(date);
-  if (!Number.isFinite(day.getTime()) || day.getDay() === 0 || !getBookingStartTimes(date, maintenance).includes(time)) return false;
-  const start = zonedTimeToUtc3(date + "T" + time + ":00", zone2);
-  return Number.isFinite(start.getTime()) && start.getTime() > Date.now();
 }
 
 // src/lib/testingBookingAddons.ts
@@ -383,7 +359,11 @@ async function publicCatalog(db) {
       ...s,
       name: String(extra.get(s.id).name),
       base_price: Number(extra.get(s.id).price),
-      description: String(extra.get(s.id).description ?? ""),
+      description: String(extra.get(s.id).bookingDescription ?? extra.get(s.id).description ?? ""),
+      duration: extra.get(s.id).duration,
+      detailDescription: extra.get(s.id).detailDescription,
+      included: extra.get(s.id).included,
+      category: extra.get(s.id).category,
       quote: !!extra.get(s.id).quote,
       active: true
     })),
@@ -392,7 +372,8 @@ async function publicCatalog(db) {
       name: String(extra.get(a.id).name),
       slug: a.slug?.replace(/^testing_/, ""),
       base_price: Number(extra.get(a.id).price),
-      description: String(extra.get(a.id).description ?? ""),
+      description: String(extra.get(a.id).bookingDescription ?? extra.get(a.id).description ?? ""),
+      bookingDescription: extra.get(a.id).bookingDescription,
       quote: !!extra.get(a.id).quote,
       compatible: extra.get(a.id).compatible ?? [],
       active: true
@@ -422,14 +403,144 @@ var publicRequest = z.object({
   serviceId: z.string().min(1).max(100),
   addonIds: z.array(z.string().max(100)).max(30).default([])
 });
-function bookingWindow(date, time, service, addons) {
-  return appointmentWindow(date, time, Number(service.duration_min ?? 0), addons.map((a) => ({ duration_min: Number(a.duration_min ?? 0), slug: a.slug ?? void 0 })));
+
+// server/testingAvailability.ts
+import { addDays as addDays2, format as format2, parseISO as parseISO3 } from "date-fns";
+import { formatInTimeZone as formatInTimeZone3, zonedTimeToUtc as zonedTimeToUtc4 } from "date-fns-tz";
+var zone2 = "Europe/Athens";
+function testingWindow(date, time, minutes) {
+  const start = zonedTimeToUtc4(date + "T" + time + ":00", zone2);
+  if (!Number.isFinite(start.getTime()) || formatInTimeZone3(start, zone2, "yyyy-MM-dd HH:mm") !== date + " " + time)
+    throw new Error("Invalid appointment date");
+  let remaining = Math.max(0, minutes);
+  let day = date, minute = Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+  let end = start;
+  for (let i = 0; remaining > 0 && i < 400; i++) {
+    if (parseISO3(day).getDay() !== 0 && minute < 1200) {
+      const used = Math.min(remaining, 1200 - minute);
+      remaining -= used;
+      const endMinute = minute + used;
+      end = zonedTimeToUtc4(day + "T" + String(Math.floor(endMinute / 60)).padStart(2, "0") + ":" + String(endMinute % 60).padStart(2, "0") + ":00", zone2);
+    }
+    day = format2(addDays2(parseISO3(day), 1), "yyyy-MM-dd");
+    minute = 480;
+  }
+  if (remaining > 0) throw new Error("Invalid duration");
+  const extra = date >= "2026-12-07" && date <= "2026-12-31";
+  return {
+    preferredAt: start.toISOString(),
+    occupiedUntil: end.toISOString(),
+    durationMinutes: Math.ceil((end.getTime() - start.getTime()) / 6e4),
+    capacity: extra ? 2 : 1
+  };
 }
-function checkStart(date, time, service) {
-  return validStart(date, time, bookingServiceCategory(service.name) === 0);
+function testingSlots(date, minutes, windows, blocks, now = Date.now()) {
+  const step = Math.max(60, Math.ceil(minutes / 60) * 60);
+  const slots = [];
+  for (let start = 480; start < 1200; start += step) {
+    const time = String(Math.floor(start / 60)).padStart(2, "0") + ":00";
+    const window = testingWindow(date, time, minutes);
+    const from = Date.parse(window.preferredAt), until = Math.max(from + 6e4, Date.parse(window.occupiedUntil));
+    const closed = parseISO3(date).getDay() === 0 || from <= now;
+    const overlaps = (w) => w.start < until && w.end > from;
+    const events = windows.filter(overlaps).flatMap((w) => [
+      [Math.max(from, w.start), 1],
+      [Math.min(until, w.end), -1]
+    ]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    let count = 0, peak = 0;
+    for (const [, delta] of events) {
+      count += delta;
+      peak = Math.max(peak, count);
+    }
+    const status = closed || minutes <= 720 && start + minutes > 1200 ? "not-enough-time" : peak >= window.capacity ? "booked" : blocks.some(overlaps) ? "not-enough-time" : "available";
+    slots.push({ time, status });
+  }
+  return slots;
+}
+
+// server/bookedWindows.ts
+import { formatInTimeZone as formatInTimeZone4 } from "date-fns-tz";
+async function readBookedWindows(db, before) {
+  const bookings = [];
+  for (let offset = 0; ; offset += 1e3) {
+    const { data, error } = await db.from("booking").select("id,preferred_at,status").in("status", ["pending", "confirmed"]).lt("preferred_at", before).order("preferred_at").order("id").range(offset, offset + 999);
+    if (error) throw error;
+    bookings.push(...data ?? []);
+    if ((data?.length ?? 0) < 1e3) break;
+  }
+  const metadata = /* @__PURE__ */ new Map();
+  const legacyMinutes = /* @__PURE__ */ new Map();
+  const serviceMinutes = /* @__PURE__ */ new Map();
+  const addonMinutes = /* @__PURE__ */ new Map();
+  const [services, addons] = await Promise.all([
+    db.from("service").select("id,duration_min"),
+    db.from("addon").select("id,duration_min")
+  ]);
+  if (services.error) throw services.error;
+  if (addons.error) throw addons.error;
+  const serviceById = new Map((services.data ?? []).map((s) => [s.id, Number(s.duration_min) || 0]));
+  const addonById = new Map((addons.data ?? []).map((a) => [a.id, Number(a.duration_min) || 0]));
+  for (let i = 0; i < bookings.length; i += 100) {
+    const batch = bookings.slice(i, i + 100);
+    const ids = batch.map((b) => b.id);
+    const [meta, legacy, serviceLinks, addonLinks] = await Promise.all([
+      db.from("testing_workspace_meta").select("entity_id,payload").eq("kind", "booking").in("entity_id", batch.map((b) => b.id)),
+      db.from("scheduled_booking_availability").select("preferred_at,status,total_minutes").in("preferred_at", batch.map((b) => b.preferred_at)),
+      db.from("booking_service").select("booking_id,service_id,quantity").in("booking_id", ids),
+      db.from("booking_addon").select("booking_id,addon_id,quantity").in("booking_id", ids)
+    ]);
+    if (meta.error) throw meta.error;
+    if (legacy.error) throw legacy.error;
+    if (serviceLinks.error) throw serviceLinks.error;
+    if (addonLinks.error) throw addonLinks.error;
+    for (const link of serviceLinks.data ?? []) serviceMinutes.set(
+      link.booking_id,
+      (serviceMinutes.get(link.booking_id) ?? 0) + (serviceById.get(link.service_id) ?? 0) * Number(link.quantity ?? 1)
+    );
+    for (const link of addonLinks.data ?? []) addonMinutes.set(
+      link.booking_id,
+      (addonMinutes.get(link.booking_id) ?? 0) + (addonById.get(link.addon_id) ?? 0) * Number(link.quantity ?? 1)
+    );
+    for (const row of meta.data ?? []) metadata.set(row.entity_id, row.payload);
+    for (const row of legacy.data ?? []) {
+      const key = new Date(row.preferred_at).getTime() + ":" + row.status;
+      legacyMinutes.set(key, Math.max(legacyMinutes.get(key) ?? 0, Number(row.total_minutes) || 0));
+    }
+  }
+  return bookings.flatMap((booking) => {
+    const start = new Date(booking.preferred_at).getTime();
+    const payload = metadata.get(booking.id);
+    const storedEnd = Date.parse(payload?.occupiedUntil ?? "");
+    if (payload?.estimatedMinutes === 0 && storedEnd === start) return [];
+    const nominal = payload?.estimatedMinutes != null ? Number(payload.estimatedMinutes) : (serviceMinutes.get(booking.id) ?? 0) + (addonMinutes.get(booking.id) ?? 0);
+    const date = formatInTimeZone4(booking.preferred_at, "Europe/Athens", "yyyy-MM-dd");
+    const time = formatInTimeZone4(booking.preferred_at, "Europe/Athens", "HH:mm");
+    let nominalEnd = start;
+    if (Number.isInteger(nominal) && nominal > 0) {
+      try {
+        nominalEnd = Date.parse(appointmentWindow(date, time, 0, [], nominal).occupiedUntil);
+      } catch {
+        nominalEnd = start + nominal * 6e4;
+      }
+    }
+    if (Number.isFinite(storedEnd) && storedEnd > start) return [{ start, end: Math.max(storedEnd, nominalEnd) }];
+    const legacy = legacyMinutes.get(start + ":" + booking.status);
+    if (legacy) return [{ start, end: Math.max(start + legacy * 6e4, nominalEnd) }];
+    if (nominalEnd > start) return [{ start, end: nominalEnd }];
+    if (nominal === 0 && (payload?.estimatedMinutes === 0 || serviceMinutes.has(booking.id) || addonMinutes.has(booking.id))) return [];
+    const minutes = Number(payload?.estimatedMinutes) || 1;
+    try {
+      const end = Date.parse(appointmentWindow(date, time, 0, [], minutes).occupiedUntil);
+      return [{ start, end }];
+    } catch {
+      return [{ start, end: start + minutes * 6e4 }];
+    }
+  });
 }
 
 // server/entries/testing-booking.ts
+import { addDays as addDays3, format as format3, parseISO as parseISO4, endOfMonth } from "date-fns";
+import { zonedTimeToUtc as zonedTimeToUtc5 } from "date-fns-tz";
 async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (!["GET", "POST"].includes(req.method ?? "")) return res.status(405).json({ error: "Method not allowed." });
@@ -440,23 +551,43 @@ async function handler(req, res) {
     const db = serverSupabase();
     const catalog = await publicCatalog(db);
     if (req.method === "GET") {
-      if (!req.query.date) return res.status(200).json({ catalog });
-      const date = String(req.query.date);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: "Invalid date." });
+      if (!req.query.date && !req.query.month) return res.status(200).json({ catalog });
+      const month = String(req.query.month ?? "");
+      const date = String(req.query.date ?? "");
+      if (month && !/^\d{4}-\d{2}$/.test(month) || !month && !/^\d{4}-\d{2}-\d{2}$/.test(date))
+        return res.status(400).json({ error: "Invalid date." });
+      const first = month ? month + "-01" : date;
+      const parsed = parseISO4(first);
+      if (!Number.isFinite(parsed.getTime()) || format3(parsed, "yyyy-MM-dd") !== first) return res.status(400).json({ error: "Invalid date." });
       const { service: service2, addons: addons2 } = selection(catalog, String(req.query.serviceId ?? ""), String(req.query.addonIds ?? "").split(",").filter(Boolean));
-      const times = getBookingStartTimes(date, bookingServiceCategoryForMaintenance(service2.name)).filter((t) => checkStart(date, t, service2));
-      const available = await Promise.all(times.map(async (time) => {
-        const window2 = bookingWindow(date, time, service2, addons2);
-        const { error: error2 } = await db.rpc("testing_workspace_assert_slot", { p_at: window2.preferredAt, p_minutes: Math.max(1, window2.durationMinutes), p_capacity: window2.capacity });
-        if (error2 && !/no longer available|studio block/.test(error2.message)) throw error2;
-        return error2 ? null : time;
-      }));
-      return res.status(200).json({ times: available.filter(Boolean) });
+      const minutes2 = Number(service2.duration_min ?? 0) + addons2.reduce((sum, a) => sum + Number(a.duration_min ?? 0), 0);
+      const last = month ? endOfMonth(parsed) : parsed;
+      const before = zonedTimeToUtc5(format3(addDays3(last, Math.ceil(minutes2 / 720) * 2 + 2), "yyyy-MM-dd") + "T00:00:00", "Europe/Athens");
+      const [windows, blocksResult] = await Promise.all([
+        readBookedWindows(db, before.toISOString()),
+        db.from("admin_block").select("start_at,minutes").lt("start_at", before.toISOString())
+      ]);
+      if (blocksResult.error) throw blocksResult.error;
+      const blocks = (blocksResult.data ?? []).map((b) => ({ start: Date.parse(b.start_at), end: Date.parse(b.start_at) + Number(b.minutes) * 6e4 }));
+      if (month) {
+        const days = {};
+        for (let d = parsed; d <= last; d = addDays3(d, 1)) {
+          const key = format3(d, "yyyy-MM-dd");
+          const slots2 = testingSlots(key, minutes2, windows, blocks);
+          const available = slots2.filter((s) => s.status === "available").length;
+          days[key] = available === 0 ? "full" : available < slots2.length ? "limited" : "open";
+        }
+        return res.status(200).json({ days });
+      }
+      const slots = testingSlots(date, minutes2, windows, blocks);
+      return res.status(200).json({ slots, times: slots.filter((s) => s.status === "available").map((s) => s.time) });
     }
     const input = publicRequest.parse(req.body);
     const { service, addons } = selection(catalog, input.serviceId, input.addonIds);
-    if (!checkStart(input.date, input.time, service)) return res.status(400).json({ error: "Choose a valid future appointment time." });
-    const window = bookingWindow(input.date, input.time, service, addons);
+    const minutes = Number(service.duration_min ?? 0) + addons.reduce((sum, a) => sum + Number(a.duration_min ?? 0), 0);
+    if (!testingSlots(input.date, minutes, [], []).some((s) => s.time === input.time && s.status === "available"))
+      return res.status(400).json({ error: "Choose a valid future appointment time." });
+    const window = testingWindow(input.date, input.time, minutes);
     const details = addons.map((a) => ({ id: a.id, name: a.name, price: a.quote ? 0 : Number(a.base_price ?? 0) }));
     const servicePrice = service.quote ? 0 : Number(service.base_price ?? 0);
     const price = servicePrice + details.reduce((sum, a) => sum + a.price, 0);
@@ -509,9 +640,6 @@ async function handler(req, res) {
     console.error("Testing booking request failed", message);
     return res.status(500).json({ error: "Could not complete the booking request." });
   }
-}
-function bookingServiceCategoryForMaintenance(name) {
-  return ["Exterior Maintenance Wash", "Complete Maintenance Detail"].includes(name);
 }
 export {
   handler as default

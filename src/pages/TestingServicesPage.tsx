@@ -1,5 +1,7 @@
+import { sections as defaultSections, type Service } from "@/lib/testingServiceContent";
+import { adminTestingRequest } from "@/lib/testingBackend";
 import { ArrowDown, ArrowRight, Check } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Ref } from "react";
 import { useSmoothScroll } from "@/components/SmoothScrollProvider";
 
@@ -7,269 +9,38 @@ import { Helmet } from "react-helmet-async";
 import { Link } from "react-router-dom";
 import SiteNavigation from "@/components/SiteNavigation";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import maintenancePhoto from "@/assets/services/maintenance-wash.png";
-import fullDetailPhoto from "@/assets/home/full.png";
-import paintPhoto from "@/assets/home/paint.png";
-import ceramicPhoto from "@/assets/home/ceramic.png";
 import "@fontsource-variable/inter";
 
-export type Service = {
-  slug: string;
-  tabTitle: string;
-  title: string;
-  image: string;
-  description: string;
-  included: { title: string; items: string[] }[];
-  price?: string;
-  priceFrom?: boolean;
-  duration?: string;
-  action: { label: string; to: string };
-};
-
-export type ServiceSection = {
-  slug: string;
-  title: string;
-  description: string;
-  services: Service[];
-};
-
-const reserve = { label: "Reserve appointment slot", to: "/testing-booking" };
-
-export const sections: ServiceSection[] = [
-  {
-    slug: "detailing-cleaning",
-    title: "Detailing & Cleaning",
-    description: "Exterior care, interior cleaning, and full detailing.",
-    services: [
-      {
-        slug: "exterior-maintenance-wash",
-        tabTitle: "Exterior Maintenance",
-        title: "Exterior Maintenance Wash",
-        image: maintenancePhoto,
-        description:
-          "A careful exterior wash to remove road grime and leave paint protected with a one-month wax.",
-        included: [
-          {
-            title: "Exterior included",
-            items: [
-              "Pre-wash with alkaline soap",
-              "Contact wash with pH-neutral soap",
-              "Removal of tar and bug residue",
-              "Detailed wash of wheel faces and barrels",
-              "Detailed wash of wheel wells",
-              "Application of one-month paint wax",
-            ],
-          },
-        ],
-        price: "30€",
-        action: reserve,
-      },
-      {
-        slug: "complete-maintenance-detail",
-        tabTitle: "Complete Maintenance",
-        title: "Complete Maintenance Detail",
-        image: fullDetailPhoto,
-        description:
-          "Exterior maintenance with a quick interior refresh for a clean, tidy vehicle.",
-        included: [
-          {
-            title: "Exterior included",
-            items: [
-              "Pre-wash with alkaline soap",
-              "Contact wash with pH-neutral soap",
-              "Removal of tar and bug residue",
-              "Detailed wash of wheel faces and barrels",
-              "Detailed wash of wheel wells",
-              "Application of one-month paint wax",
-            ],
-          },
-          {
-            title: "Interior included",
-            items: [
-              "Quick interior wipe-down",
-              "Quick vacuum",
-              "Window cleaning",
-              "Shampoo of surfaces wherever needed",
-            ],
-          },
-        ],
-        price: "50€",
-        action: reserve,
-      },
-      {
-        slug: "interior-deep-cleaning",
-        tabTitle: "Interior Deep Cleaning",
-        title: "Interior Deep Cleaning",
-        image: fullDetailPhoto,
-        description:
-          "A deep interior clean for fabric, leather, and hard surfaces, finished with protective products.",
-        included: [
-          {
-            title: "Deep cleaning",
-            items: [
-              "Interior vacuum of surfaces",
-              "Shampoo of all surfaces",
-              "Leather deep cleaning",
-              "Extraction of fabric seats and mats",
-            ],
-          },
-          {
-            title: "Finish and protection",
-            items: ["Leather conditioner", "Matte-finish plastic protectant"],
-          },
-        ],
-        price: "100€",
-        action: reserve,
-      },
-      {
-        slug: "full-interior-exterior-detail",
-        tabTitle: "Full Interior & Exterior",
-        title: "Full Interior and Exterior Detail",
-        image: fullDetailPhoto,
-        description:
-          "A thorough interior and exterior detail with paint decontamination and three-month paint protection.",
-        included: [
-          {
-            title: "Exterior included",
-            items: [
-              "Alkaline pre-wash to remove road grime",
-              "Acidic pre-wash to remove water spots",
-              "Contact wash with pH-neutral soap",
-              "Removal of resin, bug residue, and tar",
-              "Detailed wash of wheel faces, barrels, and wheel wells",
-              "Chemical paint decontamination",
-              "Application of three-month paint sealant",
-            ],
-          },
-          {
-            title: "Interior included",
-            items: [
-              "Interior vacuum of surfaces",
-              "Shampoo of all surfaces",
-              "Leather deep cleaning",
-              "Extraction of fabric seats and mats",
-              "Leather conditioner and matte-finish plastic protectant",
-            ],
-          },
-        ],
-        price: "120€",
-        action: reserve,
-      },
-      {
-        slug: "premium-full-detail",
-        tabTitle: "Premium Full Detail",
-        title: "Premium Full Detail",
-        image: fullDetailPhoto,
-        description:
-          "Our most comprehensive detail, including wheel removal, steam cleaning, and added windshield protection.",
-        included: [
-          {
-            title: "Exterior included",
-            items: [
-              "Alkaline pre-wash to remove road grime",
-              "Acidic pre-wash to remove water spots",
-              "Contact wash with pH-neutral soap",
-              "Removal of resin, bug residue, and tar",
-              "Wheel removal and detailed wheel and wheel-well wash",
-              "Chemical paint decontamination",
-              "Six-month paint sealant",
-              "Three-month front windshield sealant",
-            ],
-          },
-          {
-            title: "Interior included",
-            items: [
-              "Interior vacuum of surfaces",
-              "Shampoo of all surfaces",
-              "Leather deep cleaning",
-              "Extraction of seats, mats, flooring, pillars, and seatbelts",
-              "Steam cleaning to disinfect surfaces",
-              "Leather conditioner and matte-finish plastic protectant",
-            ],
-          },
-        ],
-        price: "250€",
-        action: reserve,
-      },
-    ],
-  },
-  {
-    slug: "paint-enhancement-correction",
-    title: "Paint Enhancement & Correction",
-    description: "Gloss enhancement, paint correction, and ceramic protection.",
-    services: [
-      {
-        slug: "gloss-enhancement",
-        tabTitle: "Gloss Enhancement",
-        title: "Gloss Enhancement",
-        image: paintPhoto,
-        description: "A single-stage finishing polish to bring out maximum gloss.",
-        price: "300€",
-        duration: "1–2 Working Days",
-        included: [
-          { title: "Included work", items: [
-            "Exterior Detail · 1h",
-            "Deep Wheel & Wheel Well Cleaning · 1h",
-            "Chemical and Mechanical Decontamination · 1h",
-            "Single-Stage Finishing Polish · 4h",
-            "3-Month Spray Sealant, Exterior Glass Cleaning and Tyre and Trim Dressing · 1h combined",
-          ] },
-        ],
-        action: { label: "Book Gloss Enhancement", to: "/testing-booking?service=gloss-enhancement" },
-      },
-      {
-        slug: "paint-enhancement",
-        tabTitle: "Paint Enhancement",
-        title: "Paint Enhancement",
-        image: paintPhoto,
-        description: "Two-stage paint correction finished with a 12-month ceramic sealant.",
-        price: "600€",
-        duration: "2–3 Working Days",
-        included: [
-          { title: "Included work", items: [
-            "Exterior Detail · 1h",
-            "Wheel Removal and Deep Wheel & Wheel Well Detailing · 2h",
-            "Chemical and Mechanical Decontamination · 1h",
-            "Two-Stage Paint Correction · 12h",
-            "12-Month Ceramic Sealant, Exterior Glass Cleaning and Tyre and Trim Dressing · 1h combined",
-          ] },
-          { title: "Optional upgrades", items: [
-            "18-Month Wheel Ceramic Coating",
-            "2–5 Year Paint Ceramic Coating",
-            "2-Year Window Ceramic Coating",
-          ] },
-        ],
-        action: { label: "Book Paint Enhancement", to: "/testing-booking?service=paint-enhancement" },
-      },
-      {
-        slug: "paint-correction-ceramic",
-        tabTitle: "Correction & Ceramic",
-        title: "Paint Correction And Ceramic Coating",
-        image: ceramicPhoto,
-        description: "Multi-stage paint correction with a 2–5 year paint ceramic coating.",
-        price: "1500€",
-        duration: "4–6 Working Days",
-        included: [
-          { title: "Included work", items: [
-            "Interior & Exterior Detail · 3h",
-            "Wheel Removal and Deep Wheel, Wheel Well, Brake Caliper and Suspension Spring Detailing · 2h",
-            "Chemical and Mechanical Decontamination · 1h",
-            "Multi-Stage Paint Correction · 30–40h",
-            "2–5 Year Paint Ceramic Coating · 1h",
-            "Exterior Glass Cleaning and Tyre and Trim Dressing · 1h combined",
-          ] },
-          { title: "Optional upgrades", items: [
-            "18-Month Wheel Ceramic Coating",
-            "2-Year Window Ceramic Coating",
-          ] },
-        ],
-        action: { label: "Book Correction & Ceramic", to: "/testing-booking?service=paint-correction-ceramic" },
-      },
-    ],
-  },
-];
+type LiveService = { id: string; name: string; description: string; base_price: number; quote: boolean;
+  duration?: string; detailDescription?: string; included?: { title: string; items: string[] }[]; category?: "detailing" | "paint" };
 
 export default function TestingServicesPage() {
+  const [catalog, setCatalog] = useState<LiveService[] | null>(null);
+  const [catalogError, setCatalogError] = useState("");
+  useEffect(() => {
+    let active = true;
+    adminTestingRequest<{ catalog: { services: LiveService[] } }>("/api/testing-booking")
+      .then(({ catalog }) => { if (active) setCatalog(catalog.services); })
+      .catch(e => { if (active) setCatalogError(e.message); });
+    return () => { active = false; };
+  }, []);
+  const sections = useMemo(() => defaultSections.map((section, index) => ({
+    ...section,
+    services: (catalog ?? []).filter(item =>
+      (item.category ?? (defaultSections[1].services.some(t => t.title === item.name) ? "paint" : "detailing")) === (index === 0 ? "detailing" : "paint")
+    ).map((item): Service => {
+      const template = defaultSections.flatMap(s => s.services).find(s => s.title === item.name);
+      return {
+        slug: item.id, tabTitle: item.name, title: item.name,
+        image: template?.image ?? section.services[0].image,
+        description: item.detailDescription ?? template?.description ?? item.description,
+        included: item.included ?? template?.included ?? [],
+        price: item.quote ? "Quote" : item.base_price + "€", priceFrom: !item.quote,
+        duration: item.duration,
+        action: { label: "Reserve appointment slot", to: "/testing-booking?serviceId=" + encodeURIComponent(item.id) },
+      };
+    }),
+  })), [catalog]);
   const optionsRef = useRef<HTMLElement>(null);
   const serviceViewRef = useRef<HTMLDivElement>(null);
   const actionRef = useRef<HTMLAnchorElement>(null);
@@ -336,7 +107,7 @@ export default function TestingServicesPage() {
     pendingCategoryScroll.current = true;
     setScrollRequest((request) => request + 1);
     setActiveSection(index);
-    setActiveService(sections[index].services[0]);
+    setActiveService(sections[index].services[0] ?? null);
   }
   return (
     <div className="min-h-screen bg-[#0d0d0d] font-[family-name:'Inter_Variable',Arial,sans-serif] text-white">
@@ -346,6 +117,8 @@ export default function TestingServicesPage() {
       </Helmet>
       <SiteNavigation />
       <main>
+        {catalogError && <p role="alert" className="p-5 text-red-400">{catalogError}</p>}
+        {!catalog && !catalogError && <p role="status" className="p-5">Loading services…</p>}
         <section className="mx-auto flex min-h-[calc(100svh-73px)] w-[min(1500px,90%)] flex-col justify-center py-16">
           <p className="mb-5 font-mono text-xs uppercase tracking-[.18em] text-[#aaa]">
             Explore our services

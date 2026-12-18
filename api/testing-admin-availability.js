@@ -158,7 +158,11 @@ async function publicCatalog(db) {
       ...s,
       name: String(extra.get(s.id).name),
       base_price: Number(extra.get(s.id).price),
-      description: String(extra.get(s.id).description ?? ""),
+      description: String(extra.get(s.id).bookingDescription ?? extra.get(s.id).description ?? ""),
+      duration: extra.get(s.id).duration,
+      detailDescription: extra.get(s.id).detailDescription,
+      included: extra.get(s.id).included,
+      category: extra.get(s.id).category,
       quote: !!extra.get(s.id).quote,
       active: true
     })),
@@ -167,7 +171,8 @@ async function publicCatalog(db) {
       name: String(extra.get(a.id).name),
       slug: a.slug?.replace(/^testing_/, ""),
       base_price: Number(extra.get(a.id).price),
-      description: String(extra.get(a.id).description ?? ""),
+      description: String(extra.get(a.id).bookingDescription ?? extra.get(a.id).description ?? ""),
+      bookingDescription: extra.get(a.id).bookingDescription,
       quote: !!extra.get(a.id).quote,
       compatible: extra.get(a.id).compatible ?? [],
       active: true

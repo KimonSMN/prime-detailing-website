@@ -2,7 +2,11 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { notifyBooking } from "../testingNotifications";
 import { z } from "zod";
 import { serverSupabase, workspaceIdentity } from "../testingWorkspaceAuth";
-import { bookingWindow, checkStart, publicCatalog, publicRequest, selection } from "../testingPublicBooking";
+import { publicCatalog, publicRequest, selection } from "../testingPublicBooking";
+import { testingSlots, testingWindow } from "../testingAvailability";
+import { readBookedWindows } from "../bookedWindows";
+import { addDays, format, parseISO, endOfMonth } from "date-fns";
+import { zonedTimeToUtc } from "date-fns-tz";
 import { getBookingStartTimes } from "../../src/lib/bookingDuration.js";
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -15,23 +19,43 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const db = serverSupabase();
     const catalog = await publicCatalog(db);
     if (req.method === "GET") {
-      if (!req.query.date) return res.status(200).json({ catalog });
-      const date = String(req.query.date);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: "Invalid date." });
+      if (!req.query.date && !req.query.month) return res.status(200).json({ catalog });
+      const month = String(req.query.month ?? "");
+      const date = String(req.query.date ?? "");
+      if ((month && !/^\d{4}-\d{2}$/.test(month)) || (!month && !/^\d{4}-\d{2}-\d{2}$/.test(date)))
+        return res.status(400).json({ error: "Invalid date." });
+      const first = month ? month + "-01" : date;
+      const parsed = parseISO(first);
+      if (!Number.isFinite(parsed.getTime()) || format(parsed, "yyyy-MM-dd") !== first) return res.status(400).json({ error: "Invalid date." });
       const { service, addons } = selection(catalog, String(req.query.serviceId ?? ""), String(req.query.addonIds ?? "").split(",").filter(Boolean));
-      const times = getBookingStartTimes(date, bookingServiceCategoryForMaintenance(service.name)).filter((t) => checkStart(date, t, service));
-      const available = await Promise.all(times.map(async (time) => {
-        const window = bookingWindow(date, time, service, addons);
-        const { error } = await db.rpc("testing_workspace_assert_slot", { p_at: window.preferredAt, p_minutes: Math.max(1, window.durationMinutes), p_capacity: window.capacity });
-        if (error && !/no longer available|studio block/.test(error.message)) throw error;
-        return error ? null : time;
-      }));
-      return res.status(200).json({ times: available.filter(Boolean) });
+      const minutes = Number(service.duration_min ?? 0) + addons.reduce((sum, a) => sum + Number(a.duration_min ?? 0), 0);
+      const last = month ? endOfMonth(parsed) : parsed;
+      const before = zonedTimeToUtc(format(addDays(last, Math.ceil(minutes / 720) * 2 + 2), "yyyy-MM-dd") + "T00:00:00", "Europe/Athens");
+      const [windows, blocksResult] = await Promise.all([
+        readBookedWindows(db, before.toISOString()),
+        db.from("admin_block").select("start_at,minutes").lt("start_at", before.toISOString()),
+      ]);
+      if (blocksResult.error) throw blocksResult.error;
+      const blocks = (blocksResult.data ?? []).map(b => ({ start: Date.parse(b.start_at), end: Date.parse(b.start_at) + Number(b.minutes) * 60000 }));
+      if (month) {
+        const days: Record<string, string> = {};
+        for (let d = parsed; d <= last; d = addDays(d, 1)) {
+          const key = format(d, "yyyy-MM-dd");
+          const slots = testingSlots(key, minutes, windows, blocks);
+          const available = slots.filter(s => s.status === "available").length;
+          days[key] = available === 0 ? "full" : available < slots.length ? "limited" : "open";
+        }
+        return res.status(200).json({ days });
+      }
+      const slots = testingSlots(date, minutes, windows, blocks);
+      return res.status(200).json({ slots, times: slots.filter(s => s.status === "available").map(s => s.time) });
     }
     const input = publicRequest.parse(req.body);
     const { service, addons } = selection(catalog, input.serviceId, input.addonIds);
-    if (!checkStart(input.date, input.time, service)) return res.status(400).json({ error: "Choose a valid future appointment time." });
-    const window = bookingWindow(input.date, input.time, service, addons);
+    const minutes = Number(service.duration_min ?? 0) + addons.reduce((sum, a) => sum + Number(a.duration_min ?? 0), 0);
+    if (!testingSlots(input.date, minutes, [], []).some(s => s.time === input.time && s.status === "available"))
+      return res.status(400).json({ error: "Choose a valid future appointment time." });
+    const window = testingWindow(input.date, input.time, minutes);
     const details = addons.map((a) => ({ id: a.id, name: a.name, price: a.quote ? 0 : Number(a.base_price ?? 0) }));
     const servicePrice = service.quote ? 0 : Number(service.base_price ?? 0);
     const price = servicePrice + details.reduce((sum, a) => sum + a.price, 0);

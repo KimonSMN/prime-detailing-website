@@ -8,6 +8,7 @@ import { ClientEditor, ClientProfileModal } from "./ClientDetailsModal";
 import { ArchiveEntryForm } from "./ArchiveEntryForm";
 import { BookingDetailsModal } from "./BookingDetailsModal";
 import { clientNameKey, formatPhone, phoneKey, matchingClients } from "@/lib/clientContact";
+import { sections as defaultServiceSections } from "@/lib/testingServiceContent";
 import { durationLabelMinutes } from "@/lib/bookingSchedule";
 import { athensDateKey, earningsProgression } from "@/lib/earningsProgression";
 
@@ -230,16 +231,35 @@ function CatalogEditor({ item, type, catalog, onClose, onSave }: { item: Catalog
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    onSave({ id: item?.id ?? makeId(), type, name: String(form.get("name")).trim(), description: String(form.get("description")).trim(),
-      price: Number(form.get("price")), quote: form.has("quote"), duration: String(form.get("duration") ?? ""), enabled: item?.enabled ?? true,
-      compatible: form.getAll("compatible").map(String) });
+    const description = String(form.get("description") ?? "").trim();
+    const included = String(form.get("included") ?? "").split(/\n\s*\n/).filter(v => v.trim()).map((group) => {
+      const [title, ...lines] = group.trim().split("\n");
+      return { title: title.trim(), items: lines.map(v => v.trim()).filter(Boolean) };
+    });
+    const minutes = Number(form.get("minutes") ?? 0);
+    onSave({ id: item?.id ?? makeId(), type, name: String(form.get("name")).trim(), description,
+      bookingDescription: String(form.get("bookingDescription") ?? "").trim(),
+      detailDescription: String(form.get("detailDescription") ?? "").trim(), included,
+      category: type === "service" ? (form.get("category") === "paint" ? "paint" : "detailing") : undefined,
+      price: Number(form.get("price")), quote: form.has("quote"), duration: String(form.get("duration") ?? item?.duration ?? ""),
+      durationMinutes: minutes, enabled: item?.enabled ?? true,
+      compatible: form.getAll("compatible").map(String), sortOrder: item?.sortOrder });
   }
+  const template = defaultServiceSections.flatMap(s => s.services).find(s => s.title === item?.name);
   return <Modal title={item ? "Edit catalog item" : "Add catalog item"} onClose={onClose}><form onSubmit={submit} className="space-y-4">
     <Field label="Name"><input required name="name" defaultValue={item?.name} className={control} /></Field>
-    <Field label="Description"><textarea required name="description" defaultValue={item?.description} className={control} /></Field>
-    <Field label="Starting price (€)"><input required min="0" type="number" name="price" defaultValue={item?.price ?? 0} className={control} /></Field>
+    <Field label="Short booking description"><textarea name="bookingDescription" defaultValue={item?.bookingDescription ?? item?.description} className={control} /></Field>
+    <Field label="Catalog description"><textarea name="description" defaultValue={item?.description} className={control} /></Field>
+    {type === "service" && <>
+      <Field label="Services page description"><textarea name="detailDescription" defaultValue={item?.detailDescription ?? template?.description ?? item?.description} className={control} /></Field>
+      <Field label="Included items"><textarea rows={7} name="included" placeholder={"Exterior included\nPre-wash\nContact wash"} defaultValue={(item?.included ?? template?.included)?.map(g => [g.title, ...g.items].join("\n")).join("\n\n")} className={control} /></Field>
+      <p className="text-xs text-[#aaa]">Use the first line for a heading, then one item per line. Separate groups with a blank line.</p>
+      <Field label="Category"><select name="category" defaultValue={item?.category ?? (defaultServiceSections[1].services.some(s => s.title === item?.name) ? "paint" : "detailing")} className={control}><option value="detailing">Detailing &amp; Cleaning</option><option value="paint">Paint Enhancement &amp; Correction</option></select></Field>
+    </>}
+    <Field label="Starting price (€)"><input required min="0" step="0.01" type="number" name="price" defaultValue={item?.price ?? 0} className={control} /></Field>
     <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="quote" defaultChecked={item?.quote} /> Price upon quote</label>
-    {type === "service" ? <Field label="Estimated duration"><input required name="duration" defaultValue={item?.duration} className={control} /></Field> :
+    <Field label="Duration in minutes"><input required min="0" max="10080" step="1" type="number" name="minutes" defaultValue={item?.durationMinutes ?? (item?.duration ? durationLabelMinutes(item.duration) : 0)} className={control} /></Field>
+    {type === "service" ? <Field label="Display duration"><input name="duration" defaultValue={item?.duration} className={control} /></Field> :
       <fieldset className="space-y-2"><legend className="mb-2 text-sm text-[#bbb]">Compatible services</legend>
         {catalog.filter((c) => c.type === "service").map((c) => <label key={c.id} className="flex items-center gap-2 text-sm"><input type="checkbox" name="compatible" value={c.id} defaultChecked={item?.compatible.includes(c.id)} />{c.name}</label>)}
       </fieldset>}

@@ -76,7 +76,9 @@ export async function readWorkspace(db: Db) {
   const metadata = new Map<string, any>(meta.map((m) => [m.kind + ":" + m.entity_id, m.payload]));
   const catalog: CatalogItem[] = meta.filter((m) => m.kind === "catalog" && m.payload?.testingManaged).map((m) => ({
     id: m.entity_id, type: m.payload.type, name: m.payload.name, description: m.payload.description ?? "",
-    price: Number(m.payload.price ?? 0), duration: m.payload.duration ?? "", enabled: !!m.payload.enabled,
+    price: Number(m.payload.price ?? 0), duration: m.payload.duration ?? "", durationMinutes: m.payload.durationMinutes,
+    bookingDescription: m.payload.bookingDescription, detailDescription: m.payload.detailDescription,
+    included: m.payload.included, category: m.payload.category, enabled: !!m.payload.enabled,
     compatible: m.payload.compatible ?? [], quote: !!m.payload.quote, sortOrder: m.payload.sortOrder,
   })).sort((a, b) => (a.sortOrder ?? 9999) - (b.sortOrder ?? 9999));
   const clients = customers.map((c) => {
@@ -148,6 +150,10 @@ const clientSchema = z.object({ nameAliases: z.array(z.string().max(200)).max(10
   vehicle: z.string().max(200), profession: z.string().max(200).optional(), vehicles: z.array(vehicleSchema).max(100).optional() });
 const catalogSchema = z.object({ id: z.string().min(1), type: z.enum(["service", "addon"]), name: z.string().min(1).max(200),
   description: z.string().max(5000), price: z.number().nonnegative().finite(), duration: z.string().max(100),
+  durationMinutes: z.number().int().min(0).max(10080).optional(),
+  bookingDescription: z.string().max(5000).optional(), detailDescription: z.string().max(10000).optional(),
+  category: z.enum(["detailing", "paint"]).optional(),
+  included: z.array(z.object({ title: z.string().min(1).max(200), items: z.array(z.string().max(1000)).max(100) })).max(20).optional(),
   enabled: z.boolean(), compatible: z.array(z.string()).max(200), quote: z.boolean().optional(), sortOrder: z.number().optional() });
 const bookingSchema = z.object({ id: z.string().min(1), clientId: z.string(), clientName: z.string().trim().min(1).max(200).optional(), serviceId: z.string().optional(), service: z.string().min(1).max(200),
   addons: z.array(z.string()).max(100), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
@@ -211,7 +217,7 @@ export async function normalizeChanges(raw: unknown, db: Db) {
     }
     if (change.kind === "catalog") {
       const v = catalogSchema.parse(change.value);
-      return { ...change, value: { ...v, durationMinutes: durationFromLabel(v.duration) } };
+      return { ...change, value: { ...v, durationMinutes: v.durationMinutes ?? durationFromLabel(v.duration) } };
     }
     const v = bookingSchema.parse(change.value);
     const preferredAt = zonedTimeToUtc(v.date + "T" + v.time + ":00", studioZone);

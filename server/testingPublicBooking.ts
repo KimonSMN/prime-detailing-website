@@ -18,12 +18,13 @@ export async function publicCatalog(db: Db) {
   return {
     services: (services.data ?? []).filter((s) => extra.get(s.id)?.type === "service").sort((a,b) => (extra.get(a.id)?.sortOrder ?? 9999) - (extra.get(b.id)?.sortOrder ?? 9999)).map((s) => ({
       ...s, name: String(extra.get(s.id).name), base_price: Number(extra.get(s.id).price),
-      description: String(extra.get(s.id).description ?? ""), quote: !!extra.get(s.id).quote, active: true,
+      description: String(extra.get(s.id).bookingDescription ?? extra.get(s.id).description ?? ""),
+      duration: extra.get(s.id).duration, detailDescription: extra.get(s.id).detailDescription, included: extra.get(s.id).included, category: extra.get(s.id).category, quote: !!extra.get(s.id).quote, active: true,
     })),
     addons: (addons.data ?? []).filter((a) => extra.get(a.id)?.type === "addon").sort((a,b) => (extra.get(a.id)?.sortOrder ?? 9999) - (extra.get(b.id)?.sortOrder ?? 9999)).map((a) => ({
       ...a, name: String(extra.get(a.id).name), slug: a.slug?.replace(/^testing_/, ""),
-      base_price: Number(extra.get(a.id).price), description: String(extra.get(a.id).description ?? ""),
-      quote: !!extra.get(a.id).quote, compatible: (extra.get(a.id).compatible ?? []) as string[], active: true,
+      base_price: Number(extra.get(a.id).price), description: String(extra.get(a.id).bookingDescription ?? extra.get(a.id).description ?? ""),
+      bookingDescription: extra.get(a.id).bookingDescription, quote: !!extra.get(a.id).quote, compatible: (extra.get(a.id).compatible ?? []) as string[], active: true,
     })),
   };
 }

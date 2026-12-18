@@ -514,6 +514,11 @@ async function readWorkspace(db) {
     description: m.payload.description ?? "",
     price: Number(m.payload.price ?? 0),
     duration: m.payload.duration ?? "",
+    durationMinutes: m.payload.durationMinutes,
+    bookingDescription: m.payload.bookingDescription,
+    detailDescription: m.payload.detailDescription,
+    included: m.payload.included,
+    category: m.payload.category,
     enabled: !!m.payload.enabled,
     compatible: m.payload.compatible ?? [],
     quote: !!m.payload.quote,
@@ -647,6 +652,11 @@ var catalogSchema = z.object({
   description: z.string().max(5e3),
   price: z.number().nonnegative().finite(),
   duration: z.string().max(100),
+  durationMinutes: z.number().int().min(0).max(10080).optional(),
+  bookingDescription: z.string().max(5e3).optional(),
+  detailDescription: z.string().max(1e4).optional(),
+  category: z.enum(["detailing", "paint"]).optional(),
+  included: z.array(z.object({ title: z.string().min(1).max(200), items: z.array(z.string().max(1e3)).max(100) })).max(20).optional(),
   enabled: z.boolean(),
   compatible: z.array(z.string()).max(200),
   quote: z.boolean().optional(),
@@ -735,7 +745,7 @@ async function normalizeChanges(raw, db) {
     }
     if (change.kind === "catalog") {
       const v2 = catalogSchema.parse(change.value);
-      return { ...change, value: { ...v2, durationMinutes: durationFromLabel(v2.duration) } };
+      return { ...change, value: { ...v2, durationMinutes: v2.durationMinutes ?? durationFromLabel(v2.duration) } };
     }
     const v = bookingSchema.parse(change.value);
     const preferredAt = zonedTimeToUtc4(v.date + "T" + v.time + ":00", studioZone);

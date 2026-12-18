@@ -945,6 +945,7 @@ async function handler(req, res) {
       changes: z2.unknown().optional(),
       employee: employeeSchema.optional(),
       previousEmployee: employeeSchema.optional(),
+      deleteVehicle: z2.object({ clientId: z2.string().uuid(), vehicleId: z2.string().min(1).max(100) }).optional(),
       mergeVehicles: z2.object({
         clientId: z2.string().uuid(),
         vehicleIds: z2.array(z2.string().min(1).max(100)).min(2).max(100),
@@ -968,8 +969,16 @@ async function handler(req, res) {
         reentry: z2.boolean().optional()
       }).optional()
     }).parse(req.body);
-    if ([body.review, body.visibility, body.quickEntry, body.clientArchive, body.deleteCompleted, body.mergeVehicles, body.changes, body.employee].filter((v) => v !== void 0).length !== 1)
+    if ([body.review, body.visibility, body.quickEntry, body.clientArchive, body.deleteCompleted, body.mergeVehicles, body.deleteVehicle, body.changes, body.employee].filter((v) => v !== void 0).length !== 1)
       return res.status(400).json({ error: "Provide one update." });
+    if (body.deleteVehicle) {
+      if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
+      const { clientId, vehicleId } = body.deleteVehicle;
+      const { error } = await db.rpc("testing_delete_client_vehicle", { p_client_id: clientId, p_vehicle_id: vehicleId });
+      if (error?.message.includes("Vehicle not found")) return res.status(409).json({ error: "Vehicle changed. Refresh and try again." });
+      if (error) throw error;
+      return res.status(200).json({ ok: true });
+    }
     if (body.mergeVehicles) {
       if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
       const { clientId, vehicleIds, name } = body.mergeVehicles;

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { addDays, format, parseISO } from "date-fns";
-import { CalendarCheck, CalendarClock, ChevronRight, Phone, Plus, ShieldCheck } from "lucide-react";
+import { CalendarClock, ChevronRight, Phone, Plus, ShieldCheck } from "lucide-react";
 import { clientVehicles, makeId, type AdminClient, type AdminData, type ChangeCoating, type VehicleCoating } from "@/lib/testingAdminData";
 import { coatingDueDate, coatingPriority, coatingToday, coatingTypes, longevityInput, longevityLabel, parseLongevity } from "@/lib/vehicleCoatings";
 import { formatPhone } from "@/lib/clientContact";
@@ -23,18 +23,16 @@ function vehicleName(data: AdminData, clientId: string, vehicleId: string) {
   return client && clientVehicles(client).find(v => v.id === vehicleId)?.name || "Vehicle unavailable";
 }
 
-function CoatingEditor({ client, vehicleId, coating, onClose, onChange }: {
+function CoatingEditor({ client, vehicleId, coating, coatings = [], onSelect, onClose, onChange }: {
   client: AdminClient; vehicleId: string; coating?: VehicleCoating; onClose: () => void; onChange: ChangeCoating;
+  coatings?: VehicleCoating[]; onSelect?: (id: string) => void;
 }) {
   const initialType = coating?.coatingType ?? coatingTypes[0];
   const known = (coatingTypes as readonly string[]).includes(initialType);
   const [type, setType] = useState(known ? initialType : "Other");
   const [customType, setCustomType] = useState(known ? "" : initialType);
   const [applied, setApplied] = useState(coating?.appliedOn ?? coatingToday());
-  const [notes, setNotes] = useState(coating?.notes ?? "");
   const [longevity, setLongevity] = useState(() => longevityInput(coating?.longevityMinMonths, coating?.longevityMaxMonths));
-  const [event, setEvent] = useState<"contacted" | "maintained" | null>(null);
-  const [eventDate, setEventDate] = useState(coatingToday());
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -47,12 +45,12 @@ function CoatingEditor({ client, vehicleId, coating, onClose, onChange }: {
   }
   function submit(e: FormEvent) {
     e.preventDefault();
-    const coatingType = (type === "Other" ? customType : type).trim();
+    const coatingType = coating?.coatingType ?? (type === "Other" ? customType : type).trim();
     if (!coatingType || !applied) return;
     const duration = parseLongevity(longevity);
     if (!duration) { setError("Enter a valid longevity or leave it blank."); return; }
     void run({ action: coating ? "update" : "create", id: coating?.id ?? makeId(), clientId: client.id,
-      vehicleId, coatingType, appliedOn: applied, notes: notes.trim(), ...duration });
+      vehicleId, coatingType, appliedOn: applied, notes: coating?.notes ?? "", ...duration });
   }
   return <Modal title={coating ? "Coating details" : "Add ceramic coating"} onClose={onClose}>
     <p className="text-sm text-[#aaa]">{client.name} · {name}</p>
@@ -60,13 +58,18 @@ function CoatingEditor({ client, vehicleId, coating, onClose, onChange }: {
       <Phone size={14} /> {formatPhone(client.phone)}</a>}
     <div className="mb-5" />
     <form className="space-y-4" onSubmit={submit}>
-      <Field label="Coating area"><select className={control} value={type} onChange={e => setType(e.target.value)}>
+      {coating ? <Field label="Coatings"><select className={control} value={coating.id} onChange={e => {
+        const dirty = applied !== coating.appliedOn ||
+          JSON.stringify(longevity) !== JSON.stringify(longevityInput(coating.longevityMinMonths, coating.longevityMaxMonths));
+        if (!dirty || window.confirm("Discard unsaved changes to this coating?")) onSelect?.(e.target.value);
+      }}>
+        {coatings.map(c => <option key={c.id} value={c.id}>{c.coatingType} · {dateLabel(c.appliedOn)}</option>)}
+      </select></Field> : <Field label="Coating area"><select className={control} value={type} onChange={e => setType(e.target.value)}>
         {[...coatingTypes, "Other"].map(t => <option key={t}>{t}</option>)}
-      </select></Field>
-      {type === "Other" && <Field label="Coating name"><input required maxLength={100} value={customType} onChange={e => setCustomType(e.target.value)} className={control} /></Field>}
+      </select></Field>}
+      {!coating && type === "Other" && <Field label="Coating name"><input required maxLength={100} value={customType} onChange={e => setCustomType(e.target.value)} className={control} /></Field>}
       <Field label="Date applied"><input required type="date" min="1900-01-01" max={coating?.lastMaintainedOn ?? coatingToday()} value={applied} onChange={e => setApplied(e.target.value)} className={control} /></Field>
       <CoatingLongevityField value={longevity} onChange={setLongevity} />
-      <Field label="Notes (product, warranty, details)"><textarea rows={3} maxLength={5000} value={notes} onChange={e => setNotes(e.target.value)} className={control} /></Field>
       <div className="rounded-md border border-[#343b38] bg-[#18221d] p-3 text-sm text-[#bdd8c7]">
         Suggested maintenance · {dateLabel(coating?.lastMaintainedOn ? coating.nextDue : coatingDueDate(applied || coatingToday()))}
         <p className="mt-1 text-xs text-[#9cafa2]">Every 6 calendar months after application or the latest maintenance.</p>
@@ -74,26 +77,13 @@ function CoatingEditor({ client, vehicleId, coating, onClose, onChange }: {
       <button disabled={busy} className={primary}>{busy ? "Saving…" : "Save coating"}</button>
     </form>
     {coating && <div className="mt-5 space-y-3 border-t border-[#303030] pt-4">
-      <div className="flex flex-wrap gap-2">
-        <button disabled={busy} className={secondary} onClick={() => { setEvent("contacted"); setConfirmDelete(false); }}><Phone size={15} /> Log contact</button>
-        <button disabled={busy} className={secondary} onClick={() => { setEvent("maintained"); setConfirmDelete(false); }}><CalendarCheck size={15} /> Log maintenance</button>
-      </div>
-      {event && <form className="space-y-3 rounded-md bg-[#222] p-3" onSubmit={e => { e.preventDefault(); void run({ action: event, id: coating.id, date: eventDate }); }}>
-        <Field label={event === "contacted" ? "Contacted on" : "Maintenance completed on"}>
-          <input required type="date" min={event === "maintained" ? coating.lastMaintainedOn ?? coating.appliedOn : coating.appliedOn}
-            max={coatingToday()} value={eventDate} onChange={e => setEventDate(e.target.value)} className={control} />
-        </Field>
-        {event === "maintained" && <p className="text-xs text-[#aaa]">This starts the next six-month interval.</p>}
-        <div className="flex gap-2"><button disabled={busy} className={primary}>Save log</button><button type="button" className={secondary} onClick={() => setEvent(null)}>Cancel</button></div>
-      </form>}
-      <p className="text-xs text-[#aaa]">Last contact · {coating.lastContactedOn ? dateLabel(coating.lastContactedOn) : "Not logged"} · Last maintenance · {coating.lastMaintainedOn ? dateLabel(coating.lastMaintainedOn) : "Not logged"}</p>
       {!!coating.events.length && <details className="text-sm text-[#aaa]"><summary className="cursor-pointer">Activity history ({coating.events.length})</summary>
         {[...coating.events].reverse().map((entry, i) => <p key={i} className="mt-2">{entry.type === "contacted" ? "Contact logged" : "Maintenance completed"} · {dateLabel(entry.date)}</p>)}
       </details>}
       {confirmDelete ? <div className="rounded border border-red-500/30 p-3 text-sm"><p>Delete this coating and its activity history?</p>
         <div className="mt-2 flex gap-2"><button disabled={busy} className="rounded bg-red-700 px-3 py-2" onClick={() => void run({ action: "delete", id: coating.id })}>Confirm delete</button>
           <button className={secondary} onClick={() => setConfirmDelete(false)}>Cancel</button></div></div>
-        : <button className="text-xs text-red-400 hover:underline" onClick={() => { setConfirmDelete(true); setEvent(null); }}>Delete coating</button>}
+        : <button className="text-xs text-red-400 hover:underline" onClick={() => setConfirmDelete(true)}>Delete coating</button>}
     </div>}
     {error && <p role="alert" className="mt-3 text-sm text-red-400">{error}</p>}
   </Modal>;
@@ -114,6 +104,7 @@ export function VehicleCoatingList({ client, vehicleId, data, onChange }: {
       <span className="flex items-center gap-2"><DueBadge date={c.nextDue} /><span className="text-xs text-[#aaa]">{dateLabel(c.nextDue)}</span><ChevronRight size={14} /></span>
     </button>) : <p className="mt-2 text-xs text-[#999]">No coatings recorded.</p>}
     {editing && <CoatingEditor key={editing} client={client} vehicleId={vehicleId} coating={rows.find(c => c.id === editing)}
+      coatings={rows} onSelect={setEditing}
       onClose={() => setEditing(null)} onChange={onChange} />}
   </div>;
 }
@@ -159,6 +150,7 @@ export function CoatingsView({ data, onChange }: { data: AdminData; onChange: Ch
       {!rows.length && <div className={panel}><Empty>{all.length ? "No coatings match this view." : "Add a coating from a client’s vehicle profile to get started."}</Empty></div>}
     </div>
     {active && client && <CoatingEditor key={active.id} client={client} vehicleId={active.vehicleId} coating={active}
+      coatings={all.filter(c => c.clientId === active.clientId && c.vehicleId === active.vehicleId)} onSelect={setSelected}
       onClose={() => setSelected(null)} onChange={onChange} />}
   </>;
 }

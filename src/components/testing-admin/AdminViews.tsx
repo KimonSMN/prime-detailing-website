@@ -11,7 +11,7 @@ import { clientNameKey, formatPhone, phoneKey, matchingClients } from "@/lib/cli
 import { sections as defaultServiceSections } from "@/lib/testingServiceContent";
 import { durationLabelMinutes } from "@/lib/bookingSchedule";
 import { sortClients, type ClientSort } from "@/lib/clientSorting";
-import type { VehicleMerge } from "@/lib/vehicleNames";
+import type { VehicleDelete, VehicleMerge } from "@/lib/vehicleNames";
 import { athensDateKey, earningsProgression } from "@/lib/earningsProgression";
 
 type ViewProps = { data: AdminData; setData: Dispatch<SetStateAction<AdminData>> };
@@ -190,9 +190,10 @@ export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility,
   </>;
 }
 
-export function ClientsView({ data, setData, onClientArchive, onDeleteCompleted, onMergeVehicles, onChangeCoating }: ViewProps & {
+export function ClientsView({ data, setData, onClientArchive, onDeleteCompleted, onMergeVehicles, onDeleteVehicle, onChangeCoating }: ViewProps & {
   onClientArchive?: (action: ClientArchiveAction) => Promise<void>; onDeleteCompleted?: (id: string) => Promise<void>;
   onMergeVehicles?: VehicleMerge;
+  onDeleteVehicle?: VehicleDelete;
   onChangeCoating?: ChangeCoating;
 }) {
   const [search, setSearch] = useState("");
@@ -241,7 +242,7 @@ export function ClientsView({ data, setData, onClientArchive, onDeleteCompleted,
     {adding && <ClientEditor client={null} onClose={() => setAdding(false)} onSave={(client) => {
       setData((d) => ({ ...d, clients: [...d.clients, client] })); setAdding(false); setSelectedClient(client.id);
     }} />}
-    {selectedClient && <ClientProfileModal clientId={selectedClient} data={data} setData={setData} onClose={() => setSelectedClient(null)} onOpenBooking={setSelectedBooking} onMergeVehicles={onMergeVehicles} onChangeCoating={onChangeCoating} />}
+    {selectedClient && <ClientProfileModal clientId={selectedClient} data={data} setData={setData} onClose={() => setSelectedClient(null)} onOpenBooking={setSelectedBooking} onMergeVehicles={onMergeVehicles} onDeleteVehicle={onDeleteVehicle} onChangeCoating={onChangeCoating} />}
     {booking && <BookingDetailsModal booking={booking} data={data} setData={setData} onDeleteCompleted={onDeleteCompleted} onClose={() => setSelectedBooking(null)} />}
   </>;
 }

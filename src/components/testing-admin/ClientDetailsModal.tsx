@@ -4,7 +4,7 @@ import { Mail, Pencil, Phone, Plus, Trash2 } from "lucide-react";
 import { type AdminData, type AdminClient, type AdminVehicle, type AdminBooking, type ChangeCoating, bookingVehicle, clientVehicles, makeId, money, todayKey } from "@/lib/testingAdminData";
 import { control, Empty, Field, Modal, panel, primary, secondary } from "./AdminUI";
 import { formatPhone, phoneKey } from "@/lib/clientContact";
-import { normalizeVehicles, type VehicleMerge } from "@/lib/vehicleNames";
+import { normalizeVehicles, type VehicleDelete, type VehicleMerge } from "@/lib/vehicleNames";
 import { VehicleCoatingList } from "./VehicleCoatings";
 
 type UpdateData = Dispatch<SetStateAction<AdminData>>;
@@ -111,15 +111,18 @@ function MergeVehiclesForm({ clientId, vehicles, onMerge, onCancel }: {
   </form>;
 }
 
-export function ClientProfileModal({ clientId, data, setData, onClose, onOpenBooking, onMergeVehicles, onChangeCoating }: {
+export function ClientProfileModal({ clientId, data, setData, onClose, onOpenBooking, onMergeVehicles, onDeleteVehicle, onChangeCoating }: {
   clientId: string; data: AdminData; setData: UpdateData; onClose: () => void; onOpenBooking: (id: string) => void;
   onMergeVehicles?: VehicleMerge;
+  onDeleteVehicle?: VehicleDelete;
   onChangeCoating?: ChangeCoating;
 }) {
   const [editingClient, setEditingClient] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [editingVehicle, setEditingVehicle] = useState<string | null>(null);
   const [deletingVehicle, setDeletingVehicle] = useState<string | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const [mergingVehicles, setMergingVehicles] = useState(false);
   const client = data.clients.find((c) => c.id === clientId);
   if (!client) return null;
@@ -181,10 +184,8 @@ export function ClientProfileModal({ clientId, data, setData, onClose, onOpenBoo
       {vehicles.map((v) => <div key={v.id} className={card + " mt-3 p-3.5"}>
         <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-semibold">{v.name}</p>
           <p className={caption}>{[v.color && "Color: " + v.color, v.plate && "Plate: " + v.plate].filter(Boolean).join(" · ") || "No vehicle details"}</p></div>
-          <button disabled={(data.coatings ?? []).some(c => c.clientId === clientId && c.vehicleId === v.id)}
-            title={(data.coatings ?? []).some(c => c.clientId === clientId && c.vehicleId === v.id) ? "Remove or merge the coating records first" : undefined}
-            className={chip + " border-red-500/25 bg-red-500/10 text-red-400 disabled:cursor-not-allowed disabled:opacity-40"}
-            onClick={() => { setDeletingVehicle(v.id); setEditingVehicle(null); }}>Delete vehicle</button></div>
+          <button className={chip + " border-red-500/25 bg-red-500/10 text-red-400"}
+            onClick={() => { setDeletingVehicle(v.id); setEditingVehicle(null); setDeleteError(""); }}>Delete vehicle</button></div>
         <div className="mt-3 rounded-md border border-[#303030] bg-[#151616] p-2.5">
           <div className="flex items-center justify-between gap-2"><p className={caption}>Condition notes &amp; defects</p>
             <button className={chip} onClick={() => { setEditingVehicle(v.id); setDeletingVehicle(null); }}>Edit notes</button></div>
@@ -192,9 +193,22 @@ export function ClientProfileModal({ clientId, data, setData, onClose, onOpenBoo
         </div>
         {onChangeCoating && <VehicleCoatingList client={client} vehicleId={v.id} data={data} onChange={onChangeCoating} />}
         {editingVehicle === v.id && <VehicleForm vehicle={v} onCancel={() => setEditingVehicle(null)} onSave={(updated) => updateVehicles(vehicles.map((item) => item.id === v.id ? updated : item))} />}
-        {deletingVehicle === v.id && <div className="mt-3 flex flex-wrap items-center gap-3 text-sm"><span>Remove this vehicle from the client?</span>
-          <button className={secondary} onClick={() => updateVehicles(vehicles.filter((item) => item.id !== v.id))}>Confirm delete</button>
-          <button onClick={() => setDeletingVehicle(null)} className="text-[#aaa]">Cancel</button></div>}
+        {deletingVehicle === v.id && <div className="mt-3 space-y-3 rounded border border-red-500/30 p-3 text-sm">
+          <p>Remove this vehicle and its coating records? Booking history will be kept.</p>
+          {deleteError && <p role="alert" className="text-red-400">{deleteError}</p>}
+          <div className="flex gap-3"><button disabled={deleteBusy} className={secondary + " text-red-400"} onClick={async () => {
+            setDeleteBusy(true); setDeleteError("");
+            try {
+              if (onDeleteVehicle) await onDeleteVehicle(clientId, v.id);
+              else {
+                setData(d => ({ ...d, coatings: (d.coatings ?? []).filter(c => c.clientId !== clientId || c.vehicleId !== v.id) }));
+                updateVehicles(vehicles.filter(item => item.id !== v.id));
+              }
+              setDeletingVehicle(null);
+            } catch (e) { setDeleteError(e instanceof Error ? e.message : "Could not delete vehicle."); }
+            finally { setDeleteBusy(false); }
+          }}>Confirm delete</button>
+          <button disabled={deleteBusy} onClick={() => setDeletingVehicle(null)} className="text-[#aaa]">Cancel</button></div></div>}
       </div>)}
       {!vehicles.length && <Empty>No vehicles added.</Empty>}
       {editingVehicle === "new" && <VehicleForm vehicle={null} onCancel={() => setEditingVehicle(null)} onSave={(v) => updateVehicles([...vehicles, v])} />}

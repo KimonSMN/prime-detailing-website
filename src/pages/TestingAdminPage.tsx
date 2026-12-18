@@ -13,7 +13,7 @@ import DayBlocksView from "@/components/testing-admin/DayBlocksView";
 import { AdminTimeCorrections } from "@/components/testing-admin/AdminTimeCorrections";
 import { verifyHarisPassword } from "@/lib/testingEmployeeData";
 import { type ClientReviewAction } from "@/components/testing-admin/ClientReviewQueue";
-import type { VehicleMerge } from "@/lib/vehicleNames";
+import type { VehicleDelete, VehicleMerge } from "@/lib/vehicleNames";
 import { CoatingsView } from "@/components/testing-admin/VehicleCoatings";
 import { coatingToday, localCoatingChange } from "@/lib/vehicleCoatings";
 import { addDays, format, parseISO } from "date-fns";
@@ -81,7 +81,7 @@ function DemoWorkspace() {
 
 type DataSetter = React.Dispatch<React.SetStateAction<AdminData>>;
 type EmployeeSetter = React.Dispatch<React.SetStateAction<EmployeeData>>;
-function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onChangePassword, onReview, onQuickEntry, onVisibility, onClientArchive, onDeleteCompleted, onMergeVehicles, onChangeCoating }: {
+function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onChangePassword, onReview, onQuickEntry, onVisibility, onClientArchive, onDeleteCompleted, onMergeVehicles, onDeleteVehicle, onChangeCoating }: {
   role: Role; data: AdminData; setData: DataSetter; logout: () => void;
   employee?: EmployeeData; setEmployee?: EmployeeSetter; onChangePassword?: (current: string, next: string) => Promise<boolean>;
   onReview?: (action: ClientReviewAction, source: string, target: string) => Promise<void>;
@@ -90,6 +90,7 @@ function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onC
   onClientArchive?: (action: ClientArchiveAction) => Promise<void>;
   onDeleteCompleted?: (id: string) => Promise<void>;
   onMergeVehicles?: VehicleMerge;
+  onDeleteVehicle?: VehicleDelete;
   onChangeCoating?: ChangeCoating;
 }) {
   const [section, setSection] = useState<Section>("dashboard");
@@ -126,7 +127,7 @@ function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onC
               <span className="text-sm text-[#bbb]">{coatingDue} coating{coatingDue === 1 ? "" : "s"} overdue or due within 30 days</span></span></button>}
           <AdminTimeCorrections employee={employee} setEmployee={setEmployee} /></>}
         {section === "bookings" && <BookingsView data={data} setData={setData} onNew={() => navigate("new")} onQuickEntry={onQuickEntry} onVisibility={onVisibility} onDeleteCompleted={onDeleteCompleted} />}
-        {section === "clients" && <ClientsView data={data} setData={setData} onClientArchive={onClientArchive} onDeleteCompleted={onDeleteCompleted} onMergeVehicles={onMergeVehicles} onChangeCoating={changeCoating} />}
+        {section === "clients" && <ClientsView data={data} setData={setData} onClientArchive={onClientArchive} onDeleteCompleted={onDeleteCompleted} onMergeVehicles={onMergeVehicles} onDeleteVehicle={onDeleteVehicle} onChangeCoating={changeCoating} />}
         {section === "coatings" && <CoatingsView data={data} onChange={changeCoating} />}
         {section === "blocks" && <DayBlocksView />}
         {section === "catalog" && <CatalogView data={data} setData={setData} onReview={onReview} />}
@@ -277,6 +278,7 @@ function ConnectedWorkspace() {
         onQuickEntry={(quickEntry) => archiveRequest({ quickEntry })} onVisibility={(visibility) => archiveRequest({ visibility })}
         onClientArchive={(clientArchive) => archiveRequest({ clientArchive })} onDeleteCompleted={(deleteCompleted) => archiveRequest({ deleteCompleted })}
         onMergeVehicles={(clientId, vehicleIds, name) => archiveRequest({ mergeVehicles: { clientId, vehicleIds, name } })}
+        onDeleteVehicle={(clientId, vehicleId) => archiveRequest({ deleteVehicle: { clientId, vehicleId } })}
         onChangeCoating={(coating) => archiveRequest({ coating })}
         employee={snapshot.employee} setEmployee={setEmployee} onChangePassword={changePassword} /></div>
     </> : <main className="flex min-h-dvh items-center justify-center px-5 py-10"><div className={panel + " w-full max-w-sm p-7 sm:p-9"}>

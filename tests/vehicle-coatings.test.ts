@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { coatingDueDate, coatingPriority, coatingsForVisit, localCoatingChange, coatingProductInput, monthlyLongevityLabel, parseCoatingProduct } from "../src/lib/vehicleCoatings";
+import { activeCoatings, coatedVehicles, coatingExpiryDate, coatingDueDate, coatingPriority, coatingsForVisit, localCoatingChange, coatingProductInput, monthlyLongevityLabel, parseCoatingProduct } from "../src/lib/vehicleCoatings";
 import type { AdminBooking, AdminData, VehicleCoating } from "../src/lib/testingAdminData";
 
 test("maintenance uses six calendar months and clamps month ends", () => {
@@ -14,6 +14,21 @@ test("due status uses calendar dates and a 30-day window", () => {
   assert.equal(coatingPriority("2026-12-18", "2026-12-18"), "Due today");
   assert.equal(coatingPriority("2027-01-17", "2026-12-18"), "Due soon");
   assert.equal(coatingPriority("2027-01-18", "2026-12-18"), "Upcoming");
+});
+
+test("maintenance groups active coatings by vehicle and excludes expired reminders", () => {
+  const base: VehicleCoating = { id: "paint", clientId: "client", vehicleId: "car", coatingType: "Paint / exterior",
+    appliedOn: "2024-08-31", nextDue: "2025-02-28", notes: "", events: [], longevityMinMonths: 18 };
+  const glass = { ...base, id: "glass", coatingType: "Glass", longevityMinMonths: 24, nextDue: "2025-08-31" };
+  const other = { ...base, id: "other", vehicleId: "other", longevityMinMonths: null, nextDue: "2025-09-01" };
+  assert.equal(coatingExpiryDate(base), "2026-02-28");
+  assert.deepEqual(activeCoatings([base, glass], "2026-02-28").map(c => c.id), ["paint", "glass"]);
+  const groups = coatedVehicles([base, glass, other], "2026-03-01");
+  assert.equal(groups.length, 2);
+  assert.deepEqual(groups.find(v => v.vehicleId === "car")?.coatings.map(c => c.id), ["glass"]);
+  assert.equal(groups.find(v => v.vehicleId === "car")?.nextDue, "2025-08-31");
+  assert.equal(coatedVehicles([{ ...base, nextDue: "2026-03-01" }], "2026-01-01")[0].nextDue, null);
+  assert.equal(coatedVehicles([base, glass], "2026-09-01").length, 0);
 });
 
 test("coatings remain independent and maintenance advances only the selected coating", () => {

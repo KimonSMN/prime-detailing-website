@@ -2,10 +2,11 @@ import { useState, type FormEvent } from "react";
 import { addDays, format, parseISO } from "date-fns";
 import { CalendarClock, ChevronRight, Phone, Plus, ShieldCheck } from "lucide-react";
 import { clientVehicles, makeId, type AdminClient, type AdminData, type ChangeCoating, type ChangeCoatingPreset, type CoatingPreset, type VehicleCoating } from "@/lib/testingAdminData";
-import { coatingDueDate, coatingPriority, coatingToday, coatingTypes, coatingProductInput, monthlyLongevityLabel, parseCoatingProduct } from "@/lib/vehicleCoatings";
+import { activeCoatings, coatedVehicles, coatingDueDate, coatingExpiryDate, coatingPriority, coatingToday, coatingTypes, coatingProductInput, monthlyLongevityLabel, parseCoatingProduct } from "@/lib/vehicleCoatings";
 import { formatPhone } from "@/lib/clientContact";
 import { control, Empty, Field, heading, Modal, panel, primary, secondary } from "./AdminUI";
 import { CoatingProductField } from "./CoatingLongevityField";
+import { useCoatingToday } from "./useCoatingToday";
 
 const dateLabel = (date: string) => format(parseISO(date), "dd MMM yyyy");
 const statusStyle = {
@@ -94,7 +95,8 @@ export function VehicleCoatingList({ client, vehicleId, data, onChange }: {
   client: AdminClient; vehicleId: string; data: AdminData; onChange: ChangeCoating;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
-  const rows = (data.coatings ?? []).filter(c => c.clientId === client.id && c.vehicleId === vehicleId);
+  const today = useCoatingToday();
+  const rows = activeCoatings(data.coatings ?? [], today).filter(c => c.clientId === client.id && c.vehicleId === vehicleId);
   return <div className="mt-3 rounded-md border border-[#303030] bg-[#161717] p-3">
     <div className="flex items-center justify-between gap-2">
       <p className="flex items-center gap-2 text-xs font-semibold uppercase text-[#bbb]"><ShieldCheck size={15} /> Ceramic coatings</p>
@@ -163,46 +165,60 @@ export function CoatingsView({ data, onChange, onChangePreset }: { data: AdminDa
   const [filter, setFilter] = useState<"All" | "Needs attention" | "Upcoming">("All");
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<string | null>(null);
   const [managingPresets, setManagingPresets] = useState(false);
-  const today = coatingToday();
+  const today = useCoatingToday();
   const limit = format(addDays(parseISO(today), 30), "yyyy-MM-dd");
-  const all = [...(data.coatings ?? [])].sort((a, b) => a.nextDue.localeCompare(b.nextDue));
-  const overdue = all.filter(c => c.nextDue < today).length;
-  const soon = all.filter(c => c.nextDue >= today && c.nextDue <= limit).length;
-  const rows = all.filter(c => (filter === "All" || (filter === "Needs attention" ? c.nextDue <= limit : c.nextDue > limit)) &&
-    [data.clients.find(x => x.id === c.clientId)?.name ?? "", vehicleName(data, c.clientId, c.vehicleId), c.coatingType, c.productName ?? ""]
+  const all = coatedVehicles(data.coatings ?? [], today);
+  const overdue = all.filter(v => v.nextDue && v.nextDue < today).length;
+  const soon = all.filter(v => v.nextDue && v.nextDue >= today && v.nextDue <= limit).length;
+  const rows = all.filter(v => (filter === "All" || (filter === "Needs attention" ? v.nextDue && v.nextDue <= limit : v.nextDue && v.nextDue > limit)) &&
+    [data.clients.find(x => x.id === v.clientId)?.name ?? "", vehicleName(data, v.clientId, v.vehicleId),
+      ...v.coatings.flatMap(c => [c.coatingType, c.productName ?? ""])]
       .join(" ").toLowerCase().includes(search.toLowerCase()));
-  const active = all.find(c => c.id === selected);
+  const active = all.flatMap(v => v.coatings).find(c => c.id === selected);
   const client = active && data.clients.find(c => c.id === active.clientId);
   return <>
     <div className="flex flex-wrap items-center justify-between gap-3"><h1 className={heading}>Coating maintenance</h1>
       <button className={secondary} onClick={() => setManagingPresets(true)}>Manage coating presets</button></div>
-    <p className="mt-2 text-sm text-[#aaa]">Track ceramic coatings and contact clients before their next maintenance.</p>
+    <p className="mt-2 text-sm text-[#aaa]">Maintenance by vehicle, using the earliest active coating reminder.</p>
     <div className="mt-6 grid gap-3 sm:grid-cols-3">
-      {[["Overdue", overdue, "text-red-300"], ["Due within 30 days", soon, "text-amber-300"], ["Total coatings", all.length, "text-white"]].map(([label, count, color]) =>
+      {[["Vehicles overdue", overdue, "text-red-300"], ["Due within 30 days", soon, "text-amber-300"], ["Coated vehicles", all.length, "text-white"]].map(([label, count, color]) =>
         <div key={label} className={panel + " p-4"}><p className="text-xs text-[#aaa]">{label}</p><p className={"mt-2 text-3xl font-semibold " + color}>{count}</p></div>)}
     </div>
     <div className="mt-7 flex flex-wrap items-center gap-3">
       {(["Needs attention", "Upcoming", "All"] as const).map(f => <button key={f} onClick={() => setFilter(f)}
         className={filter === f ? primary : secondary}>{f}</button>)}
-      <input aria-label="Search coatings" placeholder="Search client, vehicle or coating" value={search} onChange={e => setSearch(e.target.value)} className={control + " min-w-48 flex-1"} />
+      <input aria-label="Search coated vehicles" placeholder="Search client, vehicle or coating" value={search} onChange={e => setSearch(e.target.value)} className={control + " min-w-48 flex-1"} />
     </div>
     <div className="mt-4 space-y-3">
-      {rows.map(c => {
-        const owner = data.clients.find(x => x.id === c.clientId);
-        return <button key={c.id} onClick={() => setSelected(c.id)} className={panel + " grid w-full items-center gap-3 p-4 text-left hover:bg-[#242424] sm:grid-cols-[1.4fr_1fr_1fr_auto]"}>
-          <span><span className="block font-semibold">{owner?.name ?? "Client unavailable"}</span><span className="text-sm text-[#aaa]">{vehicleName(data, c.clientId, c.vehicleId)}</span></span>
-          <span><span className="block text-sm">{c.productName || c.coatingType}{c.productName ? " · " + c.coatingType : ""}</span><span className="block text-xs text-[#aaa]">Applied {dateLabel(c.appliedOn)}</span>
-            <span className="block text-xs text-[#aaa]">Longevity {monthlyLongevityLabel(c.longevityMinMonths)}</span></span>
-          <span><span className="flex items-center gap-1.5 text-xs text-[#aaa]"><CalendarClock size={14} /> Suggested maintenance</span>
-            <span className="mt-1 block text-sm">{dateLabel(c.nextDue)}</span></span>
-          <span className="flex items-center gap-2"><DueBadge date={c.nextDue} /><ChevronRight size={16} className="text-[#aaa]" /></span>
-        </button>;
+      {rows.map(v => {
+        const key = JSON.stringify([v.clientId, v.vehicleId]);
+        const owner = data.clients.find(x => x.id === v.clientId);
+        const open = expanded === key;
+        return <div key={key} className={panel + " overflow-hidden"}>
+          <button aria-expanded={open} onClick={() => setExpanded(open ? null : key)} className="grid w-full items-center gap-3 p-4 text-left hover:bg-[#242424] sm:grid-cols-[1.4fr_1fr_1fr_auto]">
+            <span><span className="block font-semibold">{owner?.name ?? "Client unavailable"}</span><span className="text-sm text-[#aaa]">{vehicleName(data, v.clientId, v.vehicleId)}</span></span>
+            <span><span className="block text-sm">{v.coatings.length} active coating{v.coatings.length === 1 ? "" : "s"}</span>
+              <span className="block text-xs text-[#aaa]">{v.coatings.map(c => c.coatingType).join(" · ")}</span></span>
+            <span><span className="flex items-center gap-1.5 text-xs text-[#aaa]"><CalendarClock size={14} /> Suggested maintenance</span>
+              <span className="mt-1 block text-sm">{v.nextDue ? dateLabel(v.nextDue) : "No reminder due before expiry"}</span></span>
+            <span className="flex items-center gap-2">{v.nextDue && <DueBadge date={v.nextDue} />}<ChevronRight size={16} className={"text-[#aaa] " + (open ? "rotate-90" : "")} /></span>
+          </button>
+          {open && <div className="space-y-2 border-t border-[#303030] p-4">
+            {v.coatings.map(c => <button key={c.id} onClick={() => setSelected(c.id)} className="flex w-full flex-wrap items-center justify-between gap-3 rounded border border-[#303030] bg-[#1c1d1d] p-3 text-left hover:bg-[#262727]">
+              <span><span className="block text-sm font-medium">{c.productName || c.coatingType}{c.productName ? " · " + c.coatingType : ""}</span>
+                <span className="text-xs text-[#aaa]">Applied {dateLabel(c.appliedOn)} · Longevity {monthlyLongevityLabel(c.longevityMinMonths)}</span></span>
+              <span className="flex items-center gap-2 text-xs text-[#aaa]">{coatingExpiryDate(c) && <>Expires {dateLabel(coatingExpiryDate(c)!)} · </>}
+                {(!coatingExpiryDate(c) || c.nextDue <= coatingExpiryDate(c)!) && <>Due {dateLabel(c.nextDue)}</>}<ChevronRight size={14} /></span>
+            </button>)}
+          </div>}
+        </div>;
       })}
-      {!rows.length && <div className={panel}><Empty>{all.length ? "No coatings match this view." : "Add a coating from a client’s vehicle profile to get started."}</Empty></div>}
+      {!rows.length && <div className={panel}><Empty>{all.length ? "No vehicles match this view." : "Add a coating from a client’s vehicle profile to get started."}</Empty></div>}
     </div>
     {active && client && <CoatingEditor key={active.id} client={client} vehicleId={active.vehicleId} coating={active}
-      coatings={all.filter(c => c.clientId === active.clientId && c.vehicleId === active.vehicleId)} presets={data.coatingPresets} onSelect={setSelected}
+      coatings={all.find(v => v.clientId === active.clientId && v.vehicleId === active.vehicleId)?.coatings ?? []} presets={data.coatingPresets} onSelect={setSelected}
       onClose={() => setSelected(null)} onChange={onChange} />}
     {managingPresets && <CoatingPresetsEditor presets={data.coatingPresets ?? []} onChange={onChangePreset} onClose={() => setManagingPresets(false)} />}
   </>;

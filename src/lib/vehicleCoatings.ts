@@ -21,6 +21,28 @@ export function coatingsForVisit(coatings: VehicleCoating[], booking: AdminBooki
     (!c.sourceBookingId && !!vehicleId && c.vehicleId === vehicleId && c.appliedOn === booking.date)));
 }
 export const coatingDueDate = (date: string) => format(addMonths(parseISO(date), 6), "yyyy-MM-dd");
+// Longevity runs from application, even when maintenance has been performed.
+export function coatingExpiryDate(coating: VehicleCoating): string | null {
+  const months = coating.longevityMinMonths;
+  return months && months > 0 ? format(addMonths(parseISO(coating.appliedOn), months), "yyyy-MM-dd") : null;
+}
+export function activeCoatings(coatings: VehicleCoating[], today: string): VehicleCoating[] {
+  return coatings.filter(c => { const expiry = coatingExpiryDate(c); return !expiry || expiry >= today; });
+}
+export type CoatedVehicle = { clientId: string; vehicleId: string; coatings: VehicleCoating[]; nextDue: string | null };
+export function coatedVehicles(coatings: VehicleCoating[], today: string): CoatedVehicle[] {
+  const groups = new Map<string, CoatedVehicle>();
+  for (const c of activeCoatings(coatings, today)) {
+    const key = JSON.stringify([c.clientId, c.vehicleId]);
+    const group = groups.get(key) ?? { clientId: c.clientId, vehicleId: c.vehicleId, coatings: [], nextDue: null };
+    group.coatings.push(c);
+    const expiry = coatingExpiryDate(c);
+    if ((!expiry || c.nextDue <= expiry) && (!group.nextDue || c.nextDue < group.nextDue)) group.nextDue = c.nextDue;
+    groups.set(key, group);
+  }
+  return [...groups.values()].sort((a, b) => (a.nextDue ?? "9999").localeCompare(b.nextDue ?? "9999") ||
+    a.clientId.localeCompare(b.clientId) || a.vehicleId.localeCompare(b.vehicleId));
+}
 export function coatingPriority(due: string, today: string): "Overdue" | "Due today" | "Due soon" | "Upcoming" {
   if (due < today) return "Overdue";
   if (due === today) return "Due today";

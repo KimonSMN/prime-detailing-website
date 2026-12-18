@@ -9,12 +9,18 @@ import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
 import { SpeedInsights } from "@vercel/speed-insights/react";
 import TopNavbar from "./components/TopNavbar";
 import { Hreflang } from "./components/Hreflang";
+import SiteNavigation from "./components/SiteNavigation";
+import SmoothScrollProvider from "./components/SmoothScrollProvider";
+import AdminTestingGate from "./components/AdminTestingGate";
 
 // Home stays eager
 import Index from "./pages/Index";
 import CoolServices from "./pages/CoolServices";
 
 // Route-split everything else
+const TestingHomePage = React.lazy(() => import("./pages/TestingHomePage"));
+const TestingServicesPage = React.lazy(() => import("./pages/TestingServicesPage"));
+const TestingBookingPage = React.lazy(() => import("./pages/TestingBookingPage"));
 const TestingAdminPage = React.lazy(() => import("./pages/TestingAdminPage"));
 const AdminBookings = React.lazy(() => import("./pages/AdminBookings"));
 const Booking = React.lazy(() => import("./pages/Booking"));
@@ -34,7 +40,7 @@ const queryClient = new QueryClient();
 
 function LegacyNavigation() {
   const { pathname } = useLocation();
-  return pathname.replace(/\/+$/, "") === "/testing-admin" ? null : <TopNavbar />;
+  return /^\/testing-(?:admin|home-page|services|booking|collection)\/*$/i.test(pathname) ? null : <TopNavbar />;
 }
 
 const App = () => {
@@ -45,6 +51,7 @@ const App = () => {
         <Sonner />
 
         <BrowserRouter>
+          <SmoothScrollProvider>
           <Hreflang />
           <LegacyNavigation />
 
@@ -53,6 +60,12 @@ const App = () => {
             <Routes>
               <Route path="/" element={<Index />} />
 
+              <Route element={<AdminTestingGate />}>
+                <Route path="/testing-home-page" element={<TestingHomePage />} />
+                <Route path="/testing-services" element={<TestingServicesPage />} />
+                <Route path="/testing-booking" element={<TestingBookingPage />} />
+                <Route path="/testing-collection" element={<div className="min-h-screen bg-[#0d0d0d] text-white"><SiteNavigation /><Gallery /></div>} />
+              </Route>
               <Route path="/admin" element={<AdminBookings />} />
               <Route path="/testing-admin" element={<TestingAdminPage />} />
               <Route path="/booking" element={<Booking />} />
@@ -74,6 +87,7 @@ const App = () => {
             </Routes>
           </Suspense>
           <SpeedInsights />
+          </SmoothScrollProvider>
         </BrowserRouter>
       </TooltipProvider>
     </QueryClientProvider>

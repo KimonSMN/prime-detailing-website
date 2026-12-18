@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState, useCallback } from "react";
+import { useEffect, useMemo, useState, useCallback, useRef } from "react";
 import { format } from "date-fns";
+import { zonedTimeToUtc } from "date-fns-tz";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -28,6 +29,7 @@ import { Helmet } from "react-helmet-async";
 import { Checkbox } from "@/components/ui/checkbox";
 import { getBookingStartTimes, isExtraStaffPeriod, scheduledAddonMinutes, scheduledServiceMinutes } from "@/lib/bookingDuration";
 import { cn } from "@/lib/utils";
+import { fetchBusyDays } from "@/lib/publicBookingAvailability";
 
 // OLD time selection UI
 import {
@@ -378,6 +380,8 @@ const Booking = () => {
   });
 
   const [dateObj, setDateObj] = useState<Date | undefined>(undefined);
+  const [availabilityDate, setAvailabilityDate] = useState("");
+  const availabilityRequest = useRef(0);
   const [unavailableTimes, setUnavailableTimes] = useState<Set<string>>(
     new Set(),
   );
@@ -427,7 +431,17 @@ const Booking = () => {
     return serviceMinutes + addonMinutes + sealantMinutes;
   }, [selectedService, selectedAddons, spraySealant]);
 
+  const getHoldMinutes = useCallback((date: string) => {
+    const includeSealant = spraySealant &&
+      qualifiesForChristmasOffer(selectedService?.name, date) &&
+      !selectedAddons.some((a) => a.slug === "spraySealant" || a.slug === "fullProtection");
+    return Number(selectedService?.duration_min ?? 0) +
+      selectedAddons.reduce((sum, a) => sum + Number(a.duration_min ?? 0), 0) +
+      (includeSealant ? Number(spraySealant.duration_min ?? 0) : 0);
+  }, [selectedService, selectedAddons, spraySealant]);
+
   const totalSelectedMinutes = getSelectedMinutes(formData.date);
+  const totalHoldMinutes = getHoldMinutes(formData.date);
 
   // --- price helpers ---
   const servicePrice = useMemo(
@@ -494,57 +508,18 @@ const Booking = () => {
       0,
     );
 
-    const [availResult, blocksResult] = await Promise.all([
-      supabase
-        .from("scheduled_booking_availability")
-        .select("preferred_at, status, total_minutes")
-        .gte("preferred_at", previousMonthStart.toISOString())
-        .lt("preferred_at", nextNextMonthStart.toISOString())
-        .returns<AvailabilityRow[]>(),
-      supabase
-        .from("admin_block")
-        .select("start_at, minutes")
-        .gte("start_at", previousMonthStart.toISOString())
-        .lt("start_at", nextNextMonthStart.toISOString())
-        .order("start_at", { ascending: true })
-        .returns<AdminBlockRow[]>(),
-    ]);
-
-    if (availResult.error) {
-      console.warn("calendar availability load error:", availResult.error);
+    let busyDays: Record<string, string[]>;
+    try {
+      busyDays = await fetchBusyDays(format(previousMonthStart, "yyyy-MM-dd"), format(nextNextMonthStart, "yyyy-MM-dd"));
+    } catch (error) {
+      console.warn("Calendar availability load failed:", error);
+      return;
     }
-    if (blocksResult.error) {
-      console.warn("calendar block load error:", blocksResult.error);
-    }
-
-    const blockedByDay = new Map<string, Set<string>>();
-
-    const ensureDay = (yyyyMmDd: string) => {
-      const existing = blockedByDay.get(yyyyMmDd);
-      if (existing) return existing;
-      const created = new Set<string>();
-      blockedByDay.set(yyyyMmDd, created);
-      return created;
-    };
-
-    const markRange = (startISO: string, minutes: number) => {
-      const start = new Date(startISO);
-      const day = ensureDay(dayKey(start));
-      addBlockedRange(day, startISO, Math.max(1, minutes));
-    };
-
-    for (const booking of availResult.data ?? []) {
-      const minutes = reservedBookingMinutes(booking);
-      if (minutes > 0) markRange(booking.preferred_at, minutes);
-    }
-
-    for (const block of blocksResult.data ?? []) {
-      markRange(block.start_at, Math.max(1, Number(block.minutes ?? 0)));
-    }
+    const blockedByDay = new Map(Object.entries(busyDays).map(([day, hours]) => [day, new Set(hours)]));
 
     const nextStatusMap: Record<string, DayStatus> = {};
     for (const [yyyyMmDd, blocked] of blockedByDay.entries()) {
-      const selectedMinutes = getSelectedMinutes(yyyyMmDd);
+      const selectedMinutes = getHoldMinutes(yyyyMmDd);
       const startTimes = getBookingStartTimes(yyyyMmDd, isMaintenanceSelected);
       if (selectedMinutes <= 0) {
         const blockedStarts = startTimes.filter((time) => blocked.has(time)).length;
@@ -590,7 +565,7 @@ const Booking = () => {
     }
 
     setDayStatusMap(nextStatusMap);
-  }, [isMaintenanceSelected, getSelectedMinutes]);
+  }, [isMaintenanceSelected, getHoldMinutes]);
 
   useEffect(() => {
     void loadCalendarMonthStatus(calendarMonth);
@@ -646,68 +621,38 @@ const Booking = () => {
   const loadAvailabilityForDate = useCallback(
     async (yyyyMmDd: string) => {
       if (!yyyyMmDd) {
+        availabilityRequest.current++;
+        setAvailabilityDate("");
         setUnavailableTimes(new Set());
         return;
       }
 
-      const { start, end } = localDayRange(yyyyMmDd);
-
-      const { data: avail, error: availErr } = await supabase
-        .from("scheduled_booking_availability")
-        .select("preferred_at, status, total_minutes")
-        .gte("preferred_at", start.toISOString())
-        .lt("preferred_at", end.toISOString())
-        .returns<AvailabilityRow[]>();
-
-      if (availErr) {
-        console.error("availability error:", availErr);
-        toast({
-          title: t(
-            "booking.toast.availabilityFailTitle",
-            "Couldn’t load availability",
-          ),
-          description: availErr.message,
-          variant: "destructive",
-        });
+      const request = ++availabilityRequest.current;
+      setAvailabilityDate("");
+      const { end } = localDayRange(yyyyMmDd);
+      try {
+        const days = await fetchBusyDays(yyyyMmDd, format(end, "yyyy-MM-dd"));
+        if (request !== availabilityRequest.current) return;
+        const blocked = new Set(days[yyyyMmDd] ?? []);
+        setUnavailableTimes(blocked);
+        setAvailabilityDate(yyyyMmDd);
+        setFormData((previous) => previous.date === yyyyMmDd && blocked.has(previous.time)
+          ? { ...previous, time: "" } : previous);
+      } catch (error) {
+        if (request !== availabilityRequest.current) return;
         setUnavailableTimes(new Set());
-        return;
-      }
-
-      const { data: blocks, error: blocksErr } = await supabase
-        .from("admin_block")
-        .select("start_at, minutes")
-        .gte("start_at", start.toISOString())
-        .lt("start_at", end.toISOString())
-        .order("start_at", { ascending: true })
-        .returns<AdminBlockRow[]>();
-
-      if (blocksErr) {
-        console.warn("admin_block fetch error:", blocksErr);
-      }
-
-      const blocked = new Set<string>();
-
-      for (const booking of avail ?? []) {
-        const minutes = reservedBookingMinutes(booking);
-        if (minutes > 0) addBlockedRange(blocked, booking.preferred_at, minutes);
-      }
-
-      for (const block of blocks ?? []) {
-        addBlockedRange(blocked, block.start_at, Math.max(1, Number(block.minutes ?? 0)));
-      }
-
-      setUnavailableTimes(blocked);
-
-      if (formData.time && blocked.has(formData.time)) {
-        setFormData((p) => ({ ...p, time: "" }));
+        toast({ title: t("booking.toast.availabilityFailTitle", "Couldn’t load availability"),
+          description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
       }
     },
-    [toast, t, formData.time],
+    [toast, t],
   );
 
   /* ---------------- availability (load when date changes) ---------------- */
   useEffect(() => {
     if (!formData.date) {
+      availabilityRequest.current++;
+      setAvailabilityDate("");
       setUnavailableTimes(new Set());
       return;
     }
@@ -716,8 +661,8 @@ const Booking = () => {
 
   /* ---------------- overlap check for the current selection ---------------- */
   const wouldOverlap = (startTimeHHmm: string) => {
-    if (!formData.date) return true;
-    const total = totalSelectedMinutes || 0;
+    if (!formData.date || availabilityDate !== formData.date) return true;
+    const total = totalHoldMinutes || 0;
     if (total <= 0) return false;
 
     const start = localDateTime(formData.date, startTimeHHmm);
@@ -736,11 +681,11 @@ const Booking = () => {
 
   const isSelectableTime = useCallback(
     (startTimeHHmm: string) => {
-      if (!formData.date) return false;
+      if (!formData.date || availabilityDate !== formData.date) return false;
       if (!availableTimes.includes(startTimeHHmm)) return false;
 
       const start = localDateTime(formData.date, startTimeHHmm);
-      const end = addWorkingDuration(start, totalSelectedMinutes);
+      const end = addWorkingDuration(start, totalHoldMinutes);
       const startMinutes = start.getHours() * 60 + start.getMinutes();
       const endMinutes = end.getHours() * 60 + end.getMinutes();
 
@@ -750,7 +695,7 @@ const Booking = () => {
         end.getDate() === start.getDate()
       );
     },
-    [availableTimes, formData.date, totalSelectedMinutes],
+    [availableTimes, availabilityDate, formData.date, totalHoldMinutes],
   );
 
   const estimatedCompletionTime = useMemo(() => {
@@ -822,9 +767,9 @@ const Booking = () => {
       return;
     }
 
-    const preferred_at = localDateTime(date, time);
+    const preferred_at = zonedTimeToUtc(date + "T" + time + ":00", "Europe/Athens");
 
-    if (preferred_at.getDay() === 0) {
+    if (localDateTime(date, time).getDay() === 0) {
       toast({
         title: t("booking.toast.sunday.title"),
         description: t("booking.toast.sunday.desc"),

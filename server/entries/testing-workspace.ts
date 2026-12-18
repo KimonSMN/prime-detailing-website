@@ -4,6 +4,8 @@ import { changeDayBlock, listDayBlocks } from "../testingDayBlocks";
 import { randomUUID } from "node:crypto";
 import { formatInTimeZone } from "date-fns-tz";
 import type { EmployeeData } from "../../src/lib/testingEmployeeData";
+import { isOwnerEmail } from "../../src/lib/bookingContact";
+import { phoneKey } from "../../src/lib/clientContact";
 import { notifyBooking } from "../testingNotifications";
 import { serverSupabase, workspaceIdentity } from "../testingWorkspaceAuth";
 import { employeeProjection, employeeSchema, normalizeChanges, readLegacyBookings, readWorkspace, validateEmployeeUpdate } from "../testingWorkspace";
@@ -75,6 +77,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(200).json({ dates: await listDayBlocks(db) });
     }
     const body = z.object({ changes: z.unknown().optional(), employee: employeeSchema.optional(), previousEmployee: employeeSchema.optional(),
+      mergeClients: z.object({ target: z.string().uuid(), sources: z.array(z.string().uuid()).min(1).max(99)
+        .refine(ids => new Set(ids).size === ids.length), name: z.string().trim().min(1).max(200),
+        email: z.union([z.string().trim().email().max(320), z.literal("")]), phone: z.string().max(100) }).optional(),
       deleteVehicle: z.object({ clientId: z.string().uuid(), vehicleId: z.string().min(1).max(100) }).optional(),
       mergeVehicles: z.object({ clientId: z.string().uuid(), vehicleIds: z.array(z.string().min(1).max(100)).min(2).max(100),
         name: z.string().trim().min(1).max(200) }).optional(),
@@ -86,8 +91,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         phone: z.string().trim().max(100), email: z.union([z.string().email().max(320), z.literal("")]),
         date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), price: z.number().finite().nonnegative(), tip: z.number().finite().nonnegative(),
         service: z.string().trim().max(200), serviceId: z.string().uuid().optional(), reentry: z.boolean().optional() }).optional() }).parse(req.body);
-    if ([body.review, body.visibility, body.quickEntry, body.clientArchive, body.deleteCompleted, body.mergeVehicles, body.deleteVehicle, body.changes, body.employee].filter((v) => v !== undefined).length !== 1)
+    if ([body.review, body.visibility, body.quickEntry, body.clientArchive, body.deleteCompleted, body.mergeClients, body.mergeVehicles, body.deleteVehicle, body.changes, body.employee].filter((v) => v !== undefined).length !== 1)
       return res.status(400).json({ error: "Provide one update." });
+    if (body.mergeClients) {
+      if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
+      const { target, sources, name, email, phone } = body.mergeClients;
+      if (isOwnerEmail(email) || (!email && !phoneKey(phone)))
+        return res.status(400).json({ error: "Choose a client email or phone. The owner email cannot be used." });
+      const { error } = await db.rpc("testing_merge_clients_selected", {
+        p_target: target, p_sources: sources, p_name: name, p_email: email, p_phone: phoneKey(phone),
+      });
+      if (error?.message.includes("Contact belongs to another client"))
+        return res.status(409).json({ error: "That contact belongs to another client. Include that profile or choose different details." });
+      if (error?.message.includes("Client selection changed"))
+        return res.status(409).json({ error: "The selected clients changed. Refresh and try again." });
+      if (error?.message.includes("Invalid merge details"))
+        return res.status(400).json({ error: "Check the name, email and phone before merging." });
+      if (error) throw error;
+      return res.status(200).json({ ok: true });
+    }
     if (body.deleteVehicle) {
       if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
       const { clientId, vehicleId } = body.deleteVehicle;

@@ -662,6 +662,14 @@ async function changeDayBlock(db, date, blocked) {
 import { randomUUID as randomUUID2 } from "node:crypto";
 import { formatInTimeZone as formatInTimeZone5 } from "date-fns-tz";
 
+// src/lib/clientContact.ts
+function phoneKey(value) {
+  let digits = (value ?? "").replace(/\D/g, "");
+  if (/^\s*(\+|00)/.test(value ?? "") && digits.length >= 11 && digits.length <= 15) digits = digits.slice(-10);
+  else if (digits.length === 12 && digits.startsWith("30")) digits = digits.slice(2);
+  return digits;
+}
+
 // server/testingNotifications.ts
 import { Resend } from "resend";
 import { formatInTimeZone as formatInTimeZone4, zonedTimeToUtc as zonedTimeToUtc5 } from "date-fns-tz";
@@ -986,6 +994,13 @@ async function handler(req, res) {
       changes: z2.unknown().optional(),
       employee: employeeSchema.optional(),
       previousEmployee: employeeSchema.optional(),
+      mergeClients: z2.object({
+        target: z2.string().uuid(),
+        sources: z2.array(z2.string().uuid()).min(1).max(99).refine((ids) => new Set(ids).size === ids.length),
+        name: z2.string().trim().min(1).max(200),
+        email: z2.union([z2.string().trim().email().max(320), z2.literal("")]),
+        phone: z2.string().max(100)
+      }).optional(),
       deleteVehicle: z2.object({ clientId: z2.string().uuid(), vehicleId: z2.string().min(1).max(100) }).optional(),
       mergeVehicles: z2.object({
         clientId: z2.string().uuid(),
@@ -1010,8 +1025,29 @@ async function handler(req, res) {
         reentry: z2.boolean().optional()
       }).optional()
     }).parse(req.body);
-    if ([body.review, body.visibility, body.quickEntry, body.clientArchive, body.deleteCompleted, body.mergeVehicles, body.deleteVehicle, body.changes, body.employee].filter((v) => v !== void 0).length !== 1)
+    if ([body.review, body.visibility, body.quickEntry, body.clientArchive, body.deleteCompleted, body.mergeClients, body.mergeVehicles, body.deleteVehicle, body.changes, body.employee].filter((v) => v !== void 0).length !== 1)
       return res.status(400).json({ error: "Provide one update." });
+    if (body.mergeClients) {
+      if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
+      const { target, sources, name, email, phone } = body.mergeClients;
+      if (isOwnerEmail(email) || !email && !phoneKey(phone))
+        return res.status(400).json({ error: "Choose a client email or phone. The owner email cannot be used." });
+      const { error } = await db.rpc("testing_merge_clients_selected", {
+        p_target: target,
+        p_sources: sources,
+        p_name: name,
+        p_email: email,
+        p_phone: phoneKey(phone)
+      });
+      if (error?.message.includes("Contact belongs to another client"))
+        return res.status(409).json({ error: "That contact belongs to another client. Include that profile or choose different details." });
+      if (error?.message.includes("Client selection changed"))
+        return res.status(409).json({ error: "The selected clients changed. Refresh and try again." });
+      if (error?.message.includes("Invalid merge details"))
+        return res.status(400).json({ error: "Check the name, email and phone before merging." });
+      if (error) throw error;
+      return res.status(200).json({ ok: true });
+    }
     if (body.deleteVehicle) {
       if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
       const { clientId, vehicleId } = body.deleteVehicle;

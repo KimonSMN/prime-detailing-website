@@ -8,6 +8,8 @@ import { ClientEditor, ClientProfileModal } from "./ClientDetailsModal";
 import { ArchiveEntryForm } from "./ArchiveEntryForm";
 import { BookingDetailsModal } from "./BookingDetailsModal";
 import { clientNameKey, formatPhone, phoneKey, matchingClients } from "@/lib/clientContact";
+import { mergeLocalClients, type MergeClients } from "@/lib/clientMerge";
+import { MergeClientsModal } from "./MergeClientsModal";
 import { sections as defaultServiceSections } from "@/lib/testingServiceContent";
 import { durationLabelMinutes } from "@/lib/bookingSchedule";
 import { sortClients, type ClientSort } from "@/lib/clientSorting";
@@ -190,11 +192,12 @@ export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility,
   </>;
 }
 
-export function ClientsView({ data, setData, onClientArchive, onDeleteCompleted, onMergeVehicles, onDeleteVehicle, onChangeCoating }: ViewProps & {
+export function ClientsView({ data, setData, onClientArchive, onDeleteCompleted, onMergeVehicles, onDeleteVehicle, onChangeCoating, onMergeClients }: ViewProps & {
   onClientArchive?: (action: ClientArchiveAction) => Promise<void>; onDeleteCompleted?: (id: string) => Promise<void>;
   onMergeVehicles?: VehicleMerge;
   onDeleteVehicle?: VehicleDelete;
   onChangeCoating?: ChangeCoating;
+  onMergeClients?: MergeClients;
 }) {
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<ClientSort>("name");
@@ -202,6 +205,7 @@ export function ClientsView({ data, setData, onClientArchive, onDeleteCompleted,
   const [adding, setAdding] = useState(false);
   const [selectedClient, setSelectedClient] = useState<string | null>(null);
   const [selectedBooking, setSelectedBooking] = useState<string | null>(null);
+  const [merging, setMerging] = useState<{ initialId?: string } | null>(null);
   const clients = data.clients.filter((client) => !client.deleted && !client.archived).map((client) => {
     const visits = data.bookings.filter((b) => b.clientId === client.id && b.status === "Completed" && !b.hidden).sort((a, b) => b.date.localeCompare(a.date));
     const revenue = visits.reduce((sum, b) => sum + b.price, 0);
@@ -226,6 +230,7 @@ export function ClientsView({ data, setData, onClientArchive, onDeleteCompleted,
         {direction === "asc" ? "Ascending ↑" : "Descending ↓"}
       </button>
       <button onClick={() => setAdding(true)} className={secondary}><Plus size={16} /> Add client</button>
+      <button onClick={() => setMerging({})} className={secondary}>Merge clients</button>
     </div>
     <div data-lenis-prevent="" aria-label="Client list" tabIndex={0}
       className={panel + " max-h-[max(240px,calc(100dvh-260px))] overflow-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:max-h-[max(240px,calc(100dvh-180px))]"}>
@@ -242,7 +247,10 @@ export function ClientsView({ data, setData, onClientArchive, onDeleteCompleted,
     {adding && <ClientEditor client={null} onClose={() => setAdding(false)} onSave={(client) => {
       setData((d) => ({ ...d, clients: [...d.clients, client] })); setAdding(false); setSelectedClient(client.id);
     }} />}
-    {selectedClient && <ClientProfileModal clientId={selectedClient} data={data} setData={setData} onClose={() => setSelectedClient(null)} onOpenBooking={setSelectedBooking} onMergeVehicles={onMergeVehicles} onDeleteVehicle={onDeleteVehicle} onChangeCoating={onChangeCoating} />}
+    {selectedClient && <ClientProfileModal clientId={selectedClient} data={data} setData={setData} onClose={() => setSelectedClient(null)} onOpenBooking={setSelectedBooking} onMergeClient={() => { setMerging({ initialId: selectedClient }); setSelectedClient(null); }} onMergeVehicles={onMergeVehicles} onDeleteVehicle={onDeleteVehicle} onChangeCoating={onChangeCoating} />}
+    {merging && <MergeClientsModal data={data} initialId={merging.initialId} onClose={() => setMerging(null)} onMerge={onMergeClients ?? (async selection => {
+      setData(d => mergeLocalClients(d, selection));
+    })} />}
     {booking && <BookingDetailsModal booking={booking} data={data} setData={setData} onDeleteCompleted={onDeleteCompleted} onClose={() => setSelectedBooking(null)} />}
   </>;
 }

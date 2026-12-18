@@ -14,6 +14,7 @@ import { AdminTimeCorrections } from "@/components/testing-admin/AdminTimeCorrec
 import { verifyHarisPassword } from "@/lib/testingEmployeeData";
 import { type ClientReviewAction } from "@/components/testing-admin/ClientReviewQueue";
 import type { VehicleDelete, VehicleMerge } from "@/lib/vehicleNames";
+import type { MergeClients } from "@/lib/clientMerge";
 import { CoatingsView } from "@/components/testing-admin/VehicleCoatings";
 import { coatedVehicles, localCoatingChange } from "@/lib/vehicleCoatings";
 import { useCoatingToday } from "@/components/testing-admin/useCoatingToday";
@@ -87,7 +88,7 @@ function DemoWorkspace() {
 
 type DataSetter = React.Dispatch<React.SetStateAction<AdminData>>;
 type EmployeeSetter = React.Dispatch<React.SetStateAction<EmployeeData>>;
-function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onChangePassword, onReview, onQuickEntry, onVisibility, onClientArchive, onDeleteCompleted, onMergeVehicles, onDeleteVehicle, onChangeCoating, onChangePreset }: {
+function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onChangePassword, onReview, onQuickEntry, onVisibility, onClientArchive, onDeleteCompleted, onMergeClients, onMergeVehicles, onDeleteVehicle, onChangeCoating, onChangePreset }: {
   role: Role; data: AdminData; setData: DataSetter; logout: () => void;
   employee?: EmployeeData; setEmployee?: EmployeeSetter; onChangePassword?: (current: string, next: string) => Promise<boolean>;
   onReview?: (action: ClientReviewAction, source: string, target: string) => Promise<void>;
@@ -96,6 +97,7 @@ function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onC
   onClientArchive?: (action: ClientArchiveAction) => Promise<void>;
   onDeleteCompleted?: (id: string) => Promise<void>;
   onMergeVehicles?: VehicleMerge;
+  onMergeClients?: MergeClients;
   onDeleteVehicle?: VehicleDelete;
   onChangeCoating?: ChangeCoating;
   onChangePreset: ChangeCoatingPreset;
@@ -134,7 +136,7 @@ function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onC
               <span className="text-sm text-[#bbb]">{coatingDue} vehicle{coatingDue === 1 ? "" : "s"} overdue or due within 30 days</span></span></button>}
           <AdminTimeCorrections employee={employee} setEmployee={setEmployee} /></>}
         {section === "bookings" && <BookingsView data={data} setData={setData} onNew={() => navigate("new")} onQuickEntry={onQuickEntry} onVisibility={onVisibility} onDeleteCompleted={onDeleteCompleted} />}
-        {section === "clients" && <ClientsView data={data} setData={setData} onClientArchive={onClientArchive} onDeleteCompleted={onDeleteCompleted} onMergeVehicles={onMergeVehicles} onDeleteVehicle={onDeleteVehicle} onChangeCoating={changeCoating} />}
+        {section === "clients" && <ClientsView data={data} setData={setData} onClientArchive={onClientArchive} onDeleteCompleted={onDeleteCompleted} onMergeClients={onMergeClients} onMergeVehicles={onMergeVehicles} onDeleteVehicle={onDeleteVehicle} onChangeCoating={changeCoating} />}
         {section === "coatings" && <CoatingsView data={data} onChange={changeCoating} onChangePreset={onChangePreset} />}
         {section === "blocks" && <DayBlocksView />}
         {section === "catalog" && <CatalogView data={data} setData={setData} onReview={onReview} />}
@@ -284,6 +286,7 @@ function ConnectedWorkspace() {
       <div aria-busy={saving} className={saving ? "pointer-events-none select-none" : ""}><WorkspaceView role={snapshot.role} data={snapshot.data} setData={setData} logout={logout} onReview={reviewClient}
         onQuickEntry={(quickEntry) => archiveRequest({ quickEntry })} onVisibility={(visibility) => archiveRequest({ visibility })}
         onClientArchive={(clientArchive) => archiveRequest({ clientArchive })} onDeleteCompleted={(deleteCompleted) => archiveRequest({ deleteCompleted })}
+        onMergeClients={(mergeClients) => archiveRequest({ mergeClients })}
         onMergeVehicles={(clientId, vehicleIds, name) => archiveRequest({ mergeVehicles: { clientId, vehicleIds, name } })}
         onDeleteVehicle={(clientId, vehicleId) => archiveRequest({ deleteVehicle: { clientId, vehicleId } })}
         onChangeCoating={(coating) => archiveRequest({ coating })}

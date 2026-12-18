@@ -111,8 +111,9 @@ function MergeVehiclesForm({ clientId, vehicles, onMerge, onCancel }: {
   </form>;
 }
 
-export function ClientProfileModal({ clientId, data, setData, onClose, onOpenBooking, onMergeVehicles, onDeleteVehicle, onChangeCoating }: {
+export function ClientProfileModal({ clientId, data, setData, onClose, onOpenBooking, onMergeClient, onMergeVehicles, onDeleteVehicle, onChangeCoating }: {
   clientId: string; data: AdminData; setData: UpdateData; onClose: () => void; onOpenBooking: (id: string) => void;
+  onMergeClient?: () => void;
   onMergeVehicles?: VehicleMerge;
   onDeleteVehicle?: VehicleDelete;
   onChangeCoating?: ChangeCoating;
@@ -147,6 +148,7 @@ export function ClientProfileModal({ clientId, data, setData, onClose, onOpenBoo
     <Modal title={client.name} size="wide" hideScrollbar onClose={onClose}>
       <Contact client={client} onEdit={() => { setEditingClient(true); setConfirmDelete(false); }}
         onDelete={() => { setConfirmDelete(true); setEditingClient(false); }} />
+      {onMergeClient && <button type="button" className={chip + " mt-2"} onClick={onMergeClient}>Merge with another client</button>}
       {confirmDelete && <div role="alert" className="mt-4 rounded-md border border-red-500/30 bg-red-500/10 p-4">
         <h3 className="font-semibold text-red-300">Delete {client.name}?</h3>
         <p className="mt-2 text-sm text-[#ccc]">{bookingCount

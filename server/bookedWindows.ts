@@ -58,7 +58,10 @@ export async function readBookedWindows(db: Db, before: string): Promise<BookedW
     const start = new Date(booking.preferred_at).getTime();
     const payload = metadata.get(booking.id);
     const storedEnd = Date.parse(payload?.occupiedUntil ?? "");
-    const nominal = Number(payload?.estimatedMinutes) || (serviceMinutes.get(booking.id) ?? 0) + (addonMinutes.get(booking.id) ?? 0);
+    // A recorded zero is intentional and must not fall back to a one-minute hold.
+    if (payload?.estimatedMinutes === 0 && storedEnd === start) return [];
+    const nominal = payload?.estimatedMinutes != null ? Number(payload.estimatedMinutes)
+      : (serviceMinutes.get(booking.id) ?? 0) + (addonMinutes.get(booking.id) ?? 0);
     const date = formatInTimeZone(booking.preferred_at, "Europe/Athens", "yyyy-MM-dd");
     const time = formatInTimeZone(booking.preferred_at, "Europe/Athens", "HH:mm");
     let nominalEnd = start;
@@ -70,6 +73,7 @@ export async function readBookedWindows(db: Db, before: string): Promise<BookedW
     const legacy = legacyMinutes.get(start + ":" + booking.status);
     if (legacy) return [{ start, end: Math.max(start + legacy * 60000, nominalEnd) }];
     if (nominalEnd > start) return [{ start, end: nominalEnd }];
+    if (nominal === 0 && (payload?.estimatedMinutes === 0 || serviceMinutes.has(booking.id) || addonMinutes.has(booking.id))) return [];
     const minutes = Number(payload?.estimatedMinutes) || 1;
     try {
       const end = Date.parse(appointmentWindow(date, time, 0, [], minutes).occupiedUntil);

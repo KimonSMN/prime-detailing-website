@@ -23,12 +23,11 @@ function isExtraStaffPeriod(appointmentDate) {
   const date = typeof appointmentDate === "string" ? appointmentDate : athensDateKey(appointmentDate);
   return date >= "2026-12-07" && date <= "2026-12-31";
 }
-function scheduledServiceMinutes(minutes, extraStaff) {
-  return extraStaff ? Math.ceil(minutes / 120) * 60 : minutes;
+function scheduledServiceMinutes(minutes, _extraStaff) {
+  return Number.isFinite(minutes) ? Math.max(0, minutes) : 0;
 }
-function scheduledAddonMinutes(minutes, extraStaff, slug) {
-  if (slug === "engineBay" || slug === "headlightRestoration" || slug === "windowCoating") return minutes;
-  return extraStaff && minutes <= 60 ? 0 : scheduledServiceMinutes(minutes, extraStaff);
+function scheduledAddonMinutes(minutes, extraStaff, _slug) {
+  return scheduledServiceMinutes(minutes, extraStaff);
 }
 var morningBookingTimes = ["08:00", "09:00", "10:00", "11:00", "12:00", "13:00", "14:00"];
 var maintenanceBookingTimes = [...morningBookingTimes, "17:00"];
@@ -38,14 +37,17 @@ var extraStaffBookingTimes = [...maintenanceBookingTimes, "18:00", "19:00"];
 var zone = "Europe/Athens";
 function bookingWorkMinutes(date, serviceMinutes, addons) {
   const extra = isExtraStaffPeriod(date);
-  return Math.max(1, scheduledServiceMinutes(serviceMinutes, extra) + addons.reduce((sum, a) => sum + scheduledAddonMinutes(a.duration_min, extra, a.slug), 0));
+  return scheduledServiceMinutes(serviceMinutes, extra) + addons.reduce((sum, a) => sum + scheduledAddonMinutes(a.duration_min, extra, a.slug), 0);
 }
 function appointmentWindow(date, time, serviceMinutes, addons, overrideMinutes) {
   const start = zonedTimeToUtc(date + "T" + time + ":00", zone);
   if (!Number.isFinite(start.getTime()) || formatInTimeZone(start, zone, "yyyy-MM-dd HH:mm") !== date + " " + time) throw new Error("Invalid appointment date");
   const extra = isExtraStaffPeriod(date);
   let remaining = overrideMinutes ?? bookingWorkMinutes(date, serviceMinutes, addons);
-  if (!Number.isInteger(remaining) || remaining < 1) throw new Error("Invalid appointment duration");
+  if (!Number.isInteger(remaining) || remaining < 0) throw new Error("Invalid appointment duration");
+  if (remaining === 0) {
+    return { preferredAt: start.toISOString(), occupiedUntil: start.toISOString(), durationMinutes: 0, capacity: extra ? 2 : 1 };
+  }
   let day = date;
   let minute = Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
   for (let i = 0; i < 400; i++) {
@@ -122,7 +124,8 @@ async function readBookedWindows(db, before) {
     const start = new Date(booking.preferred_at).getTime();
     const payload = metadata.get(booking.id);
     const storedEnd = Date.parse(payload?.occupiedUntil ?? "");
-    const nominal = Number(payload?.estimatedMinutes) || (serviceMinutes.get(booking.id) ?? 0) + (addonMinutes.get(booking.id) ?? 0);
+    if (payload?.estimatedMinutes === 0 && storedEnd === start) return [];
+    const nominal = payload?.estimatedMinutes != null ? Number(payload.estimatedMinutes) : (serviceMinutes.get(booking.id) ?? 0) + (addonMinutes.get(booking.id) ?? 0);
     const date = formatInTimeZone2(booking.preferred_at, "Europe/Athens", "yyyy-MM-dd");
     const time = formatInTimeZone2(booking.preferred_at, "Europe/Athens", "HH:mm");
     let nominalEnd = start;
@@ -137,6 +140,7 @@ async function readBookedWindows(db, before) {
     const legacy = legacyMinutes.get(start + ":" + booking.status);
     if (legacy) return [{ start, end: Math.max(start + legacy * 6e4, nominalEnd) }];
     if (nominalEnd > start) return [{ start, end: nominalEnd }];
+    if (nominal === 0 && (payload?.estimatedMinutes === 0 || serviceMinutes.has(booking.id) || addonMinutes.has(booking.id))) return [];
     const minutes = Number(payload?.estimatedMinutes) || 1;
     try {
       const end = Date.parse(appointmentWindow(date, time, 0, [], minutes).occupiedUntil);

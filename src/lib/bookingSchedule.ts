@@ -28,15 +28,18 @@ export function bookingOverlapCount(current: CalendarBooking, bookings: Calendar
 }
 export function bookingWorkMinutes(date: string, serviceMinutes: number, addons: { duration_min: number; slug?: string }[]) {
   const extra = isExtraStaffPeriod(date);
-  return Math.max(1, scheduledServiceMinutes(serviceMinutes, extra) +
-    addons.reduce((sum, a) => sum + scheduledAddonMinutes(a.duration_min, extra, a.slug), 0));
+  return scheduledServiceMinutes(serviceMinutes, extra) +
+    addons.reduce((sum, a) => sum + scheduledAddonMinutes(a.duration_min, extra, a.slug), 0);
 }
 export function appointmentWindow(date: string, time: string, serviceMinutes: number, addons: { duration_min: number; slug?: string }[], overrideMinutes?: number) {
   const start = zonedTimeToUtc(date + "T" + time + ":00", zone);
   if (!Number.isFinite(start.getTime()) || formatInTimeZone(start, zone, "yyyy-MM-dd HH:mm") !== date + " " + time) throw new Error("Invalid appointment date");
   const extra = isExtraStaffPeriod(date);
   let remaining = overrideMinutes ?? bookingWorkMinutes(date, serviceMinutes, addons);
-  if (!Number.isInteger(remaining) || remaining < 1) throw new Error("Invalid appointment duration");
+  if (!Number.isInteger(remaining) || remaining < 0) throw new Error("Invalid appointment duration");
+  if (remaining === 0) {
+    return { preferredAt: start.toISOString(), occupiedUntil: start.toISOString(), durationMinutes: 0, capacity: extra ? 2 : 1 };
+  }
   let day = date;
   let minute = Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
   for (let i = 0; i < 400; i++) {

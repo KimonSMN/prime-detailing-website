@@ -18,15 +18,14 @@ export function isExtraStaffPeriod(appointmentDate: string | Date) {
   return date >= "2026-12-07" && date <= "2026-12-31";
 }
 
-export function scheduledServiceMinutes(minutes: number, extraStaff: boolean) {
-  return extraStaff ? Math.ceil(minutes / 120) * 60 : minutes;
+// Supabase durations are the actual minutes to reserve, including zero.
+export function scheduledServiceMinutes(minutes: number, _extraStaff: boolean) {
+  return Number.isFinite(minutes) ? Math.max(0, minutes) : 0;
 }
 
-export function scheduledAddonMinutes(minutes: number, extraStaff: boolean, slug: string | null | undefined) {
-  if (slug === "engineBay" || slug === "headlightRestoration" || slug === "windowCoating") return minutes;
-  return extraStaff && minutes <= 60 ? 0 : scheduledServiceMinutes(minutes, extraStaff);
+export function scheduledAddonMinutes(minutes: number, extraStaff: boolean, _slug: string | null | undefined) {
+  return scheduledServiceMinutes(minutes, extraStaff);
 }
-
 
 const morningBookingTimes = ["08:00", "09:00", "10:00", "11:00", "12:00", "13:00", "14:00"];
 const maintenanceBookingTimes = [...morningBookingTimes, "17:00"];

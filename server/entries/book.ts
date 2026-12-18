@@ -296,7 +296,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           quantity: selected.quantity };
       });
     }
-    const nominalMinutes = Math.max(1, requestedServiceDuration + nominalAddonMinutes);
+    const nominalMinutes = requestedServiceDuration + nominalAddonMinutes;
     const date = formatInTimeZone(appointment, "Europe/Athens", "yyyy-MM-dd");
     const time = formatInTimeZone(appointment, "Europe/Athens", "HH:mm");
     if (!Number.isFinite(appointment.getTime()) || appointment.getTime() <= Date.now() ||
@@ -330,7 +330,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         id: booking.id, clientId: customerId, serviceId, service: serviceName, addons: addonDetails.map((a) => a.id),
         addonDetails, linkedAddonDetails: addonDetails, servicePrice: serviceBasePrice ?? 0,
         price: (serviceBasePrice ?? 0) + addonDetails.reduce((sum, a) => sum + a.price, 0),
-        ...window, capacity: 1, estimatedMinutes: nominalMinutes, duration: String(nominalMinutes) + " minutes",
+        // The database assertion requires a positive validation interval. occupiedUntil
+        // and estimatedMinutes retain the actual duration, including zero.
+        ...window, durationMinutes: Math.max(1, window.durationMinutes), capacity: 1,
+        estimatedMinutes: nominalMinutes, duration: String(nominalMinutes) + " minutes",
         status: "Pending", vehicleName: vehicleInfo ?? null, notes: notes ?? "", receipt: false,
       },
     }] });

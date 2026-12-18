@@ -24,7 +24,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (!checkStart(date, time, service)) return { time, status: "unavailable" as const, booked: false };
       const window = bookingWindow(date, time, service, addons);
       const booked = isBookedAt(window.preferredAt, bookedWindows);
-      const { error } = await db.rpc("testing_workspace_assert_slot", { p_at: window.preferredAt, p_minutes: window.durationMinutes, p_capacity: window.capacity });
+      const { error } = await db.rpc("testing_workspace_assert_slot", { p_at: window.preferredAt, p_minutes: Math.max(1, window.durationMinutes), p_capacity: window.capacity });
       if (error && !/no longer available|studio block/.test(error.message)) throw error;
       return { time, status: error ? booked ? "booked" as const : "unavailable" as const : "available" as const, booked };
     }));

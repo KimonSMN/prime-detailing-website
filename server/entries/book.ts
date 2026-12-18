@@ -4,12 +4,12 @@ import { createClient } from "@supabase/supabase-js";
 import { Resend } from "resend";
 import { randomUUID } from "node:crypto";
 import { formatInTimeZone } from "date-fns-tz";
-import { appointmentWindow } from "../src/lib/bookingSchedule";
-import { readBookedWindows } from "../server/bookedWindows";
-import { overlapsWindows } from "../server/publicBookingAvailability";
-import { bookingConfirmationHtml } from "../server/bookingEmail";
-import { qualifiesForChristmasOffer } from "../src/lib/christmasOffer.js";
-import { getBookingStartTimes, isExtraStaffPeriod, scheduledAddonMinutes, scheduledServiceMinutes } from "../src/lib/bookingDuration.js";
+import { appointmentWindow } from "../../src/lib/bookingSchedule";
+import { readBookedWindows } from "../bookedWindows";
+import { overlapsWindows } from "../publicBookingAvailability";
+import { bookingConfirmationHtml } from "../bookingEmail";
+import { qualifiesForChristmasOffer } from "../../src/lib/christmasOffer.js";
+import { getBookingStartTimes, isExtraStaffPeriod, scheduledAddonMinutes, scheduledServiceMinutes } from "../../src/lib/bookingDuration.js";
 
 const SUPABASE_URL = process.env.SUPABASE_URL!;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;

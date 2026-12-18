@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { testingAuth, workspaceRequest } from "@/lib/testingBackend";
-import { type AdminData, type ChangeCoating, type QuickCompletedEntry, type BookingVisibilityAction, type ClientArchiveAction } from "@/lib/testingAdminData";
+import { type AdminData, type ChangeCoating, type ChangeCoatingPreset, type QuickCompletedEntry, type BookingVisibilityAction, type ClientArchiveAction } from "@/lib/testingAdminData";
 import { type EmployeeData } from "@/lib/testingEmployeeData";
 import { BarChart3, CalendarDays, Layers, LogOut, PlusCircle, ShieldCheck, Users } from "lucide-react";
 import { Helmet } from "react-helmet-async";
@@ -75,13 +75,18 @@ function DemoWorkspace() {
         </form>
         <p className="mt-5 text-xs text-[#999]">Testing only · Sign in as an admin or employee.</p>
       </div>
-    </main> : <WorkspaceView role={role} data={data} setData={setData} logout={logout} />}
+    </main> : <WorkspaceView role={role} data={data} setData={setData} logout={logout} onChangePreset={async action => {
+      setData(d => ({ ...d, coatingPresets: action.action === "delete"
+        ? (d.coatingPresets ?? []).filter(p => p.id !== action.id)
+        : [...(d.coatingPresets ?? []).filter(p => p.id !== action.id),
+          { id: action.id, name: action.name, longevityMonths: action.longevityMonths }] }));
+    }} />}
   </div>;
 }
 
 type DataSetter = React.Dispatch<React.SetStateAction<AdminData>>;
 type EmployeeSetter = React.Dispatch<React.SetStateAction<EmployeeData>>;
-function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onChangePassword, onReview, onQuickEntry, onVisibility, onClientArchive, onDeleteCompleted, onMergeVehicles, onDeleteVehicle, onChangeCoating }: {
+function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onChangePassword, onReview, onQuickEntry, onVisibility, onClientArchive, onDeleteCompleted, onMergeVehicles, onDeleteVehicle, onChangeCoating, onChangePreset }: {
   role: Role; data: AdminData; setData: DataSetter; logout: () => void;
   employee?: EmployeeData; setEmployee?: EmployeeSetter; onChangePassword?: (current: string, next: string) => Promise<boolean>;
   onReview?: (action: ClientReviewAction, source: string, target: string) => Promise<void>;
@@ -92,6 +97,7 @@ function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onC
   onMergeVehicles?: VehicleMerge;
   onDeleteVehicle?: VehicleDelete;
   onChangeCoating?: ChangeCoating;
+  onChangePreset: ChangeCoatingPreset;
 }) {
   const [section, setSection] = useState<Section>("dashboard");
   const today = coatingToday();
@@ -128,7 +134,7 @@ function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onC
           <AdminTimeCorrections employee={employee} setEmployee={setEmployee} /></>}
         {section === "bookings" && <BookingsView data={data} setData={setData} onNew={() => navigate("new")} onQuickEntry={onQuickEntry} onVisibility={onVisibility} onDeleteCompleted={onDeleteCompleted} />}
         {section === "clients" && <ClientsView data={data} setData={setData} onClientArchive={onClientArchive} onDeleteCompleted={onDeleteCompleted} onMergeVehicles={onMergeVehicles} onDeleteVehicle={onDeleteVehicle} onChangeCoating={changeCoating} />}
-        {section === "coatings" && <CoatingsView data={data} onChange={changeCoating} />}
+        {section === "coatings" && <CoatingsView data={data} onChange={changeCoating} onChangePreset={onChangePreset} />}
         {section === "blocks" && <DayBlocksView />}
         {section === "catalog" && <CatalogView data={data} setData={setData} onReview={onReview} />}
         {section === "new" && <AdminBookingFlow data={data} setData={setData} connected={Boolean(employee)} onDone={() => navigate("bookings")} />}
@@ -280,6 +286,7 @@ function ConnectedWorkspace() {
         onMergeVehicles={(clientId, vehicleIds, name) => archiveRequest({ mergeVehicles: { clientId, vehicleIds, name } })}
         onDeleteVehicle={(clientId, vehicleId) => archiveRequest({ deleteVehicle: { clientId, vehicleId } })}
         onChangeCoating={(coating) => archiveRequest({ coating })}
+        onChangePreset={(coatingPreset) => archiveRequest({ coatingPreset })}
         employee={snapshot.employee} setEmployee={setEmployee} onChangePassword={changePassword} /></div>
     </> : <main className="flex min-h-dvh items-center justify-center px-5 py-10"><div className={panel + " w-full max-w-sm p-7 sm:p-9"}>
       <p className="text-sm text-[#aaa]">Prime Detailing</p><h1 className="mt-2 text-3xl font-semibold">Workspace login</h1>

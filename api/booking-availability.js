@@ -200,7 +200,11 @@ var catalogSchema = z.object({
   sortOrder: z.number().optional()
 });
 var longevityMonths = z.number().int().min(1).max(1200).nullable();
-var coatingLongevitySchema = z.object({ longevityMinMonths: longevityMonths, longevityMaxMonths: longevityMonths }).refine((v) => v.longevityMaxMonths === null || v.longevityMinMonths !== null && v.longevityMaxMonths >= v.longevityMinMonths);
+var coatingLongevitySchema = z.object({
+  longevityMinMonths: longevityMonths,
+  longevityMaxMonths: longevityMonths,
+  productName: z.string().trim().min(1).max(100).nullable().optional()
+}).refine((v) => v.longevityMaxMonths === null || v.longevityMinMonths !== null && v.longevityMaxMonths >= v.longevityMinMonths);
 var bookingSchema = z.object({
   id: z.string().min(1),
   clientId: z.string(),

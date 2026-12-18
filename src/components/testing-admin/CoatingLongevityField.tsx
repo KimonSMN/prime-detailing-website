@@ -1,26 +1,22 @@
-import { type LongevityInput, parseLongevity } from "@/lib/vehicleCoatings";
+import { useId } from "react";
+import type { CoatingPreset } from "@/lib/testingAdminData";
+import type { CoatingProductInput } from "@/lib/vehicleCoatings";
 import { control, Field } from "./AdminUI";
 
-export function CoatingLongevityField({ value, onChange }: { value: LongevityInput; onChange: (value: LongevityInput) => void }) {
-  const valid = parseLongevity(value) !== undefined;
-  function changeUnit(unit: LongevityInput["unit"]) {
-    if (unit === value.unit) return;
-    const factor = unit === "years" ? 1 / 12 : 12;
-    const convert = (n: string) => n && Number.isFinite(Number(n)) ? String(Number((Number(n) * factor).toFixed(6))) : n;
-    onChange({ unit, min: convert(value.min), max: convert(value.max) });
-  }
-  return <fieldset className="space-y-2">
-    <legend className="mb-2 text-sm text-[#bbb]">Expected longevity (optional)</legend>
-    <div className="grid grid-cols-3 gap-2">
-      <Field label="Minimum"><input type="number" min="0" step="any" value={value.min}
-        onChange={e => onChange({ ...value, min: e.target.value })} className={control} placeholder="e.g. 2" /></Field>
-      <Field label="Maximum"><input type="number" min="0" step="any" value={value.max}
-        onChange={e => onChange({ ...value, max: e.target.value })} className={control} placeholder="Optional" /></Field>
-      <Field label="Unit"><select value={value.unit} onChange={e => changeUnit(e.target.value as LongevityInput["unit"])} className={control}>
-        <option value="years">Years</option><option value="months">Months</option>
-      </select></Field>
-    </div>
-    {!valid && <p role="alert" className="text-xs text-red-400">Enter a positive duration in whole months, with maximum at least minimum.</p>}
-    <p className="text-xs text-[#999]">Leave maximum blank for a single duration.</p>
-  </fieldset>;
+export function CoatingProductField({ value, onChange, presets = [] }: {
+  value: CoatingProductInput; onChange: (value: CoatingProductInput) => void; presets?: CoatingPreset[];
+}) {
+  const listId = useId();
+  const match = (name: string) => presets.find(p => p.name.trim().toLowerCase() === name.trim().toLowerCase());
+  return <div className="space-y-3">
+    <Field label="Coating name"><input maxLength={100} list={listId} value={value.name} placeholder="Choose or type a name"
+      onChange={e => {
+        const name = e.target.value, preset = match(name), previous = match(value.name);
+        onChange({ name, months: preset ? String(preset.longevityMonths) :
+          previous && value.months === String(previous.longevityMonths) ? "" : value.months });
+      }} className={control} /></Field>
+    <datalist id={listId}>{presets.map(p => <option key={p.id} value={p.name}>{p.longevityMonths} months</option>)}</datalist>
+    <Field label="Longevity (months)"><input type="number" min="1" max="1200" step="1" value={value.months}
+      placeholder="e.g. 36" onChange={e => onChange({ ...value, months: e.target.value })} className={control} /></Field>
+  </div>;
 }

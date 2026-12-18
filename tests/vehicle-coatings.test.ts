@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { coatingDueDate, coatingPriority, coatingsForVisit, localCoatingChange, emptyLongevity, longevityInput, longevityLabel, parseLongevity } from "../src/lib/vehicleCoatings";
+import { coatingDueDate, coatingPriority, coatingsForVisit, localCoatingChange, coatingProductInput, monthlyLongevityLabel, parseCoatingProduct } from "../src/lib/vehicleCoatings";
 import type { AdminBooking, AdminData, VehicleCoating } from "../src/lib/testingAdminData";
 
 test("maintenance uses six calendar months and clamps month ends", () => {
@@ -29,17 +29,17 @@ test("coatings remain independent and maintenance advances only the selected coa
   assert.equal(data.coatings?.[0].events.length, 2);
 });
 
-test("coating longevity supports single durations, ranges, and clearing", () => {
-  assert.deepEqual(parseLongevity(emptyLongevity()), { longevityMinMonths: null, longevityMaxMonths: null });
-  assert.deepEqual(parseLongevity({ min: "18", max: "", unit: "months" }), { longevityMinMonths: 18, longevityMaxMonths: null });
-  assert.deepEqual(parseLongevity({ min: "2", max: "5", unit: "years" }), { longevityMinMonths: 24, longevityMaxMonths: 60 });
-  assert.equal(parseLongevity({ min: "5", max: "2", unit: "years" }), undefined);
-  assert.equal(parseLongevity({ min: "", max: "2", unit: "years" }), undefined);
-  assert.equal(parseLongevity({ min: "0.5", max: "", unit: "months" }), undefined);
-  assert.deepEqual(longevityInput(24, 60), { min: "2", max: "5", unit: "years" });
-  assert.equal(longevityLabel(24, 60), "2–5 years");
-  assert.equal(longevityLabel(18), "18 months");
-  assert.equal(longevityLabel(12, 12), "1 year");
+test("coating longevity uses one month value and preserves existing ranges until edited", () => {
+  assert.deepEqual(parseCoatingProduct({ name: "", months: "" }), { productName: null, longevityMinMonths: null, longevityMaxMonths: null });
+  assert.deepEqual(parseCoatingProduct({ name: " Glass Pro ", months: "18" }), { productName: "Glass Pro", longevityMinMonths: 18, longevityMaxMonths: null });
+  assert.equal(parseCoatingProduct({ name: "", months: "1.5" }), undefined);
+  assert.equal(parseCoatingProduct({ name: "", months: "0" }), undefined);
+  const previous = { productName: "Paint Pro", longevityMinMonths: 24, longevityMaxMonths: 60 };
+  assert.deepEqual(coatingProductInput(previous), { name: "Paint Pro", months: "24" });
+  assert.equal(parseCoatingProduct(coatingProductInput(previous), previous)?.longevityMaxMonths, 60);
+  assert.equal(parseCoatingProduct({ name: "Paint Pro", months: "36" }, previous)?.longevityMaxMonths, null);
+  assert.equal(monthlyLongevityLabel(18), "18 months");
+  assert.equal(monthlyLongevityLabel(1), "1 month");
   const data = localCoatingChange({ clients: [], bookings: [], catalog: [] }, {
     action: "create", id: "paint", clientId: "client", vehicleId: "vehicle", coatingType: "Paint / exterior",
     appliedOn: "2026-01-15", notes: "", longevityMinMonths: 24, longevityMaxMonths: 60,

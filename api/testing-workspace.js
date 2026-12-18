@@ -274,7 +274,7 @@ async function readLegacyBookings(db) {
   });
 }
 async function readWorkspace(db) {
-  const [customers, bookings, services, addons, bs, ba, meta, contacts, imports, dismissals, hiddenBookings, archivedClients, unlinked, coatingRows] = await Promise.all([
+  const [customers, bookings, services, addons, bs, ba, meta, contacts, imports, dismissals, hiddenBookings, archivedClients, unlinked, coatingRows, presets] = await Promise.all([
     allRows(db, "customer", "id,full_name,email,phone"),
     allRows(db, "booking", "id,customer_id,preferred_at,status,vehicle_info,notes"),
     allRows(db, "service", "id,name,base_price,duration_min,active"),
@@ -288,7 +288,8 @@ async function readWorkspace(db) {
     allRows(db, "testing_hidden_bookings", "booking_id"),
     allRows(db, "testing_archived_clients", "client_id"),
     allRows(db, "testing_unlinked_bookings", "id,payload"),
-    allRows(db, "testing_vehicle_coatings", "id,client_id,vehicle_id,coating_type,applied_on,last_maintained_on,last_contacted_on,next_due,notes,events,source_booking_id,longevity_min_months,longevity_max_months")
+    allRows(db, "testing_vehicle_coatings", "id,client_id,vehicle_id,coating_type,applied_on,last_maintained_on,last_contacted_on,next_due,notes,events,source_booking_id,longevity_min_months,longevity_max_months,product_name"),
+    allRows(db, "testing_coating_presets", "id,name,longevity_months")
   ]);
   const archivedIds = new Set(archivedClients.map((row) => row.client_id));
   const hiddenIds = new Set(hiddenBookings.map((row) => row.booking_id));
@@ -406,9 +407,11 @@ async function readWorkspace(db) {
     events: c.events ?? [],
     sourceBookingId: c.source_booking_id,
     longevityMinMonths: c.longevity_min_months,
-    longevityMaxMonths: c.longevity_max_months
+    longevityMaxMonths: c.longevity_max_months,
+    productName: c.product_name
   }));
-  return { data: { clients, bookings: result, catalog, coatings, clientImportReviews, dismissedClientMatches }, employee };
+  const coatingPresets = presets.map((p) => ({ id: p.id, name: p.name, longevityMonths: p.longevity_months })).sort((a, b) => a.name.localeCompare(b.name));
+  return { data: { clients, bookings: result, catalog, coatings, coatingPresets, clientImportReviews, dismissedClientMatches }, employee };
 }
 function employeeProjection(data) {
   const bookings = data.bookings.filter((b) => !b.hidden && b.assignedTo && b.status !== "Pending");
@@ -464,7 +467,11 @@ var catalogSchema = z.object({
   sortOrder: z.number().optional()
 });
 var longevityMonths = z.number().int().min(1).max(1200).nullable();
-var coatingLongevitySchema = z.object({ longevityMinMonths: longevityMonths, longevityMaxMonths: longevityMonths }).refine((v) => v.longevityMaxMonths === null || v.longevityMinMonths !== null && v.longevityMaxMonths >= v.longevityMinMonths);
+var coatingLongevitySchema = z.object({
+  longevityMinMonths: longevityMonths,
+  longevityMaxMonths: longevityMonths,
+  productName: z.string().trim().min(1).max(100).nullable().optional()
+}).refine((v) => v.longevityMaxMonths === null || v.longevityMinMonths !== null && v.longevityMaxMonths >= v.longevityMinMonths);
 var bookingSchema = z.object({
   id: z.string().min(1),
   clientId: z.string(),
@@ -922,6 +929,7 @@ async function handler(req, res) {
           coatingType: z2.string().trim().min(1).max(100),
           appliedOn: date,
           notes: z2.string().max(5e3),
+          productName: z2.string().trim().min(1).max(100).nullable().optional(),
           longevityMinMonths: z2.number().int().min(1).max(1200).nullable().optional(),
           longevityMaxMonths: z2.number().int().min(1).max(1200).nullable().optional()
         }),
@@ -934,6 +942,25 @@ async function handler(req, res) {
       if (error?.message.includes("Coating not found")) return res.status(409).json({ error: "Coating changed. Refresh and try again." });
       if (error?.message.includes("Invalid coating") || error?.code === "22007" || error?.code === "22008")
         return res.status(400).json({ error: "Check the coating details and dates." });
+      if (error) throw error;
+      return res.status(200).json({ ok: true });
+    }
+    if (req.body?.coatingPreset !== void 0) {
+      if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
+      const preset = z2.discriminatedUnion("action", [
+        z2.object({
+          action: z2.literal("save"),
+          id: z2.string().uuid(),
+          name: z2.string().trim().min(1).max(100),
+          longevityMonths: z2.number().int().min(1).max(1200)
+        }),
+        z2.object({ action: z2.literal("delete"), id: z2.string().uuid() })
+      ]);
+      const parsed = z2.object({ coatingPreset: preset }).strict().safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "Enter a name and a valid longevity in months." });
+      const p = parsed.data.coatingPreset;
+      const { error } = p.action === "delete" ? await db.from("testing_coating_presets").delete().eq("id", p.id) : await db.from("testing_coating_presets").upsert({ id: p.id, name: p.name, longevity_months: p.longevityMonths, updated_at: (/* @__PURE__ */ new Date()).toISOString() });
+      if (error?.code === "23505") return res.status(409).json({ error: "A preset with this name already exists." });
       if (error) throw error;
       return res.status(200).json({ ok: true });
     }

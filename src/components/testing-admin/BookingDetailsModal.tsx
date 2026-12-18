@@ -4,8 +4,8 @@ import { Mail, Phone, Plus, Trash2 } from "lucide-react";
 import { appointmentWindow, bookingOverlapCount, durationLabelMinutes } from "@/lib/bookingSchedule";
 import { formatPhone } from "@/lib/clientContact";
 import { bookingClientName, bookingVehicle, clientVehicles, makeId, type AdminBooking, type AdminData, type BookingStatus } from "@/lib/testingAdminData";
-import { coatingTypes, coatingsForVisit, emptyLongevity, localCoatingChange, longevityInput, parseLongevity, type LongevityInput } from "@/lib/vehicleCoatings";
-import { CoatingLongevityField } from "./CoatingLongevityField";
+import { coatingTypes, coatingsForVisit, coatingProductInput, localCoatingChange, parseCoatingProduct, type CoatingProductInput } from "@/lib/vehicleCoatings";
+import { CoatingProductField } from "./CoatingLongevityField";
 import { control, Field, Modal, primary, secondary } from "./AdminUI";
 
 type Addon = { id: string; name: string; price: number };
@@ -39,8 +39,8 @@ export function BookingDetailsModal({ booking, data, setData, onClose, onDeleteC
   const needsCoating = draft.status === "Completed" && isCeramicApplication(draft.service) && !visitCoatings.length;
   const [logCoatings, setLogCoatings] = useState(isCeramicApplication(booking.service) && !visitCoatings.length);
   const [selectedCoatings, setSelectedCoatings] = useState<string[]>(() => recordedTypes.length ? recordedTypes : ["Paint / exterior"]);
-  const [longevityByType, setLongevityByType] = useState<Record<string, LongevityInput>>(() =>
-    Object.fromEntries(visitCoatings.map(c => [c.coatingType, longevityInput(c.longevityMinMonths, c.longevityMaxMonths)])));
+  const [productsByType, setProductsByType] = useState<Record<string, CoatingProductInput>>(() =>
+    Object.fromEntries(visitCoatings.map(c => [c.coatingType, coatingProductInput(c)])));
   const [error, setError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -82,9 +82,9 @@ export function BookingDetailsModal({ booking, data, setData, onClose, onDeleteC
     const coatingLongevity: NonNullable<AdminBooking["coatingLongevity"]> = {};
     if (shouldLog) {
       for (const type of selectedCoatings) {
-        const parsed = parseLongevity(longevityByType[type] ?? emptyLongevity());
-        if (!parsed) { setError("Enter a valid longevity for " + type + "."); return; }
-        if (parsed.longevityMinMonths !== null) coatingLongevity[type] = parsed;
+        const parsed = parseCoatingProduct(productsByType[type] ?? { name: "", months: "" }, visitCoatings.find(c => c.coatingType === type));
+        if (!parsed) { setError("Enter a whole number of months for " + type + "."); return; }
+        coatingLongevity[type] = parsed;
       }
     }
     if (!draft.service.trim()) { setError("Enter the service performed."); return; }
@@ -171,8 +171,8 @@ export function BookingDetailsModal({ booking, data, setData, onClose, onDeleteC
           </div></div>
           {selectedCoatings.map(type => <div key={type} className="space-y-2 rounded-md border border-[#303030] p-3">
             <p className="text-sm font-medium">{type}</p>
-            <CoatingLongevityField value={longevityByType[type] ?? emptyLongevity()}
-              onChange={value => setLongevityByType(current => ({ ...current, [type]: value }))} />
+            <CoatingProductField value={productsByType[type] ?? { name: "", months: "" }} presets={data.coatingPresets}
+              onChange={value => setProductsByType(current => ({ ...current, [type]: value }))} />
           </div>)}
           <p className="text-xs text-[#999]">Coatings use the completed visit date and appear on the vehicle with a six-month maintenance reminder.</p>
         </>}

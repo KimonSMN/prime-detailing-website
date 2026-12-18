@@ -1,11 +1,11 @@
 import { useState, type FormEvent } from "react";
 import { addDays, format, parseISO } from "date-fns";
 import { CalendarClock, ChevronRight, Phone, Plus, ShieldCheck } from "lucide-react";
-import { clientVehicles, makeId, type AdminClient, type AdminData, type ChangeCoating, type VehicleCoating } from "@/lib/testingAdminData";
-import { coatingDueDate, coatingPriority, coatingToday, coatingTypes, longevityInput, longevityLabel, parseLongevity } from "@/lib/vehicleCoatings";
+import { clientVehicles, makeId, type AdminClient, type AdminData, type ChangeCoating, type ChangeCoatingPreset, type CoatingPreset, type VehicleCoating } from "@/lib/testingAdminData";
+import { coatingDueDate, coatingPriority, coatingToday, coatingTypes, coatingProductInput, monthlyLongevityLabel, parseCoatingProduct } from "@/lib/vehicleCoatings";
 import { formatPhone } from "@/lib/clientContact";
 import { control, Empty, Field, heading, Modal, panel, primary, secondary } from "./AdminUI";
-import { CoatingLongevityField } from "./CoatingLongevityField";
+import { CoatingProductField } from "./CoatingLongevityField";
 
 const dateLabel = (date: string) => format(parseISO(date), "dd MMM yyyy");
 const statusStyle = {
@@ -23,16 +23,17 @@ function vehicleName(data: AdminData, clientId: string, vehicleId: string) {
   return client && clientVehicles(client).find(v => v.id === vehicleId)?.name || "Vehicle unavailable";
 }
 
-function CoatingEditor({ client, vehicleId, coating, coatings = [], onSelect, onClose, onChange }: {
+function CoatingEditor({ client, vehicleId, coating, coatings = [], presets = [], onSelect, onClose, onChange }: {
   client: AdminClient; vehicleId: string; coating?: VehicleCoating; onClose: () => void; onChange: ChangeCoating;
   coatings?: VehicleCoating[]; onSelect?: (id: string) => void;
+  presets?: CoatingPreset[];
 }) {
   const initialType = coating?.coatingType ?? coatingTypes[0];
   const known = (coatingTypes as readonly string[]).includes(initialType);
   const [type, setType] = useState(known ? initialType : "Other");
   const [customType, setCustomType] = useState(known ? "" : initialType);
   const [applied, setApplied] = useState(coating?.appliedOn ?? coatingToday());
-  const [longevity, setLongevity] = useState(() => longevityInput(coating?.longevityMinMonths, coating?.longevityMaxMonths));
+  const [product, setProduct] = useState(() => coatingProductInput(coating));
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -47,8 +48,8 @@ function CoatingEditor({ client, vehicleId, coating, coatings = [], onSelect, on
     e.preventDefault();
     const coatingType = coating?.coatingType ?? (type === "Other" ? customType : type).trim();
     if (!coatingType || !applied) return;
-    const duration = parseLongevity(longevity);
-    if (!duration) { setError("Enter a valid longevity or leave it blank."); return; }
+    const duration = parseCoatingProduct(product, coating);
+    if (!duration) { setError("Enter a whole number of months or leave longevity blank."); return; }
     void run({ action: coating ? "update" : "create", id: coating?.id ?? makeId(), clientId: client.id,
       vehicleId, coatingType, appliedOn: applied, notes: coating?.notes ?? "", ...duration });
   }
@@ -60,16 +61,16 @@ function CoatingEditor({ client, vehicleId, coating, coatings = [], onSelect, on
     <form className="space-y-4" onSubmit={submit}>
       {coating ? <Field label="Coatings"><select className={control} value={coating.id} onChange={e => {
         const dirty = applied !== coating.appliedOn ||
-          JSON.stringify(longevity) !== JSON.stringify(longevityInput(coating.longevityMinMonths, coating.longevityMaxMonths));
+          JSON.stringify(product) !== JSON.stringify(coatingProductInput(coating));
         if (!dirty || window.confirm("Discard unsaved changes to this coating?")) onSelect?.(e.target.value);
       }}>
-        {coatings.map(c => <option key={c.id} value={c.id}>{c.coatingType} · {dateLabel(c.appliedOn)}</option>)}
+        {coatings.map(c => <option key={c.id} value={c.id}>{c.productName || c.coatingType} · {dateLabel(c.appliedOn)}</option>)}
       </select></Field> : <Field label="Coating area"><select className={control} value={type} onChange={e => setType(e.target.value)}>
         {[...coatingTypes, "Other"].map(t => <option key={t}>{t}</option>)}
       </select></Field>}
       {!coating && type === "Other" && <Field label="Coating name"><input required maxLength={100} value={customType} onChange={e => setCustomType(e.target.value)} className={control} /></Field>}
       <Field label="Date applied"><input required type="date" min="1900-01-01" max={coating?.lastMaintainedOn ?? coatingToday()} value={applied} onChange={e => setApplied(e.target.value)} className={control} /></Field>
-      <CoatingLongevityField value={longevity} onChange={setLongevity} />
+      <CoatingProductField value={product} onChange={setProduct} presets={presets} />
       <div className="rounded-md border border-[#343b38] bg-[#18221d] p-3 text-sm text-[#bdd8c7]">
         Suggested maintenance · {dateLabel(coating?.lastMaintainedOn ? coating.nextDue : coatingDueDate(applied || coatingToday()))}
         <p className="mt-1 text-xs text-[#9cafa2]">Every 6 calendar months after application or the latest maintenance.</p>
@@ -100,31 +101,82 @@ export function VehicleCoatingList({ client, vehicleId, data, onChange }: {
       <button className={secondary + " px-2 py-1 text-xs"} onClick={() => setEditing("new")}><Plus size={13} /> Add coating</button>
     </div>
     {rows.length ? rows.map(c => <button key={c.id} onClick={() => setEditing(c.id)} className="mt-2 flex w-full flex-wrap items-center justify-between gap-2 rounded border border-[#303030] bg-[#1c1d1d] p-3 text-left hover:bg-[#262727]">
-      <span><span className="block text-sm font-medium">{c.coatingType}</span><span className="text-xs text-[#aaa]">Applied {dateLabel(c.appliedOn)} · Longevity {longevityLabel(c.longevityMinMonths, c.longevityMaxMonths)}</span></span>
+      <span><span className="block text-sm font-medium">{c.productName || c.coatingType}{c.productName ? " · " + c.coatingType : ""}</span><span className="text-xs text-[#aaa]">Applied {dateLabel(c.appliedOn)} · Longevity {monthlyLongevityLabel(c.longevityMinMonths)}</span></span>
       <span className="flex items-center gap-2"><DueBadge date={c.nextDue} /><span className="text-xs text-[#aaa]">{dateLabel(c.nextDue)}</span><ChevronRight size={14} /></span>
     </button>) : <p className="mt-2 text-xs text-[#999]">No coatings recorded.</p>}
     {editing && <CoatingEditor key={editing} client={client} vehicleId={vehicleId} coating={rows.find(c => c.id === editing)}
-      coatings={rows} onSelect={setEditing}
+      coatings={rows} presets={data.coatingPresets} onSelect={setEditing}
       onClose={() => setEditing(null)} onChange={onChange} />}
   </div>;
 }
 
-export function CoatingsView({ data, onChange }: { data: AdminData; onChange: ChangeCoating }) {
+function CoatingPresetsEditor({ presets, onChange, onClose }: {
+  presets: CoatingPreset[]; onChange: ChangeCoatingPreset; onClose: () => void;
+}) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const [months, setMonths] = useState("");
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  function edit(preset?: CoatingPreset) {
+    setEditing(preset?.id ?? "new"); setName(preset?.name ?? "");
+    setMonths(preset ? String(preset.longevityMonths) : ""); setError(""); setDeleting(null);
+  }
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    const longevityMonths = Number(months);
+    if (!name.trim() || !Number.isInteger(longevityMonths) || longevityMonths < 1 || longevityMonths > 1200) return;
+    setBusy(true); setError("");
+    try { await onChange({ action: "save", id: editing === "new" ? makeId() : editing!, name: name.trim(), longevityMonths }); setEditing(null); }
+    catch (e) { setError(e instanceof Error ? e.message : "Could not save preset."); }
+    finally { setBusy(false); }
+  }
+  async function remove(id: string) {
+    setBusy(true); setError("");
+    try { await onChange({ action: "delete", id }); setDeleting(null); if (editing === id) setEditing(null); }
+    catch (e) { setError(e instanceof Error ? e.message : "Could not delete preset."); }
+    finally { setBusy(false); }
+  }
+  return <Modal title="Coating presets" onClose={onClose}>
+    <p className="mb-4 text-sm text-[#aaa]">Save coating names and their usual longevity. Selecting a name on a vehicle fills in the months automatically.</p>
+    <button type="button" className={secondary} onClick={() => edit()}><Plus size={15} /> Add preset</button>
+    <div className="mt-4 space-y-2">{presets.map(p => <div key={p.id} className={panel + " flex flex-wrap items-center justify-between gap-2 p-3"}>
+      <span className="text-sm">{p.name} · {monthlyLongevityLabel(p.longevityMonths)}</span>
+      {deleting === p.id ? <span className="flex gap-2"><button disabled={busy} className={secondary + " text-red-400"} onClick={() => void remove(p.id)}>Confirm delete</button>
+        <button className={secondary} onClick={() => setDeleting(null)}>Cancel</button></span> :
+        <span className="flex gap-2"><button className={secondary} onClick={() => edit(p)}>Edit</button>
+          <button className={secondary + " text-red-400"} onClick={() => { setDeleting(p.id); setError(""); }}>Delete</button></span>}
+    </div>)}</div>
+    {!presets.length && !editing && <p className="mt-4 text-sm text-[#aaa]">No presets yet.</p>}
+    {editing && <form onSubmit={save} className={panel + " mt-4 space-y-3 p-4"}>
+      <Field label="Coating name"><input required maxLength={100} value={name} onChange={e => setName(e.target.value)} className={control} /></Field>
+      <Field label="Longevity (months)"><input required type="number" min="1" max="1200" step="1" value={months} onChange={e => setMonths(e.target.value)} className={control} /></Field>
+      <div className="flex gap-2"><button disabled={busy} className={primary}>Save preset</button>
+        <button type="button" className={secondary} onClick={() => setEditing(null)}>Cancel</button></div>
+    </form>}
+    {error && <p role="alert" className="mt-3 text-sm text-red-400">{error}</p>}
+  </Modal>;
+}
+
+export function CoatingsView({ data, onChange, onChangePreset }: { data: AdminData; onChange: ChangeCoating; onChangePreset: ChangeCoatingPreset }) {
   const [filter, setFilter] = useState<"All" | "Needs attention" | "Upcoming">("All");
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
+  const [managingPresets, setManagingPresets] = useState(false);
   const today = coatingToday();
   const limit = format(addDays(parseISO(today), 30), "yyyy-MM-dd");
   const all = [...(data.coatings ?? [])].sort((a, b) => a.nextDue.localeCompare(b.nextDue));
   const overdue = all.filter(c => c.nextDue < today).length;
   const soon = all.filter(c => c.nextDue >= today && c.nextDue <= limit).length;
   const rows = all.filter(c => (filter === "All" || (filter === "Needs attention" ? c.nextDue <= limit : c.nextDue > limit)) &&
-    [data.clients.find(x => x.id === c.clientId)?.name ?? "", vehicleName(data, c.clientId, c.vehicleId), c.coatingType]
+    [data.clients.find(x => x.id === c.clientId)?.name ?? "", vehicleName(data, c.clientId, c.vehicleId), c.coatingType, c.productName ?? ""]
       .join(" ").toLowerCase().includes(search.toLowerCase()));
   const active = all.find(c => c.id === selected);
   const client = active && data.clients.find(c => c.id === active.clientId);
   return <>
-    <h1 className={heading}>Coating maintenance</h1>
+    <div className="flex flex-wrap items-center justify-between gap-3"><h1 className={heading}>Coating maintenance</h1>
+      <button className={secondary} onClick={() => setManagingPresets(true)}>Manage coating presets</button></div>
     <p className="mt-2 text-sm text-[#aaa]">Track ceramic coatings and contact clients before their next maintenance.</p>
     <div className="mt-6 grid gap-3 sm:grid-cols-3">
       {[["Overdue", overdue, "text-red-300"], ["Due within 30 days", soon, "text-amber-300"], ["Total coatings", all.length, "text-white"]].map(([label, count, color]) =>
@@ -140,8 +192,8 @@ export function CoatingsView({ data, onChange }: { data: AdminData; onChange: Ch
         const owner = data.clients.find(x => x.id === c.clientId);
         return <button key={c.id} onClick={() => setSelected(c.id)} className={panel + " grid w-full items-center gap-3 p-4 text-left hover:bg-[#242424] sm:grid-cols-[1.4fr_1fr_1fr_auto]"}>
           <span><span className="block font-semibold">{owner?.name ?? "Client unavailable"}</span><span className="text-sm text-[#aaa]">{vehicleName(data, c.clientId, c.vehicleId)}</span></span>
-          <span><span className="block text-sm">{c.coatingType}</span><span className="block text-xs text-[#aaa]">Applied {dateLabel(c.appliedOn)}</span>
-            <span className="block text-xs text-[#aaa]">Longevity {longevityLabel(c.longevityMinMonths, c.longevityMaxMonths)}</span></span>
+          <span><span className="block text-sm">{c.productName || c.coatingType}{c.productName ? " · " + c.coatingType : ""}</span><span className="block text-xs text-[#aaa]">Applied {dateLabel(c.appliedOn)}</span>
+            <span className="block text-xs text-[#aaa]">Longevity {monthlyLongevityLabel(c.longevityMinMonths)}</span></span>
           <span><span className="flex items-center gap-1.5 text-xs text-[#aaa]"><CalendarClock size={14} /> Suggested maintenance</span>
             <span className="mt-1 block text-sm">{dateLabel(c.nextDue)}</span></span>
           <span className="flex items-center gap-2"><DueBadge date={c.nextDue} /><ChevronRight size={16} className="text-[#aaa]" /></span>
@@ -150,7 +202,8 @@ export function CoatingsView({ data, onChange }: { data: AdminData; onChange: Ch
       {!rows.length && <div className={panel}><Empty>{all.length ? "No coatings match this view." : "Add a coating from a client’s vehicle profile to get started."}</Empty></div>}
     </div>
     {active && client && <CoatingEditor key={active.id} client={client} vehicleId={active.vehicleId} coating={active}
-      coatings={all.filter(c => c.clientId === active.clientId && c.vehicleId === active.vehicleId)} onSelect={setSelected}
+      coatings={all.filter(c => c.clientId === active.clientId && c.vehicleId === active.vehicleId)} presets={data.coatingPresets} onSelect={setSelected}
       onClose={() => setSelected(null)} onChange={onChange} />}
+    {managingPresets && <CoatingPresetsEditor presets={data.coatingPresets ?? []} onChange={onChangePreset} onClose={() => setManagingPresets(false)} />}
   </>;
 }

@@ -34,6 +34,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const coating = z.discriminatedUnion("action", [
         z.object({ action: z.enum(["create", "update"]), id, clientId: id, vehicleId: z.string().min(1).max(100),
           coatingType: z.string().trim().min(1).max(100), appliedOn: date, notes: z.string().max(5000),
+          productName: z.string().trim().min(1).max(100).nullable().optional(),
           longevityMinMonths: z.number().int().min(1).max(1200).nullable().optional(),
           longevityMaxMonths: z.number().int().min(1).max(1200).nullable().optional() }),
         z.object({ action: z.literal("delete"), id }),
@@ -45,6 +46,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (error?.message.includes("Coating not found")) return res.status(409).json({ error: "Coating changed. Refresh and try again." });
       if (error?.message.includes("Invalid coating") || error?.code === "22007" || error?.code === "22008")
         return res.status(400).json({ error: "Check the coating details and dates." });
+      if (error) throw error;
+      return res.status(200).json({ ok: true });
+    }
+    if (req.body?.coatingPreset !== undefined) {
+      if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
+      const preset = z.discriminatedUnion("action", [
+        z.object({ action: z.literal("save"), id: z.string().uuid(), name: z.string().trim().min(1).max(100),
+          longevityMonths: z.number().int().min(1).max(1200) }),
+        z.object({ action: z.literal("delete"), id: z.string().uuid() }),
+      ]);
+      const parsed = z.object({ coatingPreset: preset }).strict().safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "Enter a name and a valid longevity in months." });
+      const p = parsed.data.coatingPreset;
+      const { error } = p.action === "delete"
+        ? await db.from("testing_coating_presets").delete().eq("id", p.id)
+        : await db.from("testing_coating_presets").upsert({ id: p.id, name: p.name, longevity_months: p.longevityMonths, updated_at: new Date().toISOString() });
+      if (error?.code === "23505") return res.status(409).json({ error: "A preset with this name already exists." });
       if (error) throw error;
       return res.status(200).json({ ok: true });
     }

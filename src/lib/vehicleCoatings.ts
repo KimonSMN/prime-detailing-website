@@ -4,36 +4,21 @@ import type { AdminBooking, AdminData, CoatingAction, VehicleCoating } from "./t
 
 export const coatingTypes = ["Paint / exterior", "Wheels", "Glass", "Trim", "Leather", "Fabric"] as const;
 export const coatingToday = () => athensDateKey(new Date());
+export type CoatingProductInput = { name: string; months: string };
+export const coatingProductInput = (coating?: { productName?: string | null; longevityMinMonths?: number | null }): CoatingProductInput =>
+  ({ name: coating?.productName ?? "", months: coating?.longevityMinMonths ? String(coating.longevityMinMonths) : "" });
+export function parseCoatingProduct(value: CoatingProductInput, previous?: { longevityMinMonths?: number | null; longevityMaxMonths?: number | null }) {
+  const name = value.name.trim();
+  const months = value.months === "" ? null : Number(value.months);
+  if (name.length > 100 || (months !== null && (!Number.isInteger(months) || months < 1 || months > 1200))) return undefined;
+  return { productName: name || null, longevityMinMonths: months,
+    // Keep an older range intact until its longevity is changed.
+    longevityMaxMonths: months === (previous?.longevityMinMonths ?? null) ? previous?.longevityMaxMonths ?? null : null };
+}
+export const monthlyLongevityLabel = (months?: number | null) => months ? months + (months === 1 ? " month" : " months") : "Not recorded";
 export function coatingsForVisit(coatings: VehicleCoating[], booking: AdminBooking, vehicleId?: string): VehicleCoating[] {
   return coatings.filter(c => c.clientId === booking.clientId && (c.sourceBookingId === booking.id ||
     (!c.sourceBookingId && !!vehicleId && c.vehicleId === vehicleId && c.appliedOn === booking.date)));
-}
-export type LongevityInput = { min: string; max: string; unit: "months" | "years" };
-export const emptyLongevity = (): LongevityInput => ({ min: "", max: "", unit: "years" });
-export function parseLongevity(input: LongevityInput): { longevityMinMonths: number | null; longevityMaxMonths: number | null } | undefined {
-  if (!input.min && !input.max) return { longevityMinMonths: null, longevityMaxMonths: null };
-  if (!input.min) return undefined;
-  const factor = input.unit === "years" ? 12 : 1;
-  const months = (value: string) => {
-    const raw = Number(value) * factor, rounded = Math.round(raw);
-    return Number.isFinite(raw) && Math.abs(raw - rounded) < 0.0001 && rounded >= 1 && rounded <= 1200 ? rounded : NaN;
-  };
-  const min = months(input.min), max = input.max ? months(input.max) : null;
-  if (!Number.isFinite(min) || (max !== null && (!Number.isFinite(max) || max < min))) return undefined;
-  return { longevityMinMonths: min, longevityMaxMonths: max === min ? null : max };
-}
-export function longevityInput(min?: number | null, max?: number | null): LongevityInput {
-  if (!min) return emptyLongevity();
-  const unit = min % 12 === 0 && (!max || max % 12 === 0) ? "years" : "months";
-  const factor = unit === "years" ? 12 : 1;
-  return { min: String(min / factor), max: max ? String(max / factor) : "", unit };
-}
-export function longevityLabel(min?: number | null, max?: number | null): string {
-  if (!min) return "Not recorded";
-  const years = min % 12 === 0 && (!max || max % 12 === 0);
-  const factor = years ? 12 : 1, start = min / factor, end = max ? max / factor : null;
-  const single = !end || end === start;
-  return (end && !single ? `${start}–${end}` : String(start)) + " " + (years ? (start === 1 && single ? "year" : "years") : (start === 1 && single ? "month" : "months"));
 }
 export const coatingDueDate = (date: string) => format(addMonths(parseISO(date), 6), "yyyy-MM-dd");
 export function coatingPriority(due: string, today: string): "Overdue" | "Due today" | "Due soon" | "Upcoming" {
@@ -50,7 +35,8 @@ export function localCoatingChange(data: AdminData, action: CoatingAction): Admi
       coatingType: action.coatingType, appliedOn: action.appliedOn, notes: action.notes, events: old?.events ?? [],
       nextDue: coatingDueDate(old?.lastMaintainedOn ?? action.appliedOn),
       longevityMinMonths: action.longevityMinMonths === undefined ? old?.longevityMinMonths : action.longevityMinMonths,
-      longevityMaxMonths: action.longevityMaxMonths === undefined ? old?.longevityMaxMonths : action.longevityMaxMonths };
+      longevityMaxMonths: action.longevityMaxMonths === undefined ? old?.longevityMaxMonths : action.longevityMaxMonths,
+      productName: action.productName === undefined ? old?.productName : action.productName };
     return { ...data, coatings: [...rows.filter(c => c.id !== row.id), row] };
   }
   if (!("date" in action)) return data;

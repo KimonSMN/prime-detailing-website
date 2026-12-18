@@ -26,12 +26,18 @@ export type VehicleCoating = {
   id: string; clientId: string; vehicleId: string; coatingType: string; appliedOn: string;
   lastMaintainedOn?: string | null; lastContactedOn?: string | null; nextDue: string; notes: string;
   sourceBookingId?: string | null;
+  productName?: string | null;
   longevityMinMonths?: number | null; longevityMaxMonths?: number | null;
   events: { type: "contacted" | "maintained"; date: string }[];
 };
+export type CoatingPreset = { id: string; name: string; longevityMonths: number };
+export type CoatingPresetAction =
+  | { action: "save"; id: string; name: string; longevityMonths: number }
+  | { action: "delete"; id: string };
+export type ChangeCoatingPreset = (action: CoatingPresetAction) => Promise<void>;
 export type CoatingAction =
   | { action: "create" | "update"; id: string; clientId: string; vehicleId: string; coatingType: string; appliedOn: string; notes: string;
-      longevityMinMonths?: number | null; longevityMaxMonths?: number | null }
+      longevityMinMonths?: number | null; longevityMaxMonths?: number | null; productName?: string | null }
   | { action: "delete"; id: string }
   | { action: "contacted" | "maintained"; id: string; date: string };
 export type ChangeCoating = (action: CoatingAction) => Promise<void>;
@@ -78,7 +84,7 @@ export type AdminBooking = {
   dateOnly?: boolean;
   addonDetails?: { id: string; name: string; price: number }[];
   coatingTypesToLog?: string[];
-  coatingLongevity?: Record<string, { longevityMinMonths: number | null; longevityMaxMonths: number | null }>;
+  coatingLongevity?: Record<string, { longevityMinMonths: number | null; longevityMaxMonths: number | null; productName?: string | null }>;
 };
 
 export function bookingClientName(data: AdminData, booking: AdminBooking): string {
@@ -89,6 +95,7 @@ export type AdminData = {
   bookings: AdminBooking[];
   catalog: CatalogItem[];
   coatings?: VehicleCoating[];
+  coatingPresets?: CoatingPreset[];
   clientImportReviews?: { id: string; name: string; email: string; phone: string; vehicle: string; plate: string; candidateIds: string[] }[];
   dismissedClientMatches?: [string, string][];
   employeeSamplesAdded?: boolean;

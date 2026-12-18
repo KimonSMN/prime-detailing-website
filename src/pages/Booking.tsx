@@ -432,17 +432,8 @@ const Booking = () => {
     return serviceMinutes + addonMinutes + sealantMinutes;
   }, [selectedService, selectedAddons, spraySealant]);
 
-  const getHoldMinutes = useCallback((date: string) => {
-    const includeSealant = spraySealant &&
-      qualifiesForChristmasOffer(selectedService?.name, date) &&
-      !selectedAddons.some((a) => a.slug === "spraySealant" || a.slug === "fullProtection");
-    return Number(selectedService?.duration_min ?? 0) +
-      selectedAddons.reduce((sum, a) => sum + Number(a.duration_min ?? 0), 0) +
-      (includeSealant ? Number(spraySealant.duration_min ?? 0) : 0);
-  }, [selectedService, selectedAddons, spraySealant]);
-
   const totalSelectedMinutes = getSelectedMinutes(formData.date);
-  const totalHoldMinutes = getHoldMinutes(formData.date);
+  const totalHoldMinutes = totalSelectedMinutes;
 
   // --- price helpers ---
   const servicePrice = useMemo(
@@ -520,7 +511,7 @@ const Booking = () => {
 
     const nextStatusMap: Record<string, DayStatus> = {};
     for (const [yyyyMmDd, blocked] of blockedByDay.entries()) {
-      const selectedMinutes = getHoldMinutes(yyyyMmDd);
+      const selectedMinutes = getSelectedMinutes(yyyyMmDd);
       const startTimes = getBookingStartTimes(yyyyMmDd, isMaintenanceSelected);
       if (selectedMinutes <= 0) {
         const blockedStarts = startTimes.filter((time) => blocked.has(time)).length;
@@ -566,7 +557,7 @@ const Booking = () => {
     }
 
     setDayStatusMap(nextStatusMap);
-  }, [isMaintenanceSelected, getHoldMinutes]);
+  }, [isMaintenanceSelected, getSelectedMinutes]);
 
   useEffect(() => {
     void loadCalendarMonthStatus(calendarMonth);
@@ -903,7 +894,7 @@ const Booking = () => {
 
   const fmtHours = (minutes: number | null) => {
     const m = Math.max(0, Number(minutes ?? 0) || 0);
-    if (!m) return "—";
+    if (!m) return "";
     const h = Math.floor(m / 60);
     const r = m % 60;
     if (h <= 0) return `${m} ${t("booking.minutes", "min")}`;
@@ -1104,8 +1095,9 @@ const Booking = () => {
                         <h3 className="font-semibold text-lg">{s.name}</h3>
                         <p className="text-sm text-muted-foreground mt-1">
                           {isPriceOnArrangementService
-                            ? `${arrangementPriceLabel} · ${t("booking.meta.approx")} ${fmtHours(s.duration_min)}`
-                            : `${t("booking.meta.from")} ${formatEuro(s.base_price)} · ${t("booking.meta.approx")} ${fmtHours(s.duration_min)}`}
+                            ? arrangementPriceLabel
+                            : `${t("booking.meta.from")} ${formatEuro(s.base_price)}`}
+                          {fmtHours(s.duration_min) && ` · ${t("booking.meta.approx")} ${fmtHours(s.duration_min)}`}
                         </p>
                       </div>
                     </div>
@@ -1169,7 +1161,9 @@ const Booking = () => {
                               </div>
                               {!included && (
                                 <div className="mt-1 text-sm text-muted-foreground">
-                                  {formatEuro(a.base_price)} · {fmtHours(a.duration_min)}
+                                  {formatEuro(a.base_price)}
+                                  {!["spraySealant", "exteriorTrimRestoration"].includes(a.slug ?? "") && fmtHours(a.duration_min) &&
+                                    ` · ${fmtHours(a.duration_min)}`}
                                 </div>
                               )}
                               {ADDON_DETAILS[a.slug ?? ""]?.desc && (
@@ -1228,7 +1222,8 @@ const Booking = () => {
                             {fullProtectionRow.name}
                           </div>
                           <div className="text-sm text-muted-foreground mt-1">
-                            {formatEuro(fullProtectionRow.base_price)} · {fmtHours(fullProtectionRow.duration_min)}
+                            {formatEuro(fullProtectionRow.base_price)}
+                            {fmtHours(fullProtectionRow.duration_min) && ` · ${fmtHours(fullProtectionRow.duration_min)}`}
                           </div>
                           <div className="text-xs text-muted-foreground mt-1">
                             {ADDON_DETAILS.fullProtection?.desc}
@@ -1290,7 +1285,9 @@ const Booking = () => {
                                 {ADDON_DETAILS[a.slug ?? ""]?.name ?? a.name}
                               </div>
                               <div className="text-sm text-muted-foreground mt-1">
-                                {formatEuro(a.base_price)} · {fmtHours(a.duration_min)}
+                                {formatEuro(a.base_price)}
+                                {!["spraySealant", "exteriorTrimRestoration"].includes(a.slug ?? "") && fmtHours(a.duration_min) &&
+                                  ` · ${fmtHours(a.duration_min)}`}
                               </div>
                               {ADDON_DETAILS[a.slug ?? ""]?.desc && (
                                 <div className="text-xs text-muted-foreground mt-1">
@@ -1433,12 +1430,12 @@ const Booking = () => {
                     </PopoverContent>
                   </Popover>
 
-                  <div className="text-sm text-muted-foreground ">
-                    {t("booking.meta.estimatedDuration")}{" "}
-                    <span className="text-secondary font-medium">
-                      {totalMinutes ? fmtHours(totalMinutes) : "—"}
-                    </span>
-                  </div>
+                  {totalMinutes > 0 && (
+                    <div className="text-sm text-muted-foreground">
+                      {t("booking.meta.estimatedDuration")}{" "}
+                      <span className="text-secondary font-medium">{fmtHours(totalMinutes)}</span>
+                    </div>
+                  )}
                 </div>
 
                 {/* Time */}
@@ -1638,14 +1635,12 @@ const Booking = () => {
                   </span>
                 </div>
 
-                <div className="flex items-start justify-between gap-3">
-                  <span className="text-muted-foreground">
-                    {t("booking.summary.duration")}
-                  </span>
-                  <span className="font-medium">
-                    {totalMinutes ? fmtHours(totalMinutes) : "—"}
-                  </span>
-                </div>
+                {totalMinutes > 0 && (
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="text-muted-foreground">{t("booking.summary.duration")}</span>
+                    <span className="font-medium">{fmtHours(totalMinutes)}</span>
+                  </div>
+                )}
 
                 {(selectedAddons.length > 0 || complimentarySealant) && (
                   <div className="pt-2">

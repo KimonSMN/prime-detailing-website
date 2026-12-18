@@ -273,12 +273,11 @@ function isExtraStaffPeriod(appointmentDate) {
   const date = typeof appointmentDate === "string" ? appointmentDate : athensDateKey(appointmentDate);
   return date >= "2026-12-07" && date <= "2026-12-31";
 }
-function scheduledServiceMinutes(minutes, extraStaff) {
-  return extraStaff ? Math.ceil(minutes / 120) * 60 : minutes;
+function scheduledServiceMinutes(minutes, _extraStaff) {
+  return Number.isFinite(minutes) ? Math.max(0, minutes) : 0;
 }
-function scheduledAddonMinutes(minutes, extraStaff, slug) {
-  if (slug === "engineBay" || slug === "headlightRestoration" || slug === "windowCoating") return minutes;
-  return extraStaff && minutes <= 60 ? 0 : scheduledServiceMinutes(minutes, extraStaff);
+function scheduledAddonMinutes(minutes, extraStaff, _slug) {
+  return scheduledServiceMinutes(minutes, extraStaff);
 }
 var morningBookingTimes = ["08:00", "09:00", "10:00", "11:00", "12:00", "13:00", "14:00"];
 var maintenanceBookingTimes = [...morningBookingTimes, "17:00"];
@@ -290,14 +289,17 @@ import { addDays, format, parseISO } from "date-fns";
 var zone = "Europe/Athens";
 function bookingWorkMinutes(date, serviceMinutes, addons) {
   const extra = isExtraStaffPeriod(date);
-  return Math.max(1, scheduledServiceMinutes(serviceMinutes, extra) + addons.reduce((sum, a) => sum + scheduledAddonMinutes(a.duration_min, extra, a.slug), 0));
+  return scheduledServiceMinutes(serviceMinutes, extra) + addons.reduce((sum, a) => sum + scheduledAddonMinutes(a.duration_min, extra, a.slug), 0);
 }
 function appointmentWindow(date, time, serviceMinutes, addons, overrideMinutes) {
   const start = zonedTimeToUtc2(date + "T" + time + ":00", zone);
   if (!Number.isFinite(start.getTime()) || formatInTimeZone2(start, zone, "yyyy-MM-dd HH:mm") !== date + " " + time) throw new Error("Invalid appointment date");
   const extra = isExtraStaffPeriod(date);
   let remaining = overrideMinutes ?? bookingWorkMinutes(date, serviceMinutes, addons);
-  if (!Number.isInteger(remaining) || remaining < 1) throw new Error("Invalid appointment duration");
+  if (!Number.isInteger(remaining) || remaining < 0) throw new Error("Invalid appointment duration");
+  if (remaining === 0) {
+    return { preferredAt: start.toISOString(), occupiedUntil: start.toISOString(), durationMinutes: 0, capacity: extra ? 2 : 1 };
+  }
   let day = date;
   let minute = Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
   for (let i = 0; i < 400; i++) {
@@ -762,6 +764,7 @@ async function normalizeChanges(raw, db) {
       clientId: v.clientId || null,
       serviceId: service?.id,
       ...window,
+      durationMinutes: Math.max(1, window.durationMinutes),
       allowOverlap: true,
       addonDetails: details,
       linkedAddonDetails: linked,

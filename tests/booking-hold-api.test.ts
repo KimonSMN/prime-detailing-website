@@ -26,11 +26,13 @@ test("client booking rejects an admin hold and saves a free slot through the ato
     const services = [
       { id: "svc", name: "Wash", base_price: 30, duration_min: 60 },
       { id: "long", name: "Detail", base_price: 120, duration_min: 180 },
+      { id: "zero", name: "No extra time", base_price: 10, duration_min: 0 },
     ];
     if (table === "service") {
       const select = url.searchParams.get("select");
-      if (select === "name,duration_min") return json([services[0]]);
-      if (select === "name,base_price,duration_min") return json(services[0]);
+      const selected = services.find((s) => url.searchParams.get("id") === "eq." + s.id) ?? services[0];
+      if (select === "name,duration_min") return json([selected]);
+      if (select === "name,base_price,duration_min") return json(selected);
       return json(services);
     }
     if (table === "booking") return json(occupied ? [{ id: "b", preferred_at: "2030-01-07T06:00:00Z", status: "confirmed" }] : []);
@@ -46,11 +48,11 @@ test("client booking rejects an admin hold and saves a free slot through the ato
     const calendarResponse = { setHeader() {}, status() { return this; }, json(value: unknown) { calendar = value; return this; } };
     await availability({ method: "GET", query: { from: "2030-01-07", to: "2030-01-08" } } as any, calendarResponse as any);
     assert.deepEqual(calendar, { days: { "2030-01-07": ["08:00", "09:00", "10:00"] } });
-    async function request(at: string) {
+    async function request(at: string, serviceId = "svc") {
       let status = 200, body: any;
       const res = { status(n: number) { status = n; return this; }, json(value: unknown) { body = value; return this; } };
       await handler({ method: "POST", body: { name: "Test", email: "client@example.com", phone: "6939949788",
-        preferred_at: at, serviceId: "svc", addonIds: [] } } as any, res as any);
+        preferred_at: at, serviceId, addonIds: [] } } as any, res as any);
       return { status, body };
     }
     assert.equal((await request("2030-01-07T08:00:00Z")).status, 409);
@@ -61,8 +63,12 @@ test("client booking rejects an admin hold and saves a free slot through the ato
     assert.equal(saved.capacity, 1);
     assert.equal(saved.occupiedUntil, "2030-01-07T10:00:00.000Z");
     assert.equal(emails, 2);
+    assert.equal((await request("2030-01-07T10:00:00Z", "zero")).status, 200);
+    assert.equal(saved.estimatedMinutes, 0);
+    assert.equal(saved.occupiedUntil, saved.preferredAt);
+    assert.equal(emails, 4);
     conflictOnSave = true;
     assert.equal((await request("2030-01-07T09:00:00Z")).status, 409);
-    assert.equal(emails, 2);
+    assert.equal(emails, 4);
   } finally { globalThis.fetch = originalFetch; }
 });

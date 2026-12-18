@@ -224,7 +224,7 @@ export async function normalizeChanges(raw: unknown, db: Db) {
     const linked = details.filter((a) => addonRows.some((row) => row.id === a.id));
     const window = appointmentWindow(v.date, v.time, Number(service?.duration_min ?? durationFromLabel(v.duration)),
       linked.map((a) => { const row = addonRows.find((r) => r.id === a.id)!; return { duration_min: Number(row.duration_min ?? 0), slug: row.slug?.replace(/^testing_/, "") }; }), v.estimatedMinutes);
-    return { ...change, value: { ...v, clientId: v.clientId || null, serviceId: service?.id, ...window, allowOverlap: true, addonDetails: details, linkedAddonDetails: linked,
+    return { ...change, value: { ...v, clientId: v.clientId || null, serviceId: service?.id, ...window, durationMinutes: Math.max(1, window.durationMinutes), allowOverlap: true, addonDetails: details, linkedAddonDetails: linked,
       servicePrice: Math.max(0, v.price - details.reduce((sum, a) => sum + a.price, 0)) } };
   });
 }

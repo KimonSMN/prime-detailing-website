@@ -32,5 +32,6 @@ export function busyHours(from: string, to: string, windows: BookedWindow[]) {
 }
 
 export function overlapsWindows(start: number, end: number, windows: BookedWindow[]) {
+  if (start === end) return windows.some((window) => window.start <= start && window.end > start);
   return windows.some((window) => window.start < end && window.end > start);
 }

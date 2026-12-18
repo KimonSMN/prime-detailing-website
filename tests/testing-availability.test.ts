@@ -23,3 +23,13 @@ test("one booking holds the slot during December too", () => {
   const window = { start: Date.parse(w.preferredAt), end: Date.parse(w.occupiedUntil) };
   assert.equal(testingSlots("2026-12-24", 60, [window], [], Date.parse("2026-12-18T00:00:00Z")).find(s => s.time === "12:00")?.status, "booked");
 });
+test("a three-hour job cannot overlap a 10:00–12:00 booking", () => {
+  const booking = testingWindow(date, "10:00", 120);
+  const window = { start: Date.parse(booking.preferredAt), end: Date.parse(booking.occupiedUntil) };
+  assert.deepEqual(testingSlots(date, 180, [window], [], now), [
+    { time: "08:00", status: "booked" },
+    { time: "11:00", status: "booked" },
+    { time: "14:00", status: "available" },
+    { time: "17:00", status: "available" },
+  ]);
+});

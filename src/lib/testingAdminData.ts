@@ -25,6 +25,7 @@ export type AdminVehicle = { id: string; name: string; color: string; plate: str
 export type VehicleCoating = {
   id: string; clientId: string; vehicleId: string; coatingType: string; appliedOn: string;
   lastMaintainedOn?: string | null; lastContactedOn?: string | null; nextDue: string; notes: string;
+  sourceBookingId?: string | null;
   events: { type: "contacted" | "maintained"; date: string }[];
 };
 export type CoatingAction =
@@ -74,6 +75,7 @@ export type AdminBooking = {
   hidden?: boolean;
   dateOnly?: boolean;
   addonDetails?: { id: string; name: string; price: number }[];
+  coatingTypesToLog?: string[];
 };
 
 export function bookingClientName(data: AdminData, booking: AdminBooking): string {

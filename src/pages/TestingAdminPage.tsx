@@ -222,7 +222,8 @@ function ConnectedWorkspace() {
       const result = await workspaceRequest<{ emailSent?: boolean }>(body);
       if (result.emailSent === false) setError("Changes were saved, but confirmation emails could not be sent. Check the email configuration.");
       if (typeof body === "object" && body !== null && "changes" in body &&
-        (body.changes as Change[]).some((c) => c.kind === "client")) {
+        (body.changes as Change[]).some((c) => c.kind === "client" ||
+          (c.kind === "booking" && !!(c.value as { coatingTypesToLog?: string[] })?.coatingTypesToLog?.length))) {
         try { await load(); } catch { setError("Changes were saved. Refresh the workspace to see the latest client details."); }
       }
     }

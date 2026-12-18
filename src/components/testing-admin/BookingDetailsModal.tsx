@@ -3,12 +3,14 @@ import { format, parseISO } from "date-fns";
 import { Mail, Phone, Plus, Trash2 } from "lucide-react";
 import { appointmentWindow, bookingOverlapCount, durationLabelMinutes } from "@/lib/bookingSchedule";
 import { formatPhone } from "@/lib/clientContact";
-import { bookingClientName, bookingVehicle, makeId, money, type AdminBooking, type AdminData, type BookingStatus } from "@/lib/testingAdminData";
+import { bookingClientName, bookingVehicle, clientVehicles, makeId, type AdminBooking, type AdminData, type BookingStatus } from "@/lib/testingAdminData";
+import { coatingTypes, localCoatingChange } from "@/lib/vehicleCoatings";
 import { control, Field, Modal, primary, secondary } from "./AdminUI";
 
 type Addon = { id: string; name: string; price: number };
 const card = "rounded-md border border-[#303030] bg-[#1a1b1b] p-4";
 const label = "text-xs uppercase text-[#999]";
+const isCeramicApplication = (service: string) => /ceramic|κεραμ/i.test(service) && !/maintenance|συντήρησ/i.test(service);
 
 export function BookingDetailsModal({ booking, data, setData, onClose, onDeleteCompleted }: {
   booking: AdminBooking; data: AdminData; setData: Dispatch<SetStateAction<AdminData>>; onClose: () => void; onDeleteCompleted?: (id: string) => Promise<void>;
@@ -23,6 +25,16 @@ export function BookingDetailsModal({ booking, data, setData, onClose, onDeleteC
     return { id, name: item?.name ?? "Custom add-on", price: item?.price ?? 0 };
   }));
   const [newAddon, setNewAddon] = useState("");
+  const vehicles = client ? clientVehicles(client) : [];
+  const recordedName = booking.vehicleName ?? "";
+  const initialVehicle = vehicles.find(v => v.id === booking.vehicleId) ??
+    vehicles.find(v => v.name.trim().toLowerCase() === recordedName.trim().toLowerCase());
+  const [coatingVehicle, setCoatingVehicle] = useState(initialVehicle?.id ?? (recordedName ? "__new" : ""));
+  const [newVehicleName, setNewVehicleName] = useState(recordedName);
+  const linkedCoatings = (data.coatings ?? []).filter(c => c.sourceBookingId === booking.id);
+  const needsCoating = draft.status === "Completed" && isCeramicApplication(draft.service) && !linkedCoatings.length;
+  const [logCoatings, setLogCoatings] = useState(isCeramicApplication(booking.service) && !linkedCoatings.length);
+  const [selectedCoatings, setSelectedCoatings] = useState<string[]>(["Paint / exterior"]);
   const [error, setError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -45,6 +57,11 @@ export function BookingDetailsModal({ booking, data, setData, onClose, onDeleteC
     }
     setAddons(next);
   }
+  function changeService(name: string) {
+    const item = data.catalog.find(c => c.type === "service" && c.name.trim().toLowerCase() === name.trim().toLowerCase());
+    setDraft(d => ({ ...d, service: name, serviceId: item?.id }));
+    setLogCoatings(isCeramicApplication(name) && !linkedCoatings.length);
+  }
   function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!validMinutes || price === "" || tip === "" || !Number.isFinite(Number(price)) || !Number.isFinite(Number(tip)) || Number(price) < 0 || Number(tip) < 0) {
@@ -52,11 +69,36 @@ export function BookingDetailsModal({ booking, data, setData, onClose, onDeleteC
     }
     try { appointmentWindow(draft.date, draft.time, 0, [], minutes); }
     catch { setError("Enter a valid appointment date and time."); return; }
+    const shouldLog = draft.status === "Completed" && (logCoatings || needsCoating);
+    if (shouldLog && (!client || !selectedCoatings.length || !coatingVehicle || (coatingVehicle === "__new" && !newVehicleName.trim()))) {
+      setError("Choose a vehicle and at least one coating area."); return;
+    }
+    if (!draft.service.trim()) { setError("Enter the service performed."); return; }
+    const chosenVehicle = vehicles.find(v => v.id === coatingVehicle);
+    const createdVehicle = shouldLog && coatingVehicle === "__new"
+      ? { id: makeId(), name: newVehicleName.trim(), color: "", plate: "", notes: "" } : undefined;
+    const vehicle = chosenVehicle ?? createdVehicle;
     const updated: AdminBooking = { ...draft, price: Number(price), tip: Number(tip), estimatedMinutes: minutes,
       duration: String(Math.round(minutes / 60 * 100) / 100) + " hours",
       addons: addons.map((a) => a.id), addonDetails: addons,
+      ...(shouldLog && vehicle ? { vehicleId: vehicle.id, vehicleName: vehicle.name, coatingTypesToLog: selectedCoatings } : {}),
       workStatus: draft.status === "Completed" ? "Completed" : booking.status === "Completed" ? "Scheduled" : draft.workStatus };
-    setData((d) => ({ ...d, bookings: d.bookings.map((b) => b.id === updated.id ? updated : b) }));
+    setData((d) => {
+      let next = { ...d, clients: createdVehicle ? d.clients.map(c => c.id === client?.id
+        ? { ...c, vehicles: [...clientVehicles(c), createdVehicle] } : c) : d.clients,
+        bookings: d.bookings.map(b => b.id === updated.id ? updated : b) };
+      if (shouldLog && vehicle && client) {
+        for (const coatingType of selectedCoatings) {
+          if ((next.coatings ?? []).some(c => c.clientId === client.id && c.vehicleId === vehicle.id &&
+            c.coatingType.toLowerCase() === coatingType.toLowerCase() && c.appliedOn === updated.date)) continue;
+          const id = makeId();
+          next = localCoatingChange(next, { action: "create", id, clientId: client.id, vehicleId: vehicle.id,
+            coatingType, appliedOn: updated.date, notes: "Logged from visit: " + updated.service });
+          next = { ...next, coatings: next.coatings?.map(c => c.id === id ? { ...c, sourceBookingId: updated.id } : c) };
+        }
+      }
+      return next;
+    });
     onClose();
   }
   const available = data.catalog.filter((c) => c.type === "addon" && c.enabled && !addons.some((a) => a.id === c.id));
@@ -70,7 +112,7 @@ export function BookingDetailsModal({ booking, data, setData, onClose, onDeleteC
         <h3 className="text-sm font-semibold uppercase text-[#bbb]">Booking &amp; vehicle summary</h3>
         <div className="grid gap-3 sm:grid-cols-2">
           <div><p className={label}>Vehicle</p><p className="mt-1 text-base">{bookingVehicle(data, booking)}</p></div>
-          <div><p className={label}>Service</p><p className="mt-1 text-base">{booking.service}</p></div>
+          {draft.status !== "Completed" && <div><p className={label}>Service</p><p className="mt-1 text-base">{draft.service}</p></div>}
           <Field label="Status"><select value={draft.status} onChange={(e) => setDraft({ ...draft, status: e.target.value as BookingStatus })} className={control}>
             {["Pending", "Confirmed", "Completed"].map((s) => <option key={s}>{s}</option>)}
           </select></Field>
@@ -85,6 +127,37 @@ export function BookingDetailsModal({ booking, data, setData, onClose, onDeleteC
           This time overlaps {overlaps} other booking{overlaps === 1 ? "" : "s"}. You can still save it.
         </p>}
       </section>
+      {draft.status === "Completed" && <section className={card + " space-y-4"}>
+        <h3 className="text-sm font-semibold uppercase text-[#bbb]">Service performed</h3>
+        <div className="flex flex-wrap gap-2">
+          {["Wash", "Detail", "Paint correction", "Ceramic coating"].map(name =>
+            <button type="button" key={name} onClick={() => changeService(name)}
+              className={draft.service === name ? primary : secondary}>{name}</button>)}
+        </div>
+        <Field label="Service name"><input required maxLength={200} list={"visit-services-" + booking.id} value={draft.service}
+          onChange={e => changeService(e.target.value)} className={control} /></Field>
+        <datalist id={"visit-services-" + booking.id}>{data.catalog.filter(c => c.type === "service").map(c =>
+          <option key={c.id} value={c.name} />)}</datalist>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={logCoatings || needsCoating} disabled={needsCoating}
+          onChange={e => setLogCoatings(e.target.checked)} /> Record ceramic coatings for this visit</label>
+        {linkedCoatings.length > 0 && <p className="text-xs text-[#aaa]">Already linked to this visit · {linkedCoatings.map(c => c.coatingType).join(", ")}</p>}
+        {(logCoatings || needsCoating) && <>
+          <Field label="Vehicle for coating"><select value={coatingVehicle} onChange={e => setCoatingVehicle(e.target.value)} className={control}>
+            <option value="">Choose a vehicle</option>{vehicles.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
+            <option value="__new">Add a vehicle</option>
+          </select></Field>
+          {coatingVehicle === "__new" && <Field label="Vehicle name"><input required maxLength={200} value={newVehicleName}
+            onChange={e => setNewVehicleName(e.target.value)} className={control} /></Field>}
+          <div><p className={label + " mb-2"}>Coating areas</p><div className="flex flex-wrap gap-3">
+            {coatingTypes.map(type => <label key={type} className="flex items-center gap-1.5 text-sm">
+              <input type="checkbox" checked={selectedCoatings.includes(type)} onChange={e => {
+                const checked = e.target.checked;
+                setSelectedCoatings(current => checked ? [...current, type] : current.filter(t => t !== type));
+              }} />{type}</label>)}
+          </div></div>
+          <p className="text-xs text-[#999]">Coatings use the completed visit date and appear on the vehicle with a six-month maintenance reminder.</p>
+        </>}
+      </section>}
       <section className={card + " space-y-3"}>
         <h3 className="text-sm font-semibold uppercase text-[#bbb]">Enhancements</h3>
         {addons.map((addon) => <div key={addon.id} className="flex items-center gap-2">

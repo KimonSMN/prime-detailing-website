@@ -241,7 +241,7 @@ export function ClientsView({ data, setData, onClientArchive, onDeleteCompleted,
     {adding && <ClientEditor client={null} onClose={() => setAdding(false)} onSave={(client) => {
       setData((d) => ({ ...d, clients: [...d.clients, client] })); setAdding(false); setSelectedClient(client.id);
     }} />}
-    {selectedClient && !booking && <ClientProfileModal clientId={selectedClient} data={data} setData={setData} onClose={() => setSelectedClient(null)} onOpenBooking={setSelectedBooking} onMergeVehicles={onMergeVehicles} onChangeCoating={onChangeCoating} />}
+    {selectedClient && <ClientProfileModal clientId={selectedClient} data={data} setData={setData} onClose={() => setSelectedClient(null)} onOpenBooking={setSelectedBooking} onMergeVehicles={onMergeVehicles} onChangeCoating={onChangeCoating} />}
     {booking && <BookingDetailsModal booking={booking} data={data} setData={setData} onDeleteCompleted={onDeleteCompleted} onClose={() => setSelectedBooking(null)} />}
   </>;
 }

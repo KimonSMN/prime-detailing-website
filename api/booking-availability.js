@@ -221,7 +221,8 @@ var bookingSchema = z.object({
   vehicleId: z.string().optional(),
   vehicleName: z.string().max(200).optional(),
   dateOnly: z.boolean().optional(),
-  addonDetails: z.array(z.object({ id: z.string(), name: z.string().max(200), price: z.number().nonnegative().finite() })).max(100).optional()
+  addonDetails: z.array(z.object({ id: z.string(), name: z.string().max(200), price: z.number().nonnegative().finite() })).max(100).optional(),
+  coatingTypesToLog: z.array(z.string().trim().min(1).max(100)).max(12).optional()
 }).refine((b) => !!b.clientId || !!b.clientName, "A client name is required for an unlinked booking");
 var employeeSchema = z.object({
   attendance: z.array(z.object({ id: z.string(), clockIn: z.string().datetime(), clockOut: z.string().datetime().nullable() })).max(2e4),

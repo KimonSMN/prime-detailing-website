@@ -281,7 +281,7 @@ async function readWorkspace(db) {
     allRows(db, "testing_hidden_bookings", "booking_id"),
     allRows(db, "testing_archived_clients", "client_id"),
     allRows(db, "testing_unlinked_bookings", "id,payload"),
-    allRows(db, "testing_vehicle_coatings", "id,client_id,vehicle_id,coating_type,applied_on,last_maintained_on,last_contacted_on,next_due,notes,events")
+    allRows(db, "testing_vehicle_coatings", "id,client_id,vehicle_id,coating_type,applied_on,last_maintained_on,last_contacted_on,next_due,notes,events,source_booking_id")
   ]);
   const archivedIds = new Set(archivedClients.map((row) => row.client_id));
   const hiddenIds = new Set(hiddenBookings.map((row) => row.booking_id));
@@ -396,7 +396,8 @@ async function readWorkspace(db) {
     lastContactedOn: c.last_contacted_on,
     nextDue: c.next_due,
     notes: c.notes,
-    events: c.events ?? []
+    events: c.events ?? [],
+    sourceBookingId: c.source_booking_id
   }));
   return { data: { clients, bookings: result, catalog, coatings, clientImportReviews, dismissedClientMatches }, employee };
 }
@@ -475,7 +476,8 @@ var bookingSchema = z.object({
   vehicleId: z.string().optional(),
   vehicleName: z.string().max(200).optional(),
   dateOnly: z.boolean().optional(),
-  addonDetails: z.array(z.object({ id: z.string(), name: z.string().max(200), price: z.number().nonnegative().finite() })).max(100).optional()
+  addonDetails: z.array(z.object({ id: z.string(), name: z.string().max(200), price: z.number().nonnegative().finite() })).max(100).optional(),
+  coatingTypesToLog: z.array(z.string().trim().min(1).max(100)).max(12).optional()
 }).refine((b) => !!b.clientId || !!b.clientName, "A client name is required for an unlinked booking");
 var employeeSchema = z.object({
   attendance: z.array(z.object({ id: z.string(), clockIn: z.string().datetime(), clockOut: z.string().datetime().nullable() })).max(2e4),
@@ -1056,7 +1058,7 @@ async function handler(req, res) {
         if (!address.success) return res.status(400).json({ error: "Invalid notification email." });
         recipients.set(change.id, address.data.trim().toLowerCase());
       }
-      const { error } = await db.rpc("testing_workspace_apply_matching", { p_changes: changes });
+      const { error } = await db.rpc("testing_apply_visit_coatings", { p_changes: changes });
       if (error) throw error;
       const created = changes.filter((c) => c.kind === "booking" && c.op === "create" && c.value.status !== "Completed");
       if (created.length) {
@@ -1111,6 +1113,7 @@ async function handler(req, res) {
     const message = error instanceof Error ? error.message : String(error?.message ?? "");
     if (message.includes("Catalog item is used")) return res.status(409).json({ error: "This item is used by bookings. Disable it instead." });
     if (message.includes("Vehicle has coating records")) return res.status(409).json({ error: "Move or remove this vehicle\u2019s coating records before deleting it." });
+    if (message.includes("Visit coating")) return res.status(400).json({ error: "Choose a linked client and vehicle for the coating, and check the completed visit date." });
     if (message.includes("Employee data changed")) return res.status(409).json({ error: "Attendance changed elsewhere. The workspace has been refreshed." });
     if (message.includes("no longer available") || message.includes("studio block")) return res.status(409).json({ error: "That appointment time is no longer available." });
     if (error instanceof z2.ZodError || message.startsWith("Invalid")) return res.status(400).json({ error: "Invalid workspace data." });

@@ -286,9 +286,9 @@ export default function TestingBookingPage() {
                 </div>
                 <p className="mb-3 mt-5 text-xs text-[#aaa]">AVAILABLE TIMES</p>
                 <div className="grid grid-cols-3 gap-2 sm:gap-3">
-                  {(liveSlots ?? []).map(slot => <button key={slot.time} disabled={slot.status !== "available"} aria-pressed={time === slot.time} onClick={() => setTime(slot.time)}
+                  {(liveSlots ?? []).map(slot => <button key={slot.time} disabled={slot.status !== "available"} aria-label={slot.status === "booked" ? slot.time + ", unavailable" : undefined} aria-pressed={time === slot.time} onClick={() => setTime(slot.time)}
                     className={"min-h-11 border px-2 text-sm sm:text-base " + (time === slot.time ? "border-white bg-white text-black" : slot.status === "available" ? "border-[#666] hover:border-white" : "border-[#333] text-[#777]")}>
-                    {slot.time}{slot.status === "booked" ? " — booked" : slot.status === "not-enough-time" ? " — not enough time" : ""}
+                    {slot.time}{slot.status === "not-enough-time" ? " — not enough time" : ""}
                   </button>)}
                 </div>
                 {testingBackendEnabled && liveTimes === null && <p className="mt-3 text-sm text-[#aaa]">Loading availability…</p>}

@@ -27,7 +27,7 @@ import { isChristmasOfferAvailable, isFullDetail, qualifiesForChristmasOffer } f
 import { useTranslation } from "react-i18next";
 import { Helmet } from "react-helmet-async";
 import { Checkbox } from "@/components/ui/checkbox";
-import { getBookingStartTimes, isExtraStaffPeriod, scheduledAddonMinutes, scheduledServiceMinutes } from "@/lib/bookingDuration";
+import { fitsBookingDay, getBookingStartTimes, isExtraStaffPeriod, scheduledAddonMinutes, scheduledServiceMinutes } from "@/lib/bookingDuration";
 import { cn } from "@/lib/utils";
 import { fetchBusyDays } from "@/lib/publicBookingAvailability";
 
@@ -105,8 +105,6 @@ type AdminBlockRow = {
 
 type DayStatus = "normal" | "partial" | "full";
 
-const BUSINESS_OPEN_MINUTES = 8 * 60;
-const BUSINESS_CLOSE_MINUTES = 20 * 60;
 
 function isMaintenanceService(serviceName?: string) {
   return serviceName?.toLowerCase().includes("maintenance") ?? false;
@@ -676,16 +674,7 @@ const Booking = () => {
       if (!formData.date || availabilityDate !== formData.date) return false;
       if (!availableTimes.includes(startTimeHHmm)) return false;
 
-      const start = localDateTime(formData.date, startTimeHHmm);
-      const end = addWorkingDuration(start, totalHoldMinutes);
-      const startMinutes = start.getHours() * 60 + start.getMinutes();
-      const endMinutes = end.getHours() * 60 + end.getMinutes();
-
-      return (
-        startMinutes >= BUSINESS_OPEN_MINUTES &&
-        endMinutes <= BUSINESS_CLOSE_MINUTES &&
-        end.getDate() === start.getDate()
-      );
+      return fitsBookingDay(startTimeHHmm, totalHoldMinutes);
     },
     [availableTimes, availabilityDate, formData.date, totalHoldMinutes],
   );
@@ -1445,7 +1434,7 @@ const Booking = () => {
                       const trigger = timeTriggerRef.current;
                       if (!open || !trigger) return;
                       // Leave room above the trigger for the menu before it opens.
-                      const menuHeight = Math.min(384, window.innerHeight * 0.45);
+                      const menuHeight = Math.min(416, window.innerHeight * 0.45);
                       if (trigger.getBoundingClientRect().top < menuHeight + 12) {
                         trigger.scrollIntoView({ block: "center", behavior: "instant" });
                       }
@@ -1474,13 +1463,15 @@ const Booking = () => {
                             ? t("booking.ph.selectTime")
                             : t("booking.ph.pickDateFirst")
                         }
-                      />
+                      >
+                        {formData.time || undefined}
+                      </SelectValue>
                     </SelectTrigger>
                     <SelectContent
                       side="top"
                       sideOffset={4}
                       avoidCollisions={false}
-                      className="!animate-none max-h-none bg-background border-border [&_[data-radix-select-viewport]]:h-auto [&_[data-radix-select-viewport]]:max-h-[min(24rem,45dvh)]"
+                      className="!animate-none max-h-none bg-background border-border [&_[data-radix-select-viewport]]:h-auto [&_[data-radix-select-viewport]]:max-h-[min(26rem,45dvh)]"
                     >
                       {availableTimes.map((tm) => {
                         const allowed = isSelectableTime(tm);
@@ -1492,11 +1483,13 @@ const Booking = () => {
                             key={tm}
                             value={tm}
                             disabled={disabled}
-                            className={disabled ? "opacity-50" : ""}
+                            className={cn("py-1", disabled && "opacity-50")}
                           >
                             {tm}
-                            {disabled && availabilityDate === formData.date &&
-                              ` — ${t("booking.notEnoughRoom", "not enough time")}`}
+                            {availabilityDate === formData.date &&
+                              ` — ${disabled
+                                ? t("booking.notEnoughRoom", "not enough time")
+                                : t("booking.timeAvailable", "available")}`}
                           </SelectItem>
                         );
                       })}

@@ -411,6 +411,7 @@
     "minutes": "λεπτά",
     "minutesShort": "λ",
     "hoursShort": "ω",
+    "timeAvailable": "διαθέσιμο",
     "notEnoughRoom": "δεν υπάρχει αρκετός χρόνος",
 
     "addons": {

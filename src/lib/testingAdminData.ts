@@ -17,6 +17,7 @@ export type CatalogItem = {
   included?: { title: string; items: string[] }[];
   category?: "detailing" | "paint";
   enabled: boolean;
+  adminOnly?: boolean;
   compatible: string[];
   quote?: boolean;
   sortOrder?: number;
@@ -25,10 +26,11 @@ export type AdminVehicle = { id: string; name: string; color: string; plate: str
 export type VehicleCoating = {
   id: string; clientId: string; vehicleId: string; coatingType: string; appliedOn: string;
   lastMaintainedOn?: string | null; lastContactedOn?: string | null; nextDue: string; notes: string;
+  annualMaintainedOn?: string | null;
   sourceBookingId?: string | null;
   productName?: string | null;
   longevityMinMonths?: number | null; longevityMaxMonths?: number | null;
-  events: { type: "contacted" | "maintained"; date: string }[];
+  events: { type: "contacted" | "maintained"; date: string; bookingId?: string }[];
 };
 export type CoatingPreset = { id: string; name: string; longevityMonths: number };
 export type CoatingPresetAction =
@@ -84,6 +86,7 @@ export type AdminBooking = {
   dateOnly?: boolean;
   addonDetails?: { id: string; name: string; price: number }[];
   coatingTypesToLog?: string[];
+  maintenanceCoatingIds?: string[];
   coatingLongevity?: Record<string, { longevityMinMonths: number | null; longevityMaxMonths: number | null; productName?: string | null }>;
 };
 

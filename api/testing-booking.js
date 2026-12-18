@@ -343,7 +343,7 @@ function filterBookingAddons(addons, service, category = bookingServiceCategory(
 }
 
 // server/testingPublicBooking.ts
-async function publicCatalog(db) {
+async function publicCatalog(db, includeAdminOnly = false) {
   const [services, addons, meta] = await Promise.all([
     db.from("service").select("id,name,base_price,duration_min,active"),
     db.from("addon").select("id,slug,name,base_price,duration_min,active"),
@@ -352,7 +352,10 @@ async function publicCatalog(db) {
   if (services.error) throw services.error;
   if (addons.error) throw addons.error;
   if (meta.error) throw meta.error;
-  const managed = (meta.data ?? []).filter((m) => m.payload?.testingManaged && m.payload?.enabled);
+  const managed = (meta.data ?? []).filter((m) => {
+    const item = m.payload;
+    return item?.testingManaged && (item.enabled || includeAdminOnly && item.type === "service" && item.adminOnly);
+  });
   const extra = new Map(managed.map((m) => [m.entity_id, m.payload]));
   return {
     services: (services.data ?? []).filter((s) => extra.get(s.id)?.type === "service").sort((a, b) => (extra.get(a.id)?.sortOrder ?? 9999) - (extra.get(b.id)?.sortOrder ?? 9999)).map((s) => ({

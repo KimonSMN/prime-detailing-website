@@ -4,6 +4,9 @@ import type { AdminBooking, AdminData, CoatingAction, VehicleCoating } from "./t
 
 export const coatingTypes = ["Paint / exterior", "Wheels", "Glass", "Trim", "Leather", "Fabric"] as const;
 export const coatingToday = () => athensDateKey(new Date());
+export const annualCoatingServiceId = "c0a71000-0000-4000-8000-000000000001";
+export const isAnnualCoatingService = (id?: string) => id === annualCoatingServiceId;
+export const annualCoatingDueDate = (date: string) => format(addMonths(parseISO(date), 12), "yyyy-MM-dd");
 export type CoatingProductInput = { name: string; months: string };
 export const coatingProductInput = (coating?: { productName?: string | null; longevityMinMonths?: number | null }): CoatingProductInput =>
   ({ name: coating?.productName ?? "", months: coating?.longevityMinMonths ? String(coating.longevityMinMonths) : "" });
@@ -28,6 +31,25 @@ export function coatingExpiryDate(coating: VehicleCoating): string | null {
 }
 export function activeCoatings(coatings: VehicleCoating[], today: string): VehicleCoating[] {
   return coatings.filter(c => { const expiry = coatingExpiryDate(c); return !expiry || expiry >= today; });
+}
+export function maintenanceOptions(coatings: VehicleCoating[], clientId: string, vehicleId: string, date: string) {
+  return activeCoatings(coatings, date).filter(c => c.clientId === clientId && c.vehicleId === vehicleId && c.appliedOn <= date)
+    .map(c => ({ coating: c, nextAnnualDue: annualCoatingDueDate(date),
+      canRemindAgain: !coatingExpiryDate(c) || coatingExpiryDate(c)! >= annualCoatingDueDate(date) }));
+}
+export function localAnnualMaintenance(data: AdminData, booking: AdminBooking): AdminData {
+  const ids = new Set(isAnnualCoatingService(booking.serviceId) && booking.status === "Completed" ? booking.maintenanceCoatingIds ?? [] : []);
+  return { ...data, coatings: (data.coatings ?? []).map(c => {
+    if (!ids.has(c.id) && !c.events.some(e => e.bookingId === booking.id)) return c;
+    const events = c.events.filter(e => e.bookingId !== booking.id);
+    if (ids.has(c.id)) events.push({ type: "maintained", date: booking.date, bookingId: booking.id });
+    const annualDates = events.filter(e => e.bookingId).map(e => e.date).sort();
+    const annualMaintainedOn = annualDates[annualDates.length - 1] ?? null;
+    const baseline = c.lastMaintainedOn ?? c.appliedOn;
+    const nextDue = annualMaintainedOn && annualMaintainedOn >= baseline
+      ? annualCoatingDueDate(annualMaintainedOn) : coatingDueDate(baseline);
+    return { ...c, events, annualMaintainedOn, nextDue };
+  }) };
 }
 export type CoatedVehicle = { clientId: string; vehicleId: string; coatings: VehicleCoating[]; nextDue: string | null };
 export function coatedVehicles(coatings: VehicleCoating[], today: string): CoatedVehicle[] {
@@ -55,7 +77,8 @@ export function localCoatingChange(data: AdminData, action: CoatingAction): Admi
     const old = rows.find(c => c.id === action.id);
     const row: VehicleCoating = { ...old, id: action.id, clientId: action.clientId, vehicleId: action.vehicleId,
       coatingType: action.coatingType, appliedOn: action.appliedOn, notes: action.notes, events: old?.events ?? [],
-      nextDue: coatingDueDate(old?.lastMaintainedOn ?? action.appliedOn),
+      nextDue: old?.annualMaintainedOn && old.annualMaintainedOn >= (old.lastMaintainedOn ?? action.appliedOn)
+        ? annualCoatingDueDate(old.annualMaintainedOn) : coatingDueDate(old?.lastMaintainedOn ?? action.appliedOn),
       longevityMinMonths: action.longevityMinMonths === undefined ? old?.longevityMinMonths : action.longevityMinMonths,
       longevityMaxMonths: action.longevityMaxMonths === undefined ? old?.longevityMaxMonths : action.longevityMaxMonths,
       productName: action.productName === undefined ? old?.productName : action.productName };

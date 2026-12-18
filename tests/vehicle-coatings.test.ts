@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { activeCoatings, coatedVehicles, coatingExpiryDate, coatingDueDate, coatingPriority, coatingsForVisit, localCoatingChange, coatingProductInput, monthlyLongevityLabel, parseCoatingProduct } from "../src/lib/vehicleCoatings";
+import { activeCoatings, annualCoatingServiceId, coatedVehicles, coatingExpiryDate, coatingDueDate, coatingPriority, coatingsForVisit, localAnnualMaintenance, localCoatingChange, maintenanceOptions, coatingProductInput, monthlyLongevityLabel, parseCoatingProduct } from "../src/lib/vehicleCoatings";
 import type { AdminBooking, AdminData, VehicleCoating } from "../src/lib/testingAdminData";
 
 test("maintenance uses six calendar months and clamps month ends", () => {
@@ -29,6 +29,25 @@ test("maintenance groups active coatings by vehicle and excludes expired reminde
   assert.equal(groups.find(v => v.vehicleId === "car")?.nextDue, "2025-08-31");
   assert.equal(coatedVehicles([{ ...base, nextDue: "2026-03-01" }], "2026-01-01")[0].nextDue, null);
   assert.equal(coatedVehicles([base, glass], "2026-09-01").length, 0);
+});
+
+test("annual maintenance advances selected coatings and only schedules reminders within their life", () => {
+  const short: VehicleCoating = { id: "short", clientId: "client", vehicleId: "car", coatingType: "Paint / exterior",
+    appliedOn: "2025-01-15", nextDue: "2025-07-15", notes: "", events: [], longevityMinMonths: 12 };
+  const long = { ...short, id: "long", coatingType: "Wheels", longevityMinMonths: 36 };
+  const options = maintenanceOptions([short, long], "client", "car", "2025-07-15");
+  assert.deepEqual(options.map(o => o.canRemindAgain), [false, true]);
+  assert.deepEqual(maintenanceOptions([short, long], "other", "car", "2025-07-15"), []);
+  const booking = { id: "visit", clientId: "client", vehicleId: "car", serviceId: annualCoatingServiceId,
+    status: "Completed", date: "2025-07-15", maintenanceCoatingIds: ["short", "long"] } as AdminBooking;
+  let data = localAnnualMaintenance({ clients: [], bookings: [], catalog: [], coatings: [short, long] }, booking);
+  assert.equal(data.coatings?.[1].nextDue, "2026-07-15");
+  assert.equal(coatedVehicles(data.coatings!, "2025-07-15")[0].nextDue, "2026-07-15");
+  data = localAnnualMaintenance(data, booking);
+  assert.equal(data.coatings?.[1].events.length, 1);
+  data = localAnnualMaintenance(data, { ...booking, status: "Confirmed" });
+  assert.equal(data.coatings?.[1].nextDue, "2025-07-15");
+  assert.equal(data.coatings?.[1].events.length, 0);
 });
 
 test("coatings remain independent and maintenance advances only the selected coating", () => {

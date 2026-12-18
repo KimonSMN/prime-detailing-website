@@ -73,8 +73,8 @@ function CoatingEditor({ client, vehicleId, coating, coatings = [], presets = []
       <Field label="Date applied"><input required type="date" min="1900-01-01" max={coating?.lastMaintainedOn ?? coatingToday()} value={applied} onChange={e => setApplied(e.target.value)} className={control} /></Field>
       <CoatingProductField value={product} onChange={setProduct} presets={presets} />
       <div className="rounded-md border border-[#343b38] bg-[#18221d] p-3 text-sm text-[#bdd8c7]">
-        Suggested maintenance · {dateLabel(coating?.lastMaintainedOn ? coating.nextDue : coatingDueDate(applied || coatingToday()))}
-        <p className="mt-1 text-xs text-[#9cafa2]">Every 6 calendar months after application or the latest maintenance.</p>
+        Suggested maintenance · {dateLabel(coating?.lastMaintainedOn || coating?.annualMaintainedOn ? coating.nextDue : coatingDueDate(applied || coatingToday()))}
+        <p className="mt-1 text-xs text-[#9cafa2]">{coating?.annualMaintainedOn ? "Annual maintenance is scheduled 12 months after the completed visit." : "Every 6 calendar months after application or the latest maintenance."}</p>
       </div>
       <button disabled={busy} className={primary}>{busy ? "Saving…" : "Save coating"}</button>
     </form>

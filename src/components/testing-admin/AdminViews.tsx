@@ -281,6 +281,7 @@ function CatalogEditor({ item, type, catalog, onClose, onSave }: { item: Catalog
       category: type === "service" ? (form.get("category") === "paint" ? "paint" : "detailing") : undefined,
       price: Number(form.get("price")), quote: form.has("quote"), duration: String(form.get("duration") ?? item?.duration ?? ""),
       durationMinutes: minutes, enabled: item?.enabled ?? true,
+      adminOnly: type === "service" ? form.has("adminOnly") : undefined,
       compatible: form.getAll("compatible").map(String), sortOrder: item?.sortOrder });
   }
   const template = defaultServiceSections.flatMap(s => s.services).find(s => s.title === item?.name);
@@ -290,6 +291,7 @@ function CatalogEditor({ item, type, catalog, onClose, onSave }: { item: Catalog
     <Field label="Short booking description"><textarea name="bookingDescription" defaultValue={item?.bookingDescription ?? item?.description} className={control} /></Field>
     <Field label="Catalog description"><textarea name="description" defaultValue={item?.description} className={control} /></Field>
     {type === "service" && <>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="adminOnly" defaultChecked={item?.adminOnly} /> Allow admin booking when disabled for clients</label>
       <Field label="Services page description"><textarea name="detailDescription" defaultValue={item?.detailDescription ?? template?.description ?? item?.description} className={control} /></Field>
       <Field label="Category"><select name="category" defaultValue={item?.category ?? (defaultServiceSections[1].services.some(s => s.title === item?.name) ? "paint" : "detailing")} className={control}><option value="detailing">Detailing &amp; Cleaning</option><option value="paint">Paint Enhancement &amp; Correction</option></select></Field>
     </>}
@@ -332,6 +334,7 @@ export function CatalogView({ data, setData }: ViewProps & { onReview?: unknown 
             className={"h-6 w-11 shrink-0 rounded-full p-1 transition-colors " + (item.enabled ? "bg-green-500" : "bg-[#555]")}><span className={"block size-4 rounded-full bg-white transition-transform " + (item.enabled ? "translate-x-5" : "")} /></button>
         </div>
         <p className="mt-1 text-sm text-green-400">{item.quote ? "Upon quote" : "From " + money(item.price)}</p>
+        {!item.enabled && item.adminOnly && <p className="mt-1 text-xs text-amber-300">Disabled for clients · Admin booking</p>}
         <p className="mt-4 text-sm text-[#aaa]">{item.description}</p>
         <div className="mt-5">
           <p className="text-xs uppercase text-[#999]">{type === "addon" ? "Compatible services" : "Estimated duration"}</p>

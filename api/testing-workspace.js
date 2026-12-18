@@ -274,7 +274,7 @@ async function readLegacyBookings(db) {
   });
 }
 async function readWorkspace(db) {
-  const [customers, bookings, services, addons, bs, ba, meta, contacts, imports, dismissals, hiddenBookings, archivedClients, unlinked, coatingRows, presets] = await Promise.all([
+  const [customers, bookings, services, addons, bs, ba, meta, contacts, imports, dismissals, hiddenBookings, archivedClients, unlinked, coatingRows, presets, annualVisits] = await Promise.all([
     allRows(db, "customer", "id,full_name,email,phone"),
     allRows(db, "booking", "id,customer_id,preferred_at,status,vehicle_info,notes"),
     allRows(db, "service", "id,name,base_price,duration_min,active"),
@@ -288,8 +288,9 @@ async function readWorkspace(db) {
     allRows(db, "testing_hidden_bookings", "booking_id"),
     allRows(db, "testing_archived_clients", "client_id"),
     allRows(db, "testing_unlinked_bookings", "id,payload"),
-    allRows(db, "testing_vehicle_coatings", "id,client_id,vehicle_id,coating_type,applied_on,last_maintained_on,last_contacted_on,next_due,notes,events,source_booking_id,longevity_min_months,longevity_max_months,product_name"),
-    allRows(db, "testing_coating_presets", "id,name,longevity_months")
+    allRows(db, "testing_vehicle_coatings", "id,client_id,vehicle_id,coating_type,applied_on,last_maintained_on,last_contacted_on,next_due,notes,events,source_booking_id,longevity_min_months,longevity_max_months,product_name,annual_maintained_on"),
+    allRows(db, "testing_coating_presets", "id,name,longevity_months"),
+    allRows(db, "testing_coating_annual_visits", "booking_id,coating_id,maintained_on")
   ]);
   const archivedIds = new Set(archivedClients.map((row) => row.client_id));
   const hiddenIds = new Set(hiddenBookings.map((row) => row.booking_id));
@@ -309,7 +310,8 @@ async function readWorkspace(db) {
     enabled: !!m.payload.enabled,
     compatible: m.payload.compatible ?? [],
     quote: !!m.payload.quote,
-    sortOrder: m.payload.sortOrder
+    sortOrder: m.payload.sortOrder,
+    adminOnly: !!m.payload.adminOnly
   })).sort((a, b) => (a.sortOrder ?? 9999) - (b.sortOrder ?? 9999));
   const clients = customers.map((c) => {
     const extra = metadata.get("client:" + c.id);
@@ -377,7 +379,8 @@ async function readWorkspace(db) {
       vehicleId: extra.vehicleId,
       vehicleName: b.vehicle_info ?? extra.vehicleName,
       hidden: status === "completed" && hiddenIds.has(b.id),
-      dateOnly: !!extra.dateOnly
+      dateOnly: !!extra.dateOnly,
+      maintenanceCoatingIds: extra.maintenanceCoatingIds
     };
   });
   for (const row of unlinked) {
@@ -401,10 +404,11 @@ async function readWorkspace(db) {
     coatingType: c.coating_type,
     appliedOn: c.applied_on,
     lastMaintainedOn: c.last_maintained_on,
+    annualMaintainedOn: c.annual_maintained_on,
     lastContactedOn: c.last_contacted_on,
     nextDue: c.next_due,
     notes: c.notes,
-    events: c.events ?? [],
+    events: [...c.events ?? [], ...annualVisits.filter((v) => v.coating_id === c.id).map((v) => ({ type: "maintained", date: v.maintained_on, bookingId: v.booking_id }))].sort((a, b) => a.date.localeCompare(b.date)),
     sourceBookingId: c.source_booking_id,
     longevityMinMonths: c.longevity_min_months,
     longevityMaxMonths: c.longevity_max_months,
@@ -462,6 +466,7 @@ var catalogSchema = z.object({
   category: z.enum(["detailing", "paint"]).optional(),
   included: z.array(z.object({ title: z.string().min(1).max(200), items: z.array(z.string().max(1e3)).max(100) })).max(20).optional(),
   enabled: z.boolean(),
+  adminOnly: z.boolean().optional(),
   compatible: z.array(z.string()).max(200),
   quote: z.boolean().optional(),
   sortOrder: z.number().optional()
@@ -496,6 +501,7 @@ var bookingSchema = z.object({
   dateOnly: z.boolean().optional(),
   addonDetails: z.array(z.object({ id: z.string(), name: z.string().max(200), price: z.number().nonnegative().finite() })).max(100).optional(),
   coatingTypesToLog: z.array(z.string().trim().min(1).max(100)).max(12).optional(),
+  maintenanceCoatingIds: z.array(z.string().uuid()).max(100).optional(),
   coatingLongevity: z.record(z.string().max(100), coatingLongevitySchema).refine((v) => Object.keys(v).length <= 12).optional()
 }).refine((b) => !!b.clientId || !!b.clientName, "A client name is required for an unlinked booking");
 var employeeSchema = z.object({

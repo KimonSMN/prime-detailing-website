@@ -14,7 +14,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const date = String(req.query.date ?? "");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: "Invalid date." });
     const db = serverSupabase();
-    const catalog = await publicCatalog(db);
+    const catalog = await publicCatalog(db, true);
     const { service, addons } = selection(catalog, String(req.query.serviceId ?? ""), String(req.query.addonIds ?? "").split(",").filter(Boolean));
     const maintenance = ["Exterior Maintenance Wash", "Complete Maintenance Detail"].includes(service.name);
     const times = getBookingStartTimes(date, maintenance);

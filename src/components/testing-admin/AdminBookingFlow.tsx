@@ -9,6 +9,8 @@ import { bookingOverlapCount, bookingWorkMinutes, durationLabelMinutes } from "@
 import { getBookingStartTimes } from "@/lib/bookingDuration";
 import { isOwnerEmail } from "@/lib/bookingContact";
 import { control, Field, heading, primary, secondary } from "./AdminUI";
+import { isAnnualCoatingService, localAnnualMaintenance, maintenanceOptions } from "@/lib/vehicleCoatings";
+import { MaintenanceCoatingPicker } from "./MaintenanceCoatingPicker";
 
 const steps = ["Select or create a service", "Select date & time", "Enhancements", "Your details"];
 const prompts = ["Choose a service or specify custom parameters", "When should we expect you?", "Any finishing touches?", "Client information"];
@@ -41,6 +43,10 @@ export function AdminBookingFlow({ data, setData, onDone, connected = false }: {
   const [quotePrices, setQuotePrices] = useState<Record<string, string>>({});
   const [details, setDetails] = useState({ first: "", last: "", email: "", phone: "", brand: "", model: "", notes: "" });
   const [suppress, setSuppress] = useState(false);
+  const [profileId, setProfileId] = useState("");
+  const [profileVehicleId, setProfileVehicleId] = useState("");
+  const [maintenanceIds, setMaintenanceIds] = useState<string[] | null>(null);
+  const [serviceQuote, setServiceQuote] = useState("");
   const [availableTimes, setAvailableTimes] = useState<string[] | null>(null);
   const [slotOptions, setSlotOptions] = useState<Awaited<ReturnType<typeof adminAvailability>>["slots"]>([]);
   const [availabilityError, setAvailabilityError] = useState("");
@@ -55,7 +61,11 @@ export function AdminBookingFlow({ data, setData, onDone, connected = false }: {
     return () => { active = false; };
   }, [connected, serviceId, custom, date, addons, historical]);
   const selected = data.catalog.find((c) => c.id === serviceId && c.type === "service");
-  const services = data.catalog.filter((c) => c.type === "service" && c.enabled);
+  const services = data.catalog.filter((c) => c.type === "service" && (c.enabled || c.adminOnly));
+  const annual = isAnnualCoatingService(selected?.id) && !custom;
+  const profile = data.clients.find(c => c.id === profileId);
+  const profileVehicle = profile && clientVehicles(profile).find(v => v.id === profileVehicleId);
+  const maintenance = maintenanceOptions(data.coatings ?? [], profileId, profileVehicleId, date);
   const extras = custom ? [] : filterBookingAddons(
     data.catalog.filter((c) => c.type === "addon" && c.enabled), selected,
   );
@@ -63,13 +73,14 @@ export function AdminBookingFlow({ data, setData, onDone, connected = false }: {
     id: c.id, name: c.name, price: c.quote ? Number(quotePrices[c.id] || 0) : c.price,
   }));
   if (addons.includes("custom")) addonDetails.push({ id: "custom", name: addonName.trim(), price: Number(addonPrice || 0) });
-  const calculatedPrice = Math.round(((custom ? Number(customPrice || 0) : selected?.price ?? 0) +
+  const calculatedPrice = Math.round(((custom ? Number(customPrice || 0) : selected?.quote ? Number(serviceQuote || 0) : selected?.price ?? 0) +
     addonDetails.reduce((sum, a) => sum + a.price, 0)) * 100) / 100;
   useEffect(() => { setPaidPrice(null); }, [calculatedPrice]);
   const validExtras = extras.every((c) => !addons.includes(c.id) || !c.quote || (quotePrices[c.id] !== undefined && quotePrices[c.id] !== "" && Number(quotePrices[c.id]) >= 0));
   const days = eachDayOfInterval({ start: startOfMonth(month), end: endOfMonth(month) });
   const busy = (day: string, slot: string) => data.bookings.some((b) => b.status !== "Completed" && b.date === day && b.time === slot);
-  const validService = custom ? !!customName.trim() && customPrice !== "" && Number(customPrice) >= 0 && !!customDuration.trim() : !!selected;
+  const validService = custom ? !!customName.trim() && customPrice !== "" && Number(customPrice) >= 0 && !!customDuration.trim() :
+    !!selected && (!selected.quote || (serviceQuote !== "" && Number.isFinite(Number(serviceQuote)) && Number(serviceQuote) >= 0));
   const validTime = !!time && (historical ? date <= todayKey() : manualTime || (connected && !custom ? Boolean(availableTimes?.includes(time)) : !busy(date, time)));
   const defaultMinutes = bookingWorkMinutes(date, durationLabelMinutes(custom ? customDuration : selected?.duration ?? "2 hours"),
     extras.filter((a) => addons.includes(a.id)).map((a) => ({ duration_min: a.duration ? durationLabelMinutes(a.duration) : 0 })));
@@ -82,11 +93,12 @@ export function AdminBookingFlow({ data, setData, onDone, connected = false }: {
     event.preventDefault();
     if (!validService || !validTime || !validHours || !validPaid) return;
     const clientEmail = isOwnerEmail(details.email) ? "" : emailKey(details.email);
+    if (annual && (!profile || !profileVehicle)) return;
     const hasContact = !!clientEmail || !!phoneKey(details.phone);
-    if (!historical && !hasContact) return;
-    const existing = hasContact ? matchingClient(data.clients, clientEmail, details.phone, (details.first + " " + details.last).trim()) : undefined;
+    if (!historical && !hasContact && !annual) return;
+    const existing = annual ? profile : hasContact ? matchingClient(data.clients, clientEmail, details.phone, (details.first + " " + details.last).trim()) : undefined;
     const clientId = existing?.id ?? (hasContact ? makeId() : "");
-    const vehicleName = (details.brand + " " + details.model).trim();
+    const vehicleName = annual ? profileVehicle!.name : (details.brand + " " + details.model).trim();
     const client = { ...existing, id: clientId, name: existing?.name ?? (details.first + " " + details.last).trim(),
       email: existing?.email || clientEmail, phone: existing?.phone || phoneKey(details.phone),
       nameAliases: [...new Set([...(existing?.nameAliases ?? []), (details.first + " " + details.last).trim()].filter(Boolean))],
@@ -94,19 +106,23 @@ export function AdminBookingFlow({ data, setData, onDone, connected = false }: {
       phones: [...new Set([...(existing?.phones ?? []), phoneKey(details.phone)].filter(Boolean))],
       vehicle: existing?.vehicle || vehicleName };
     const existingVehicles = existing ? clientVehicles(existing) : [];
-    const matchedVehicle = existingVehicles.find((v) => v.name.toLowerCase() === vehicleName.toLowerCase());
+    const matchedVehicle = annual ? profileVehicle : existingVehicles.find((v) => v.name.toLowerCase() === vehicleName.toLowerCase());
     const vehicle = vehicleName ? matchedVehicle ?? { id: makeId(), name: vehicleName, color: "", plate: "", notes: "" } : undefined;
     client.vehicles = !vehicle || matchedVehicle ? existingVehicles : [...existingVehicles, vehicle];
     const booking: AdminBooking = {
       id: makeId(), clientId, clientName: hasContact ? undefined : (details.first + " " + details.last).trim(), serviceId: custom ? undefined : selected!.id, service: custom ? customName.trim() : selected!.name, addons,
-      date, time, vehicleId: hasContact ? vehicle?.id : undefined, vehicleName: vehicleName || undefined, addonDetails, suppressEmail: historical || suppress || !hasContact,
+      date, time, vehicleId: hasContact || annual ? vehicle?.id : undefined, vehicleName: vehicleName || undefined, addonDetails, suppressEmail: historical || suppress || !hasContact,
+      ...(annual ? { maintenanceCoatingIds: maintenanceIds ?? maintenance.map(o => o.coating.id) } : {}),
       price: historical && paidPrice !== null ? Number(paidPrice) : calculatedPrice,
       notificationEmail: !historical ? emailKey(details.email) : undefined,
       duration: overrideMinutes ? String(overrideMinutes / 60) + " hours" : custom ? customDuration : selected!.duration,
       estimatedMinutes: overrideMinutes, status: historical ? "Completed" : "Confirmed", receipt: false, tip: historical ? Number(tip || 0) : undefined,
       notes: details.notes,
     };
-    setData((d) => ({ ...d, clients: existing ? d.clients.map((c) => c.id === clientId ? client : c) : hasContact ? [...d.clients, client] : d.clients, bookings: [...d.bookings, booking] }));
+    setData((d) => {
+      const next = { ...d, clients: existing ? d.clients.map((c) => c.id === clientId ? client : c) : hasContact ? [...d.clients, client] : d.clients, bookings: [...d.bookings, booking] };
+      return annual ? localAnnualMaintenance(next, booking) : next;
+    });
     onDone();
   }
   return <div className="max-w-3xl">
@@ -114,10 +130,11 @@ export function AdminBookingFlow({ data, setData, onDone, connected = false }: {
     <p className="mt-8 text-xs uppercase text-[#999]">0{step + 1} — {steps[step]}</p>
     <h2 className="mt-3 text-xl font-medium">{prompts[step]}</h2>
     {step === 0 && <div className="mt-5 space-y-2">
-      {services.map((service) => <button key={service.id} onClick={() => { setServiceId(service.id); setCustom(false); setAddons([]); setCustomAddon(false); }} className={"flex w-full items-center justify-between gap-4 border px-5 py-4 text-left " + (!custom && serviceId === service.id ? "border-white bg-white text-black" : "border-[#454545] hover:border-[#999]")}>
-        <span><span className="block font-medium">{service.name}</span><span className="mt-1 block text-xs opacity-70">{service.description}</span></span>
-        <span className="shrink-0 text-right text-sm">From {money(service.price)}<span className="mt-1 block text-xs opacity-70">{service.duration}</span></span>
+      {services.map((service) => <button key={service.id} onClick={() => { setServiceId(service.id); setCustom(false); setAddons([]); setCustomAddon(false); setServiceQuote(""); setMaintenanceIds(null); }} className={"flex w-full items-center justify-between gap-4 border px-5 py-4 text-left " + (!custom && serviceId === service.id ? "border-white bg-white text-black" : "border-[#454545] hover:border-[#999]")}>
+        <span><span className="block font-medium">{service.name}</span><span className="mt-1 block text-xs opacity-70">{service.description}{!service.enabled && " · Admin only"}</span></span>
+        <span className="shrink-0 text-right text-sm">{service.quote ? "Quote" : "From " + money(service.price)}<span className="mt-1 block text-xs opacity-70">{service.duration}</span></span>
       </button>)}
+      {!custom && selected?.quote && <Field label="Service price (€)"><input type="number" min="0" step="0.01" value={serviceQuote} onChange={e => setServiceQuote(e.target.value)} className={control} /></Field>}
       <button onClick={() => { setCustom(true); setAddons([]); setCustomAddon(false); }} className={"w-full border border-dashed px-5 py-4 text-left " + (custom ? "border-white bg-[#252525]" : "border-[#555] text-[#aaa]")}>+ Create entirely custom service</button>
       {custom && <div className="grid gap-3 sm:grid-cols-3">
         <Field label="Service name"><input className={control} value={customName} onChange={(e) => setCustomName(e.target.value)} /></Field>
@@ -185,8 +202,21 @@ export function AdminBookingFlow({ data, setData, onDone, connected = false }: {
     </div>}
     {connected && !historical && step >= 2 && !custom && availableTimes && !validTime && <p role="alert" className="mt-3 text-sm text-red-400">This time is unavailable. Go back and choose another time.</p>}
     {step === 3 ? <form onSubmit={finish}>
+      {annual && <div className="mt-5 space-y-4">
+        <Field label="Client profile"><select required value={profileId} className={control} onChange={e => {
+          const c = data.clients.find(x => x.id === e.target.value);
+          const [first = "", ...rest] = (c?.name ?? "").split(/\s+/);
+          setProfileId(e.target.value); setProfileVehicleId(""); setMaintenanceIds(null);
+          setDetails(d => ({ ...d, first, last: rest.join(" ") || first, email: c?.email ?? "", phone: c?.phone ?? "" }));
+        }}><option value="">Select a client</option>{data.clients.filter(c => !c.deleted && !c.archived &&
+          (data.coatings ?? []).some(x => x.clientId === c.id)).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
+        <Field label="Vehicle"><select required value={profileVehicleId} className={control} onChange={e => { setProfileVehicleId(e.target.value); setMaintenanceIds(null); }}>
+          <option value="">Select a vehicle</option>{profile && clientVehicles(profile).map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
+        </select></Field>
+        <MaintenanceCoatingPicker data={data} clientId={profileId} vehicleId={profileVehicleId} date={date} value={maintenanceIds} onChange={setMaintenanceIds} />
+      </div>}
       <div className="mt-6 grid gap-4 sm:grid-cols-2">
-        {([["first", "First name"], ["last", "Last name"], ["email", "Email"], ["phone", "Phone number"], ["brand", "Car brand"], ["model", "Car model"]] as const).map(([key, label]) =>
+        {(!annual ? ([["first", "First name"], ["last", "Last name"], ["email", "Email"], ["phone", "Phone number"], ["brand", "Car brand"], ["model", "Car model"]] as const) : []).map(([key, label]) =>
           <Field key={key} label={historical && ["email", "phone", "brand", "model"].includes(key) ? label + " (optional)" : label}><input required={!historical || !["email", "phone", "brand", "model"].includes(key)} type={key === "email" ? "email" : key === "phone" ? "tel" : "text"} value={details[key]} onChange={(e) => setDetails({ ...details, [key]: e.target.value })}
             onBlur={() => { if (key === "phone" && phoneKey(details.phone).length === 10) setDetails((d) => ({ ...d, phone: formatPhone(d.phone) })); }} className={control} /></Field>)}
         <div className="sm:col-span-2"><Field label="Optional notes"><textarea rows={4} value={details.notes} onChange={(e) => setDetails({ ...details, notes: e.target.value })} className={control} /></Field></div>
@@ -199,7 +229,7 @@ export function AdminBookingFlow({ data, setData, onDone, connected = false }: {
       {!!overlapCount && <p role="status" className="mt-3 text-sm text-amber-300">This time overlaps {overlapCount} other booking{overlapCount === 1 ? "" : "s"}. You can still book it.</p>}
       {!historical && <><label className="mt-4 flex items-center gap-2 text-sm text-[#aaa]"><input type="checkbox" checked={suppress} onChange={(e) => setSuppress(e.target.checked)} /> Suppress client confirmation email</label>
       <p className="mt-2 text-xs text-[#888]">When checked, only the owner receives a booking notification.</p></>}
-      <div className="mt-6 flex justify-end gap-3 border-t border-[#444] pt-5"><button type="button" className={secondary} onClick={() => setStep(2)}><ArrowLeft size={15} /> Back</button><button disabled={!validTime || !validHours || !validPaid} className={primary}>{historical ? "Save to archive" : "Book now"}</button></div>
+      <div className="mt-6 flex justify-end gap-3 border-t border-[#444] pt-5"><button type="button" className={secondary} onClick={() => setStep(2)}><ArrowLeft size={15} /> Back</button><button disabled={!validTime || !validHours || !validPaid || (annual && (!profile || !profileVehicle || !(maintenanceIds ?? maintenance.map(o => o.coating.id)).length))} className={primary}>{historical ? "Save to archive" : "Book now"}</button></div>
     </form> : <div className="mt-6 flex justify-end gap-3 border-t border-[#444] pt-5">
       {step > 0 && <button className={secondary} onClick={() => setStep(step - 1)}><ArrowLeft size={15} /> Back</button>}
       <button disabled={step === 0 ? !validService : step === 1 ? !validTime : !validExtras || (customAddon && !addons.includes("custom"))} className={primary} onClick={() => setStep(step + 1)}>Continue <ArrowRight size={15} /></button>

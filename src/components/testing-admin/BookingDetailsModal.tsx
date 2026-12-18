@@ -4,7 +4,8 @@ import { Mail, Phone, Plus, Trash2 } from "lucide-react";
 import { appointmentWindow, bookingOverlapCount, durationLabelMinutes } from "@/lib/bookingSchedule";
 import { formatPhone } from "@/lib/clientContact";
 import { bookingClientName, bookingVehicle, clientVehicles, makeId, type AdminBooking, type AdminData, type BookingStatus } from "@/lib/testingAdminData";
-import { coatingTypes, coatingsForVisit, coatingProductInput, localCoatingChange, parseCoatingProduct, type CoatingProductInput } from "@/lib/vehicleCoatings";
+import { coatingTypes, coatingsForVisit, coatingProductInput, isAnnualCoatingService, localAnnualMaintenance, localCoatingChange, maintenanceOptions, parseCoatingProduct, type CoatingProductInput } from "@/lib/vehicleCoatings";
+import { MaintenanceCoatingPicker } from "./MaintenanceCoatingPicker";
 import { CoatingProductField } from "./CoatingLongevityField";
 import { control, Field, Modal, primary, secondary } from "./AdminUI";
 
@@ -30,6 +31,10 @@ export function BookingDetailsModal({ booking, data, setData, onClose, onDeleteC
   const recordedName = booking.vehicleName ?? "";
   const initialVehicle = vehicles.find(v => v.id === booking.vehicleId) ??
     vehicles.find(v => v.name.trim().toLowerCase() === recordedName.trim().toLowerCase());
+  const [maintenanceVehicle, setMaintenanceVehicle] = useState(initialVehicle?.id ?? "");
+  const [maintenanceIds, setMaintenanceIds] = useState<string[] | null>(booking.maintenanceCoatingIds ?? null);
+  const annual = isAnnualCoatingService(draft.serviceId);
+  const maintenance = maintenanceOptions(data.coatings ?? [], booking.clientId, maintenanceVehicle, draft.date);
   const visitCoatings = coatingsForVisit(data.coatings ?? [], booking, initialVehicle?.id);
   const linkedVehicle = vehicles.find(v => v.id === visitCoatings[0]?.vehicleId);
   const [coatingVehicle, setCoatingVehicle] = useState(linkedVehicle?.id ?? initialVehicle?.id ?? (recordedName ? "__new" : ""));
@@ -67,6 +72,7 @@ export function BookingDetailsModal({ booking, data, setData, onClose, onDeleteC
     const item = data.catalog.find(c => c.type === "service" && c.name.trim().toLowerCase() === name.trim().toLowerCase());
     setDraft(d => ({ ...d, service: name, serviceId: item?.id }));
     setLogCoatings(isCeramicApplication(name) && !visitCoatings.length);
+    setMaintenanceIds(null);
   }
   function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -76,6 +82,10 @@ export function BookingDetailsModal({ booking, data, setData, onClose, onDeleteC
     try { appointmentWindow(draft.date, draft.time, 0, [], minutes); }
     catch { setError("Enter a valid appointment date and time."); return; }
     const shouldLog = draft.status === "Completed" && (logCoatings || needsCoating);
+    const selectedMaintenance = maintenanceIds ?? maintenance.map(o => o.coating.id);
+    if (annual && (!maintenanceVehicle || !selectedMaintenance.length || selectedMaintenance.some(id => !maintenance.some(o => o.coating.id === id)))) {
+      setError("Choose a vehicle and at least one active coating for annual maintenance."); return;
+    }
     if (shouldLog && (!client || !selectedCoatings.length || !coatingVehicle || (coatingVehicle === "__new" && !newVehicleName.trim()))) {
       setError("Choose a vehicle and at least one coating area."); return;
     }
@@ -96,6 +106,8 @@ export function BookingDetailsModal({ booking, data, setData, onClose, onDeleteC
       duration: String(Math.round(minutes / 60 * 100) / 100) + " hours",
       addons: addons.map((a) => a.id), addonDetails: addons,
       ...(shouldLog && vehicle ? { vehicleId: vehicle.id, vehicleName: vehicle.name, coatingTypesToLog: selectedCoatings, coatingLongevity } : {}),
+      ...(annual ? { vehicleId: maintenanceVehicle, vehicleName: vehicles.find(v => v.id === maintenanceVehicle)?.name,
+        maintenanceCoatingIds: selectedMaintenance } : {}),
       workStatus: draft.status === "Completed" ? "Completed" : booking.status === "Completed" ? "Scheduled" : draft.workStatus };
     setData((d) => {
       let next = { ...d, clients: createdVehicle ? d.clients.map(c => c.id === client?.id
@@ -111,7 +123,7 @@ export function BookingDetailsModal({ booking, data, setData, onClose, onDeleteC
           next = { ...next, coatings: next.coatings?.map(c => c.id === id ? { ...c, sourceBookingId: updated.id } : c) };
         }
       }
-      return next;
+      return localAnnualMaintenance(next, updated);
     });
     onClose();
   }
@@ -141,6 +153,13 @@ export function BookingDetailsModal({ booking, data, setData, onClose, onDeleteC
           This time overlaps {overlaps} other booking{overlaps === 1 ? "" : "s"}. You can still save it.
         </p>}
       </section>
+      {annual && <section className={card + " space-y-4"}>
+        <Field label="Vehicle for annual maintenance"><select required value={maintenanceVehicle} className={control} onChange={e => {
+          setMaintenanceVehicle(e.target.value); setMaintenanceIds(null);
+        }}><option value="">Select a vehicle</option>{vehicles.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}</select></Field>
+        <MaintenanceCoatingPicker data={data} clientId={booking.clientId} vehicleId={maintenanceVehicle} date={draft.date}
+          value={maintenanceIds} onChange={setMaintenanceIds} />
+      </section>}
       {draft.status === "Completed" && <section className={card + " space-y-4"}>
         <h3 className="text-sm font-semibold uppercase text-[#bbb]">Service performed</h3>
         <div className="flex flex-wrap gap-2">

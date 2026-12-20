@@ -218,6 +218,18 @@ function checkStart(date, time, service) {
 
 // server/bookedWindows.ts
 import { formatInTimeZone as formatInTimeZone2 } from "date-fns-tz";
+
+// src/lib/customBookingDuration.ts
+function customBookingMinutes(label) {
+  const match = /^\s*(\d+(?:[.,]\d+)?)\s*(h|hr|hrs|hours?|m|mins?|minutes?|d|days?)?\s*$/i.exec(label);
+  if (!match) return void 0;
+  const amount = Number(match[1].replace(",", "."));
+  const unit = (match[2] ?? "h").toLowerCase();
+  const minutes = Math.round(amount * (unit.startsWith("d") ? 480 : unit.startsWith("m") ? 1 : 60));
+  return Number.isSafeInteger(minutes) && minutes > 0 && minutes <= 1e5 ? minutes : void 0;
+}
+
+// server/bookedWindows.ts
 var isBookedAt = (at, windows) => {
   const time = new Date(at).getTime();
   return windows.some((window) => window.start <= time && time < window.end);
@@ -279,7 +291,8 @@ async function readBookedWindows(db, before) {
     const payload = metadata.get(booking.id);
     const storedEnd = Date.parse(payload?.occupiedUntil ?? "");
     if (payload?.estimatedMinutes === 0 && storedEnd === start) return [];
-    const nominal = payload?.estimatedMinutes != null ? Number(payload.estimatedMinutes) : (serviceMinutes.get(booking.id) ?? 0) + (addonMinutes.get(booking.id) ?? 0);
+    const customMinutes = !serviceMinutes.has(booking.id) && typeof payload?.duration === "string" ? customBookingMinutes(payload.duration) : void 0;
+    const nominal = payload?.estimatedMinutes != null ? Number(payload.estimatedMinutes) : customMinutes ?? (serviceMinutes.get(booking.id) ?? 0) + (addonMinutes.get(booking.id) ?? 0);
     const date = formatInTimeZone2(booking.preferred_at, "Europe/Athens", "yyyy-MM-dd");
     const time = formatInTimeZone2(booking.preferred_at, "Europe/Athens", "HH:mm");
     let nominalEnd = start;
@@ -318,11 +331,16 @@ async function handler(req, res) {
     const date = String(req.query.date ?? "");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: "Invalid date." });
     const db = serverSupabase();
-    const catalog = await publicCatalog(db, true);
-    const { service, addons } = selection(catalog, String(req.query.serviceId ?? ""), String(req.query.addonIds ?? "").split(",").filter(Boolean));
+    const custom = req.query.customMinutes !== void 0;
+    const rawMinutes = custom ? req.query.customMinutes : req.query.durationMinutes;
+    if (rawMinutes !== void 0 && (typeof rawMinutes !== "string" || !/^\d+$/.test(rawMinutes) || Number(rawMinutes) < 1 || Number(rawMinutes) > 1e5))
+      return res.status(400).json({ error: "Invalid duration." });
+    const minutes = rawMinutes === void 0 ? void 0 : Number(rawMinutes);
+    const customService = { name: "Custom service", duration_min: 0 };
+    const { service, addons } = custom ? { service: customService, addons: [] } : selection(await publicCatalog(db, true), String(req.query.serviceId ?? ""), String(req.query.addonIds ?? "").split(",").filter(Boolean));
     const maintenance = ["Exterior Maintenance Wash", "Complete Maintenance Detail"].includes(service.name);
     const times = getBookingStartTimes(date, maintenance);
-    const candidates = times.map((time) => ({ time, window: checkStart(date, time, service) ? bookingWindow(date, time, service, addons) : null }));
+    const candidates = times.map((time) => ({ time, window: !checkStart(date, time, service) ? null : minutes !== void 0 ? appointmentWindow(date, time, 0, [], minutes) : bookingWindow(date, time, service, addons) }));
     const ends = candidates.flatMap((c) => c.window ? [Date.parse(c.window.occupiedUntil)] : []);
     const bookedWindows = ends.length ? await readBookedWindows(db, new Date(Math.max(...ends) + 1).toISOString()) : [];
     const slots = await Promise.all(candidates.map(async ({ time, window }) => {

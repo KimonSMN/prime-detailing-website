@@ -69,6 +69,16 @@ function appointmentWindow(date, time, serviceMinutes, addons, overrideMinutes) 
   throw new Error("Appointment duration is too long");
 }
 
+// src/lib/customBookingDuration.ts
+function customBookingMinutes(label) {
+  const match = /^\s*(\d+(?:[.,]\d+)?)\s*(h|hr|hrs|hours?|m|mins?|minutes?|d|days?)?\s*$/i.exec(label);
+  if (!match) return void 0;
+  const amount = Number(match[1].replace(",", "."));
+  const unit = (match[2] ?? "h").toLowerCase();
+  const minutes = Math.round(amount * (unit.startsWith("d") ? 480 : unit.startsWith("m") ? 1 : 60));
+  return Number.isSafeInteger(minutes) && minutes > 0 && minutes <= 1e5 ? minutes : void 0;
+}
+
 // server/bookedWindows.ts
 async function readBookedWindows(db, before) {
   const bookings = [];
@@ -122,7 +132,8 @@ async function readBookedWindows(db, before) {
     const payload = metadata.get(booking.id);
     const storedEnd = Date.parse(payload?.occupiedUntil ?? "");
     if (payload?.estimatedMinutes === 0 && storedEnd === start) return [];
-    const nominal = payload?.estimatedMinutes != null ? Number(payload.estimatedMinutes) : (serviceMinutes.get(booking.id) ?? 0) + (addonMinutes.get(booking.id) ?? 0);
+    const customMinutes = !serviceMinutes.has(booking.id) && typeof payload?.duration === "string" ? customBookingMinutes(payload.duration) : void 0;
+    const nominal = payload?.estimatedMinutes != null ? Number(payload.estimatedMinutes) : customMinutes ?? (serviceMinutes.get(booking.id) ?? 0) + (addonMinutes.get(booking.id) ?? 0);
     const date = formatInTimeZone2(booking.preferred_at, "Europe/Athens", "yyyy-MM-dd");
     const time = formatInTimeZone2(booking.preferred_at, "Europe/Athens", "HH:mm");
     let nominalEnd = start;

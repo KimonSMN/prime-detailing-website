@@ -6,6 +6,7 @@ import { adminAvailability } from "@/lib/testingBackend";
 import { filterBookingAddons } from "@/lib/testingBookingAddons";
 import { emailKey, formatPhone, matchingClient, phoneKey } from "@/lib/clientContact";
 import { bookingOverlapCount, bookingWorkMinutes, durationLabelMinutes } from "@/lib/bookingSchedule";
+import { customBookingMinutes } from "@/lib/customBookingDuration";
 import { getBookingStartTimes } from "@/lib/bookingDuration";
 import { hasClientBookingContact, isBookingEmail, isClientContactEmail } from "@/lib/bookingContact";
 import { control, Field, heading, primary, secondary } from "./AdminUI";
@@ -51,16 +52,25 @@ export function AdminBookingFlow({ data, setData, onDone, connected = false }: {
   const [availableTimes, setAvailableTimes] = useState<string[] | null>(null);
   const [slotOptions, setSlotOptions] = useState<Awaited<ReturnType<typeof adminAvailability>>["slots"]>([]);
   const [availabilityError, setAvailabilityError] = useState("");
+  const customMinutes = customBookingMinutes(customDuration);
+  const overrideMinutes = estimatedHours === "" ? undefined : Math.round(Number(estimatedHours) * 60);
+  const validHours = overrideMinutes === undefined || (Number.isFinite(overrideMinutes) && overrideMinutes > 0 && overrideMinutes <= 100000);
   useEffect(() => {
-    if (!connected || !serviceId || custom || !date || historical) return;
+    if (!connected || (custom ? !customMinutes : !serviceId) || !date || historical || !validHours) return;
     let active = true;
     setAvailableTimes(null); setSlotOptions([]); setAvailabilityError("");
-    const query = new URLSearchParams({ date, serviceId, addonIds: addons.filter((id) => id !== "custom").join(",") });
+    const query = new URLSearchParams({ date });
+    if (custom) query.set("customMinutes", String(overrideMinutes ?? customMinutes));
+    else {
+      query.set("serviceId", serviceId);
+      query.set("addonIds", addons.filter((id) => id !== "custom").join(","));
+      if (overrideMinutes !== undefined) query.set("durationMinutes", String(overrideMinutes));
+    }
     adminAvailability(query).then(({ times, slots }) => {
       if (active) { setAvailableTimes(times); setSlotOptions(slots); setTime((t) => t && !times.includes(t) ? "" : t); }
     }).catch((e) => { if (active) { setAvailableTimes([]); setAvailabilityError(e.message); } });
     return () => { active = false; };
-  }, [connected, serviceId, custom, date, addons, historical]);
+  }, [connected, serviceId, custom, customMinutes, overrideMinutes, validHours, date, addons, historical]);
   const selected = data.catalog.find((c) => c.id === serviceId && c.type === "service");
   const services = data.catalog.filter((c) => c.type === "service" && (c.enabled || c.adminOnly));
   const annual = isAnnualCoatingService(selected?.id) && !custom;
@@ -79,14 +89,13 @@ export function AdminBookingFlow({ data, setData, onDone, connected = false }: {
   useEffect(() => { setPaidPrice(null); }, [calculatedPrice]);
   const validExtras = extras.every((c) => !addons.includes(c.id) || !c.quote || (quotePrices[c.id] !== undefined && quotePrices[c.id] !== "" && Number(quotePrices[c.id]) >= 0));
   const days = eachDayOfInterval({ start: startOfMonth(month), end: endOfMonth(month) });
-  const busy = (day: string, slot: string) => data.bookings.some((b) => b.status !== "Completed" && b.date === day && b.time === slot);
-  const validService = custom ? !!customName.trim() && customPrice !== "" && Number(customPrice) >= 0 && !!customDuration.trim() :
+  const defaultMinutes = bookingWorkMinutes(date, custom ? customMinutes ?? 0 : selected?.durationMinutes ?? durationLabelMinutes(selected?.duration ?? "2 hours"),
+    extras.filter((a) => addons.includes(a.id)).map((a) => ({ duration_min: a.durationMinutes ?? (a.duration ? durationLabelMinutes(a.duration) : 0) })));
+  const busy = (day: string, slot: string) => bookingOverlapCount({ id: "new", date: day, time: slot,
+    status: "Confirmed", duration: "", estimatedMinutes: overrideMinutes ?? defaultMinutes }, data.bookings) > 0;
+  const validService = custom ? !!customName.trim() && customPrice !== "" && Number(customPrice) >= 0 && !!customMinutes :
     !!selected && (!selected.quote || (serviceQuote !== "" && Number.isFinite(Number(serviceQuote)) && Number(serviceQuote) >= 0));
-  const validTime = !!time && (historical ? date <= todayKey() : manualTime || (connected && !custom ? Boolean(availableTimes?.includes(time)) : !busy(date, time)));
-  const defaultMinutes = bookingWorkMinutes(date, durationLabelMinutes(custom ? customDuration : selected?.duration ?? "2 hours"),
-    extras.filter((a) => addons.includes(a.id)).map((a) => ({ duration_min: a.duration ? durationLabelMinutes(a.duration) : 0 })));
-  const overrideMinutes = estimatedHours === "" ? undefined : Math.round(Number(estimatedHours) * 60);
-  const validHours = overrideMinutes === undefined || (Number.isFinite(overrideMinutes) && overrideMinutes > 0 && overrideMinutes <= 100000);
+  const validTime = !!time && (historical ? date <= todayKey() : manualTime || (connected ? Boolean(availableTimes?.includes(time)) : !busy(date, time)));
   const validPaid = !historical || ((paidPrice === null || (paidPrice !== "" && Number.isFinite(Number(paidPrice)) && Number(paidPrice) >= 0)) && (tip === "" || Number(tip) >= 0));
   const overlapCount = time && validHours ? bookingOverlapCount({ id: "new", date, time, status: "Confirmed",
     duration: "", estimatedMinutes: overrideMinutes ?? defaultMinutes }, data.bookings) : 0;
@@ -119,7 +128,7 @@ export function AdminBookingFlow({ data, setData, onDone, connected = false }: {
       price: historical && paidPrice !== null ? Number(paidPrice) : calculatedPrice,
       notificationEmail: !historical ? emailKey(details.email) : undefined,
       duration: overrideMinutes ? String(overrideMinutes / 60) + " hours" : custom ? customDuration : selected!.duration,
-      estimatedMinutes: overrideMinutes, status: historical ? "Completed" : "Confirmed", receipt: false, tip: historical ? Number(tip || 0) : undefined,
+      estimatedMinutes: overrideMinutes ?? (custom ? customMinutes : undefined), status: historical ? "Completed" : "Confirmed", receipt: false, tip: historical ? Number(tip || 0) : undefined,
       notes: details.notes,
     };
     setData((d) => {
@@ -177,14 +186,14 @@ export function AdminBookingFlow({ data, setData, onDone, connected = false }: {
       <Field label="Time slot"><select className={control} value={manualTime ? "custom" : time} onChange={(e) => {
         setManualTime(e.target.value === "custom"); setTime(e.target.value === "custom" ? "" : e.target.value);
       }}>
-        <option value="">{connected && !custom && availableTimes === null ? "Loading times…" : "Select a time"}</option>
-        {(connected && !custom ? slotOptions : getBookingStartTimes(date, selected?.name === "Exterior Maintenance Wash" || selected?.name === "Complete Maintenance Detail")
+        <option value="">{connected && availableTimes === null ? "Loading times…" : "Select a time"}</option>
+        {(connected ? slotOptions : getBookingStartTimes(date, selected?.name === "Exterior Maintenance Wash" || selected?.name === "Complete Maintenance Detail")
           .map((slot) => ({ time: slot, status: busy(date, slot) ? "booked" as const : "available" as const, booked: busy(date, slot) }))).map((slot) =>
           <option key={slot.time} value={slot.time} disabled={slot.status !== "available"}>{timeLabel(slot.time)}{slot.booked ? " — Booked" : slot.status === "unavailable" ? " — Unavailable" : ""}</option>)}
         <option value="custom">Enter custom time</option>
       </select></Field>
       {availabilityError && <p role="alert" className="mt-2 text-sm text-red-400">{availabilityError}</p>}
-      {connected && !custom && availableTimes?.length === 0 && <p className="mt-2 text-sm text-[#aaa]">No times available for this date.</p>}
+      {connected && availableTimes?.length === 0 && !availabilityError && <p className="mt-2 text-sm text-[#aaa]">No times available for this date.</p>}
       {manualTime && <Field label="Custom time"><input type="time" value={time} onChange={(e) => setTime(e.target.value)} className={control} /></Field>}
       {time && busy(date, time) && <p role="status" className="mt-2 text-sm text-amber-300">This time overlaps another booking. You can still continue.</p>}
       </>}
@@ -203,7 +212,7 @@ export function AdminBookingFlow({ data, setData, onDone, connected = false }: {
         <Field label="Price (€)"><input type="number" min="0" value={addonPrice} onChange={(e) => { setAddonPrice(e.target.value); setAddons((a) => addonName.trim() && e.target.value !== "" && Number(e.target.value) >= 0 ? [...a.filter((id) => id !== "custom"), "custom"] : a.filter((id) => id !== "custom")); }} className={control} /></Field>
       </div>}
     </div>}
-    {connected && !historical && step >= 2 && !custom && availableTimes && !validTime && <p role="alert" className="mt-3 text-sm text-red-400">This time is unavailable. Go back and choose another time.</p>}
+    {connected && !historical && step >= 2 && availableTimes && !validTime && <p role="alert" className="mt-3 text-sm text-red-400">This time is unavailable. Go back and choose another time.</p>}
     {step === 3 ? <form onSubmit={finish}>
       {annual && <div className="mt-5 space-y-4">
         <Field label="Client profile"><select required value={profileId} className={control} onChange={e => {

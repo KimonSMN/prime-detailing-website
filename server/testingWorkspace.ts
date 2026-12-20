@@ -5,6 +5,7 @@ import type { EmployeeData } from "../src/lib/testingEmployeeData";
 import { appointmentWindow } from "./testingSchedule";
 import { serverSupabase } from "./testingWorkspaceAuth";
 import { bookingWorkMinutes } from "../src/lib/bookingSchedule";
+import { customBookingMinutes } from "../src/lib/customBookingDuration";
 import { normalizeVehicles } from "../src/lib/vehicleNames";
 import { randomUUID } from "node:crypto";
 import { isOwnerEmail } from "../src/lib/bookingContact";
@@ -131,7 +132,7 @@ export async function readWorkspace(db: Db) {
     const date = formatInTimeZone(b.preferred_at, studioZone, "yyyy-MM-dd");
     const workMinutes = service ? bookingWorkMinutes(date, Number(service.duration_min ?? 0),
       addonLinks.map((l) => { const a = addons.find((row) => row.id === l.addon_id);
-        return { duration_min: Number(a?.duration_min ?? 0), slug: a?.slug?.replace(/^testing_/, "") }; })) : 120;
+        return { duration_min: Number(a?.duration_min ?? 0), slug: a?.slug?.replace(/^testing_/, "") }; })) : customBookingMinutes(extra.duration ?? "") ?? 120;
     return { id: b.id, clientId: b.customer_id ?? "", clientName: extra.clientName ?? undefined, serviceId: service?.id, service: (service && metadata.get("catalog:" + service.id)?.name) ?? service?.name ?? extra.service ?? "Custom service",
       addons: addonDetails.map((a) => a.id), addonDetails: extra.addonDetails ?? addonDetails,
       date, time: formatInTimeZone(b.preferred_at, studioZone, "HH:mm"),
@@ -273,7 +274,7 @@ export async function normalizeChanges(raw: unknown, db: Db) {
       return a ? { id, name: a.name, price: Number(a.base_price ?? 0) } : null;
     }).filter(Boolean) as { id: string; name: string; price: number }[];
     const linked = details.filter((a) => addonRows.some((row) => row.id === a.id));
-    const window = appointmentWindow(v.date, v.time, Number(service?.duration_min ?? durationFromLabel(v.duration)),
+    const window = appointmentWindow(v.date, v.time, Number(service?.duration_min ?? customBookingMinutes(v.duration) ?? durationFromLabel(v.duration)),
       linked.map((a) => { const row = addonRows.find((r) => r.id === a.id)!; return { duration_min: Number(row.duration_min ?? 0), slug: row.slug?.replace(/^testing_/, "") }; }), v.estimatedMinutes);
     return { ...change, value: { ...v, clientId: v.clientId || null, serviceId: service?.id, ...window, durationMinutes: Math.max(1, window.durationMinutes), allowOverlap: true, addonDetails: details, linkedAddonDetails: linked,
       servicePrice: Math.max(0, v.price - details.reduce((sum, a) => sum + a.price, 0)) } };

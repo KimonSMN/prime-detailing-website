@@ -1,5 +1,6 @@
 import { formatInTimeZone } from "date-fns-tz";
 import { appointmentWindow } from "../src/lib/bookingSchedule";
+import { customBookingMinutes } from "../src/lib/customBookingDuration";
 import { serverSupabase } from "./testingWorkspaceAuth";
 
 type Db = ReturnType<typeof serverSupabase>;
@@ -65,8 +66,12 @@ export async function readBookedWindows(db: Db, before: string): Promise<BookedW
     const storedEnd = Date.parse(payload?.occupiedUntil ?? "");
     // A recorded zero is intentional and must not fall back to a one-minute hold.
     if (payload?.estimatedMinutes === 0 && storedEnd === start) return [];
+    // Older custom bookings have no service link or estimatedMinutes. Their
+    // duration was saved as text in the workspace metadata.
+    const customMinutes = !serviceMinutes.has(booking.id) && typeof payload?.duration === "string"
+      ? customBookingMinutes(payload.duration) : undefined;
     const nominal = payload?.estimatedMinutes != null ? Number(payload.estimatedMinutes)
-      : (serviceMinutes.get(booking.id) ?? 0) + (addonMinutes.get(booking.id) ?? 0);
+      : customMinutes ?? ((serviceMinutes.get(booking.id) ?? 0) + (addonMinutes.get(booking.id) ?? 0));
     const date = formatInTimeZone(booking.preferred_at, "Europe/Athens", "yyyy-MM-dd");
     const time = formatInTimeZone(booking.preferred_at, "Europe/Athens", "HH:mm");
     let nominalEnd = start;

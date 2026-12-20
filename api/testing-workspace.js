@@ -79,6 +79,16 @@ function appointmentWindow(date, time, serviceMinutes, addons, overrideMinutes) 
   throw new Error("Appointment duration is too long");
 }
 
+// src/lib/customBookingDuration.ts
+function customBookingMinutes(label) {
+  const match = /^\s*(\d+(?:[.,]\d+)?)\s*(h|hr|hrs|hours?|m|mins?|minutes?|d|days?)?\s*$/i.exec(label);
+  if (!match) return void 0;
+  const amount = Number(match[1].replace(",", "."));
+  const unit = (match[2] ?? "h").toLowerCase();
+  const minutes = Math.round(amount * (unit.startsWith("d") ? 480 : unit.startsWith("m") ? 1 : 60));
+  return Number.isSafeInteger(minutes) && minutes > 0 && minutes <= 1e5 ? minutes : void 0;
+}
+
 // src/lib/vehicleNames.ts
 var brands = /* @__PURE__ */ new Set([
   "alfa",
@@ -369,7 +379,7 @@ async function readWorkspace(db) {
         const a = addons.find((row) => row.id === l.addon_id);
         return { duration_min: Number(a?.duration_min ?? 0), slug: a?.slug?.replace(/^testing_/, "") };
       })
-    ) : 120;
+    ) : customBookingMinutes(extra.duration ?? "") ?? 120;
     return {
       id: b.id,
       clientId: b.customer_id ?? "",
@@ -594,7 +604,7 @@ async function normalizeChanges(raw, db) {
     const window = appointmentWindow(
       v.date,
       v.time,
-      Number(service?.duration_min ?? durationFromLabel(v.duration)),
+      Number(service?.duration_min ?? customBookingMinutes(v.duration) ?? durationFromLabel(v.duration)),
       linked.map((a) => {
         const row = addonRows.find((r) => r.id === a.id);
         return { duration_min: Number(row.duration_min ?? 0), slug: row.slug?.replace(/^testing_/, "") };

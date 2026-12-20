@@ -3,6 +3,7 @@ import { serverSupabase, workspaceIdentity } from "../testingWorkspaceAuth";
 import { bookingWindow, checkStart, publicCatalog, selection } from "../testingPublicBooking";
 import { getBookingStartTimes } from "../../src/lib/bookingDuration";
 import { isBookedDuring, readBookedWindows } from "../bookedWindows";
+import { appointmentWindow } from "../testingSchedule";
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader("Cache-Control", "no-store");
@@ -13,11 +14,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const date = String(req.query.date ?? "");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: "Invalid date." });
     const db = serverSupabase();
-    const catalog = await publicCatalog(db, true);
-    const { service, addons } = selection(catalog, String(req.query.serviceId ?? ""), String(req.query.addonIds ?? "").split(",").filter(Boolean));
+    const custom = req.query.customMinutes !== undefined;
+    const rawMinutes = custom ? req.query.customMinutes : req.query.durationMinutes;
+    if (rawMinutes !== undefined && (typeof rawMinutes !== "string" || !/^\d+$/.test(rawMinutes) ||
+      Number(rawMinutes) < 1 || Number(rawMinutes) > 100000))
+      return res.status(400).json({ error: "Invalid duration." });
+    const minutes = rawMinutes === undefined ? undefined : Number(rawMinutes);
+    const customService = { name: "Custom service", duration_min: 0 };
+    const { service, addons } = custom
+      ? { service: customService, addons: [] }
+      : selection(await publicCatalog(db, true), String(req.query.serviceId ?? ""), String(req.query.addonIds ?? "").split(",").filter(Boolean));
     const maintenance = ["Exterior Maintenance Wash", "Complete Maintenance Detail"].includes(service.name);
     const times = getBookingStartTimes(date, maintenance);
-    const candidates = times.map(time => ({ time, window: checkStart(date, time, service) ? bookingWindow(date, time, service, addons) : null }));
+    const candidates = times.map(time => ({ time, window: !checkStart(date, time, service) ? null
+      : minutes !== undefined ? appointmentWindow(date, time, 0, [], minutes)
+      : bookingWindow(date, time, service, addons) }));
     const ends = candidates.flatMap(c => c.window ? [Date.parse(c.window.occupiedUntil)] : []);
     const bookedWindows = ends.length ? await readBookedWindows(db, new Date(Math.max(...ends) + 1).toISOString()) : [];
     const slots = await Promise.all(candidates.map(async ({ time, window }) => {

@@ -38,6 +38,9 @@ export function coatingExpiryDate(coating: Pick<VehicleCoating, "appliedOn" | "l
 export function coatingRecommendation(nextDue: string, expiry: string | null, today?: string): { kind: "maintenance" | "reapply"; date: string } {
   return expiry && (nextDue >= expiry || (today && today >= expiry)) ? { kind: "reapply", date: expiry } : { kind: "maintenance", date: nextDue };
 }
+export function coatingRecommendationAfterSkip(coating: VehicleCoating, today?: string) {
+  return coatingRecommendation(annualCoatingDueDate(coatingScheduledDue(coating)), coatingExpiryDate(coating), today);
+}
 export function activeCoatings(coatings: VehicleCoating[], today: string): VehicleCoating[] {
   return coatings.filter(c => { const expiry = coatingExpiryDate(c); return !expiry || expiry >= today; });
 }

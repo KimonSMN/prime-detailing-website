@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { addDays, format, parseISO } from "date-fns";
 import { CalendarClock, ChevronRight, Phone, Plus, ShieldCheck } from "lucide-react";
 import { clientVehicles, makeId, type AdminClient, type AdminData, type ChangeCoating, type ChangeCoatingPreset, type CoatingPreset, type VehicleCoating } from "@/lib/testingAdminData";
-import { activeCoatings, annualCoatingDueDate, coatedVehicles, coatingDueDate, coatingExpiryDate, coatingPriority, coatingRecommendation, coatingScheduledDue, coatingToday, coatingTypes, coatingProductInput, monthlyLongevityLabel, nextCoatingAction, parseCoatingProduct } from "@/lib/vehicleCoatings";
+import { activeCoatings, coatedVehicles, coatingDueDate, coatingExpiryDate, coatingPriority, coatingRecommendation, coatingRecommendationAfterSkip, coatingScheduledDue, coatingToday, coatingTypes, coatingProductInput, monthlyLongevityLabel, nextCoatingAction, parseCoatingProduct } from "@/lib/vehicleCoatings";
 import { formatPhone } from "@/lib/clientContact";
 import { control, Empty, Field, heading, Modal, panel, primary, secondary } from "./AdminUI";
 import { CoatingProductField } from "./CoatingLongevityField";
@@ -46,7 +46,8 @@ function CoatingEditor({ client, vehicleId, coating, coatings = [], presets = []
   const previewApplied = applied || coatingToday();
   const previewMonths = parseCoatingProduct(product)?.longevityMinMonths ?? null;
   const scheduledDue = coating ? coatingScheduledDue(coating) : null;
-  const preview = coatingRecommendation(coating && (applied === coating.appliedOn || coating.lastMaintainedOn || coating.annualMaintainedOn)
+  const afterSkip = coating ? coatingRecommendationAfterSkip(coating, coatingToday()) : null;
+  const preview = confirmSkip && afterSkip ? afterSkip : coatingRecommendation(coating && (applied === coating.appliedOn || coating.lastMaintainedOn || coating.annualMaintainedOn)
     ? scheduledDue! : coatingDueDate(previewApplied), coatingExpiryDate({ appliedOn: previewApplied, longevityMinMonths: previewMonths }), coatingToday());
   const dirty = !!coating && (applied !== coating.appliedOn || JSON.stringify(product) !== JSON.stringify(coatingProductInput(coating)));
   const currentRecommendation = coating && coatingRecommendation(scheduledDue!, coatingExpiryDate(coating), coatingToday());
@@ -97,7 +98,7 @@ function CoatingEditor({ client, vehicleId, coating, coatings = [], presets = []
     {coating && <div className="mt-5 space-y-3 border-t border-[#303030] pt-4">
       {currentRecommendation?.kind === "maintenance" && <div className="space-y-2">
         {confirmSkip ? <>
-          <p className="text-sm text-[#bbb]">Skip the {dateLabel(scheduledDue!)} maintenance suggestion? The next suggestion will be {dateLabel(coatingRecommendation(annualCoatingDueDate(scheduledDue!), coatingExpiryDate(coating), coatingToday()).date)}.</p>
+          <p className="text-sm text-[#bbb]">Skip the {dateLabel(scheduledDue!)} maintenance suggestion? The next suggestion will be {afterSkip?.kind === "reapply" ? "reapplication" : "maintenance"} on {dateLabel(afterSkip!.date)}.</p>
           <div className="flex gap-2"><button disabled={busy || dirty} className={primary} onClick={() => void changeSkip("skip_maintenance", scheduledDue!)}>Confirm skip</button>
             <button disabled={busy} className={secondary} onClick={() => setConfirmSkip(false)}>Cancel</button></div>
         </> : <button disabled={busy || dirty} className={secondary + " disabled:opacity-40"} onClick={() => setConfirmSkip(true)}>Skip maintenance</button>}

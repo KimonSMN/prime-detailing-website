@@ -310,7 +310,7 @@ async function readWorkspace(db) {
     allRows(db, "testing_hidden_bookings", "booking_id"),
     allRows(db, "testing_archived_clients", "client_id"),
     allRows(db, "testing_unlinked_bookings", "id,payload"),
-    allRows(db, "testing_vehicle_coatings", "id,client_id,vehicle_id,coating_type,applied_on,last_maintained_on,last_contacted_on,next_due,notes,events,source_booking_id,longevity_min_months,longevity_max_months,product_name,annual_maintained_on"),
+    allRows(db, "testing_vehicle_coatings", "id,client_id,vehicle_id,coating_type,applied_on,last_maintained_on,last_contacted_on,next_due,notes,events,source_booking_id,longevity_min_months,longevity_max_months,product_name,annual_maintained_on,suggested_maintenance_on"),
     allRows(db, "testing_coating_presets", "id,name,longevity_months"),
     allRows(db, "testing_coating_annual_visits", "booking_id,coating_id,maintained_on"),
     allRows(db, "testing_coating_maintenance_skips", "coating_id,base_due,due_on")
@@ -429,14 +429,14 @@ async function readWorkspace(db) {
     lastMaintainedOn: c.last_maintained_on,
     annualMaintainedOn: c.annual_maintained_on,
     lastContactedOn: c.last_contacted_on,
-    nextDue: c.next_due,
+    nextDue: c.suggested_maintenance_on ?? c.next_due,
     notes: c.notes,
     events: [...c.events ?? [], ...annualVisits.filter((v) => v.coating_id === c.id).map((v) => ({ type: "maintained", date: v.maintained_on, bookingId: v.booking_id }))].sort((a, b) => a.date.localeCompare(b.date)),
     sourceBookingId: c.source_booking_id,
     longevityMinMonths: c.longevity_min_months,
     longevityMaxMonths: c.longevity_max_months,
     productName: c.product_name,
-    skippedMaintenanceDates: coatingSkips.filter((s) => s.coating_id === c.id && s.base_due === c.next_due).map((s) => s.due_on).sort()
+    skippedMaintenanceDates: coatingSkips.filter((s) => s.coating_id === c.id && s.base_due === (c.suggested_maintenance_on ?? c.next_due)).map((s) => s.due_on).sort()
   }));
   const coatingPresets = presets.map((p) => ({ id: p.id, name: p.name, longevityMonths: p.longevity_months })).sort((a, b) => a.name.localeCompare(b.name));
   return { data: { clients, bookings: result, catalog, coatings, coatingPresets, clientImportReviews, dismissedClientMatches }, employee };
@@ -953,6 +953,16 @@ async function handler(req, res) {
       if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
       const date = z2.string().regex(/^\d{4}-\d{2}-\d{2}$/);
       const id = z2.string().uuid();
+      if (req.body.coating?.action === "set_next_due") {
+        const parsed2 = z2.object({ coating: z2.object({ action: z2.literal("set_next_due"), id, date }) }).strict().safeParse(req.body);
+        if (!parsed2.success) return res.status(400).json({ error: "Invalid maintenance date." });
+        const { error: error2 } = await db.rpc("testing_set_coating_next_due", { p_id: parsed2.data.coating.id, p_due_on: parsed2.data.coating.date });
+        if (error2?.message.includes("Coating not found")) return res.status(409).json({ error: "Coating changed. Refresh and try again." });
+        if (error2?.message.includes("Invalid maintenance date") || error2?.code === "22007" || error2?.code === "22008")
+          return res.status(400).json({ error: "Choose a maintenance date within the coating\u2019s lifetime." });
+        if (error2) throw error2;
+        return res.status(200).json({ ok: true });
+      }
       if (["skip_maintenance", "undo_maintenance_skip"].includes(req.body.coating?.action)) {
         const parsed2 = z2.object({ coating: z2.object({ action: z2.enum(["skip_maintenance", "undo_maintenance_skip"]), id, date }) }).strict().safeParse(req.body);
         if (!parsed2.success) return res.status(400).json({ error: "Invalid maintenance suggestion." });

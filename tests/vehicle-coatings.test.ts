@@ -51,6 +51,9 @@ test("annual maintenance advances selected coatings and only schedules reminders
   assert.equal(coatedVehicles(data.coatings!, "2025-07-15")[0].nextDue, "2026-07-15");
   data = localAnnualMaintenance(data, booking);
   assert.equal(data.coatings?.[1].events.length, 1);
+  data = localCoatingChange(data, { action: "set_next_due", id: "long", date: "2026-09-01" });
+  data = localAnnualMaintenance(data, booking);
+  assert.equal(data.coatings?.[1].nextDue, "2026-09-01");
   data = localAnnualMaintenance(data, { ...booking, status: "Confirmed" });
   assert.equal(data.coatings?.[1].nextDue, "2025-07-15");
   assert.equal(data.coatings?.[1].events.length, 0);
@@ -79,13 +82,30 @@ test("skipping advances the suggestion without recording maintenance and can be 
   let data: AdminData = { clients: [], bookings: [], catalog: [], coatings: [coating] };
   data = localCoatingChange(data, { action: "skip_maintenance", id: coating.id, date: coating.nextDue });
   const skipped = data.coatings![0];
-  assert.equal(coatingScheduledDue(skipped), "2027-07-01");
+  assert.equal(coatingScheduledDue(skipped), "2027-01-01");
   assert.equal(skipped.lastMaintainedOn, undefined);
   assert.deepEqual(skipped.events, []);
-  assert.equal(coatedVehicles([skipped], "2026-07-01")[0].nextDue, null);
-  assert.equal(coatedVehicles([skipped], "2026-07-01")[0].reapplyOn, "2027-07-01");
+  assert.equal(coatedVehicles([skipped], "2026-07-01")[0].nextDue, "2027-01-01");
   data = localCoatingChange(data, { action: "undo_maintenance_skip", id: coating.id, date: coating.nextDue });
   assert.equal(coatingScheduledDue(data.coatings![0]), "2026-07-01");
+});
+
+test("editing a suggestion makes subsequent skips advance six months from the edited date", () => {
+  const coating: VehicleCoating = { id: "paint", clientId: "client", vehicleId: "car", coatingType: "Paint / exterior",
+    appliedOn: "2026-01-01", nextDue: "2026-07-01", notes: "", events: [], longevityMinMonths: 36 };
+  let data: AdminData = { clients: [], bookings: [], catalog: [], coatings: [coating] };
+  data = localCoatingChange(data, { action: "set_next_due", id: coating.id, date: "2026-08-01" });
+  assert.equal(coatingScheduledDue(data.coatings![0]), "2026-08-01");
+  assert.deepEqual(coatingRecommendationAfterSkip(data.coatings![0]), { kind: "maintenance", date: "2027-02-01" });
+  data = localCoatingChange(data, { action: "skip_maintenance", id: coating.id, date: "2026-08-01" });
+  assert.equal(coatingScheduledDue(data.coatings![0]), "2027-02-01");
+  data = localCoatingChange(data, { action: "skip_maintenance", id: coating.id, date: "2027-02-01" });
+  assert.equal(coatingScheduledDue(data.coatings![0]), "2027-08-01");
+  data = localCoatingChange(data, { action: "undo_maintenance_skip", id: coating.id, date: "2027-02-01" });
+  assert.equal(coatingScheduledDue(data.coatings![0]), "2027-02-01");
+  data = localCoatingChange(data, { action: "set_next_due", id: coating.id, date: "2026-09-10" });
+  assert.equal(coatingScheduledDue(data.coatings![0]), "2026-09-10");
+  assert.deepEqual(data.coatings![0].skippedMaintenanceDates, []);
 });
 
 test("skipping the six-month visit on a twelve-month coating suggests reapplication at expiry", () => {

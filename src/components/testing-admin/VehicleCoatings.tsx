@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { addDays, format, parseISO } from "date-fns";
+import { addDays, format, isValid, parseISO, subDays } from "date-fns";
 import { CalendarClock, ChevronRight, Phone, Plus, ShieldCheck } from "lucide-react";
 import { clientVehicles, makeId, type AdminClient, type AdminData, type ChangeCoating, type ChangeCoatingPreset, type CoatingPreset, type VehicleCoating } from "@/lib/testingAdminData";
 import { activeCoatings, coatedVehicles, coatingDueDate, coatingExpiryDate, coatingPriority, coatingRecommendation, coatingRecommendationAfterSkip, coatingScheduledDue, coatingToday, coatingTypes, coatingProductInput, monthlyLongevityLabel, nextCoatingAction, parseCoatingProduct } from "@/lib/vehicleCoatings";
@@ -25,6 +25,66 @@ function ReapplicationBadge() {
 function vehicleName(data: AdminData, clientId: string, vehicleId: string) {
   const client = data.clients.find(c => c.id === clientId);
   return client && clientVehicles(client).find(v => v.id === vehicleId)?.name || "Vehicle unavailable";
+}
+
+function CoatingScheduleEditor({ client, vehicleId, coating, onClose, onChange }: {
+  client: AdminClient; vehicleId: string; coating: VehicleCoating; onClose: () => void; onChange: ChangeCoating;
+}) {
+  const scheduled = coatingScheduledDue(coating);
+  const expiry = coatingExpiryDate(coating);
+  const recommendation = coatingRecommendation(scheduled, expiry, coatingToday());
+  const afterSkip = coatingRecommendationAfterSkip(coating, coatingToday());
+  const earliest = [coating.appliedOn, coating.lastMaintainedOn, coating.annualMaintainedOn]
+    .filter((d): d is string => !!d).sort().reverse()[0];
+  const latest = expiry ? format(subDays(parseISO(expiry), 1), "yyyy-MM-dd") : undefined;
+  const [date, setDate] = useState(recommendation.kind === "maintenance" ? scheduled : "");
+  const [confirmSkip, setConfirmSkip] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const skips = [...(coating.skippedMaintenanceDates ?? [])].sort();
+  const dirty = date !== (recommendation.kind === "maintenance" ? scheduled : "");
+  const name = clientVehicles(client).find(v => v.id === vehicleId)?.name ?? "Vehicle";
+  async function run(action: Parameters<ChangeCoating>[0]) {
+    setBusy(true); setError("");
+    try { await onChange(action); onClose(); }
+    catch (e) { setError(e instanceof Error ? e.message : "Could not update the maintenance suggestion."); }
+    finally { setBusy(false); }
+  }
+  function save(e: FormEvent) {
+    e.preventDefault();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !isValid(parseISO(date)) || date < earliest || (latest && date > latest)) {
+      setError("Choose a maintenance date within the coating’s lifetime."); return;
+    }
+    void run({ action: "set_next_due", id: coating.id, date });
+  }
+  return <Modal title="Coating maintenance details" onClose={onClose}>
+    <p className="text-sm text-[#aaa]">{client.name} · {name}</p>
+    <p className="mt-2 text-sm font-medium">{coating.productName || coating.coatingType}{coating.productName ? " · " + coating.coatingType : ""}</p>
+    {recommendation.kind === "reapply" && <div className="mt-4 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-300">
+      Reapplication suggested · {dateLabel(recommendation.date)}
+    </div>}
+    <form className="mt-5 space-y-3" onSubmit={save}>
+      <Field label="Next suggested maintenance"><input required type="date" min={earliest} max={latest} value={date}
+        onChange={e => { setDate(e.target.value); setError(""); setConfirmSkip(false); }} className={control} /></Field>
+      <p className="text-xs text-[#aaa]">Choose a date to adjust the next reminder.</p>
+      <button disabled={busy || !date || !dirty} className={primary + " disabled:opacity-40"}>Save date</button>
+    </form>
+    <div className="mt-5 space-y-3 border-t border-[#303030] pt-4">
+      {recommendation.kind === "maintenance" && (confirmSkip ? <>
+        <p className="text-sm text-[#bbb]">Skip {dateLabel(scheduled)}? The next suggestion will be {afterSkip.kind === "reapply" ? "reapplication" : "maintenance"} on {dateLabel(afterSkip.date)}.</p>
+        <div className="flex gap-2"><button disabled={busy} className={primary} onClick={() => void run({ action: "skip_maintenance", id: coating.id, date: scheduled })}>Confirm skip</button>
+          <button className={secondary} onClick={() => setConfirmSkip(false)}>Cancel</button></div>
+      </> : <button disabled={busy || dirty} className={secondary + " disabled:opacity-40"} onClick={() => setConfirmSkip(true)}>Skip maintenance</button>)}
+      {!!skips.length && <div><p className="mb-2 text-xs text-[#aaa]">Skipped maintenance: {skips.map(dateLabel).join(", ")}</p>
+        <button disabled={busy || dirty} className={secondary} onClick={() => void run({ action: "undo_maintenance_skip", id: coating.id, date: skips[skips.length - 1] })}>Undo last skip</button></div>}
+      {confirmDelete ? <div className="rounded border border-red-500/30 p-3 text-sm"><p>Delete this coating and its activity history?</p>
+        <div className="mt-2 flex gap-2"><button disabled={busy} className="rounded bg-red-700 px-3 py-2" onClick={() => void run({ action: "delete", id: coating.id })}>Confirm delete</button>
+          <button className={secondary} onClick={() => setConfirmDelete(false)}>Cancel</button></div></div>
+        : <button className="text-xs text-red-400 hover:underline" onClick={() => setConfirmDelete(true)}>Delete coating</button>}
+    </div>
+    {error && <p role="alert" className="mt-3 text-sm text-red-400">{error}</p>}
+  </Modal>;
 }
 
 function CoatingEditor({ client, vehicleId, coating, coatings = [], presets = [], onSelect, onClose, onChange }: {
@@ -253,9 +313,7 @@ export function CoatingsView({ data, onChange, onChangePreset }: { data: AdminDa
       })}
       {!rows.length && <div className={panel}><Empty>{all.length ? "No vehicles match this view." : "Add a coating from a client’s vehicle profile to get started."}</Empty></div>}
     </div>
-    {active && client && <CoatingEditor key={active.id} client={client} vehicleId={active.vehicleId} coating={active}
-      coatings={[...(all.find(v => v.clientId === active.clientId && v.vehicleId === active.vehicleId)?.coatings ?? []),
-        ...(all.find(v => v.clientId === active.clientId && v.vehicleId === active.vehicleId)?.expiredForReapplication ?? [])]} presets={data.coatingPresets} onSelect={setSelected}
+    {active && client && <CoatingScheduleEditor key={active.id} client={client} vehicleId={active.vehicleId} coating={active}
       onClose={() => setSelected(null)} onChange={onChange} />}
     {managingPresets && <CoatingPresetsEditor presets={data.coatingPresets ?? []} onChange={onChangePreset} onClose={() => setManagingPresets(false)} />}
   </>;

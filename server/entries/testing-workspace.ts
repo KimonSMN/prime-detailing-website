@@ -33,6 +33,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
       const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
       const id = z.string().uuid();
+      if (req.body.coating?.action === "set_next_due") {
+        const parsed = z.object({ coating: z.object({ action: z.literal("set_next_due"), id, date }) }).strict().safeParse(req.body);
+        if (!parsed.success) return res.status(400).json({ error: "Invalid maintenance date." });
+        const { error } = await db.rpc("testing_set_coating_next_due", { p_id: parsed.data.coating.id, p_due_on: parsed.data.coating.date });
+        if (error?.message.includes("Coating not found")) return res.status(409).json({ error: "Coating changed. Refresh and try again." });
+        if (error?.message.includes("Invalid maintenance date") || error?.code === "22007" || error?.code === "22008")
+          return res.status(400).json({ error: "Choose a maintenance date within the coating’s lifetime." });
+        if (error) throw error;
+        return res.status(200).json({ ok: true });
+      }
       if (["skip_maintenance", "undo_maintenance_skip"].includes(req.body.coating?.action)) {
         const parsed = z.object({ coating: z.object({ action: z.enum(["skip_maintenance", "undo_maintenance_skip"]), id, date }) }).strict().safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: "Invalid maintenance suggestion." });

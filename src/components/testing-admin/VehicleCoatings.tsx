@@ -229,17 +229,17 @@ export function CoatingsView({ data, onChange, onChangePreset }: { data: AdminDa
         const owner = data.clients.find(x => x.id === v.clientId);
         const open = expanded === key;
         return <div key={key} className={panel + " overflow-hidden"}>
-          <button aria-expanded={open} onClick={() => setExpanded(open ? null : key)} className="grid w-full items-center gap-3 p-4 text-left hover:bg-[#242424] sm:grid-cols-[1.4fr_1fr_1fr_auto]">
-            <span><span className="block font-semibold">{owner?.name ?? "Client unavailable"}</span><span className="text-sm text-[#aaa]">{vehicleName(data, v.clientId, v.vehicleId)}</span></span>
-            <span><span className="block text-sm">{v.coatings.length} active coating{v.coatings.length === 1 ? "" : "s"}</span>
+          <button aria-expanded={open} onClick={() => setExpanded(open ? null : key)} className="grid w-full grid-cols-1 items-center gap-3 p-4 text-left hover:bg-[#242424] lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_12rem]">
+            <span className="min-w-0"><span className="block font-semibold">{owner?.name ?? "Client unavailable"}</span><span className="text-sm text-[#aaa]">{vehicleName(data, v.clientId, v.vehicleId)}</span></span>
+            <span className="min-w-0"><span className="block text-sm">{v.coatings.length} active coating{v.coatings.length === 1 ? "" : "s"}</span>
               {!!v.expiredForReapplication.length && <span className="block text-xs text-amber-300">{v.expiredForReapplication.length} expired · reapplication suggested</span>}
               <span className="block text-xs text-[#aaa]">{v.coatings.map(c => c.coatingType).join(" · ")}</span></span>
-            <span>{v.nextDue && <><span className="flex items-center gap-1.5 text-xs text-[#aaa]"><CalendarClock size={14} /> Suggested maintenance</span>
+            <span className="min-w-0">{v.nextDue && <><span className="flex items-center gap-1.5 text-xs text-[#aaa]"><CalendarClock size={14} className="shrink-0" /> Suggested maintenance</span>
               <span className="mt-1 block text-sm">{dateLabel(v.nextDue)}</span></>}
-              {v.reapplyOn && <><span className="mt-1 block text-xs text-amber-300">Reapplication suggested</span>
+              {v.reapplyOn && <><span className={"flex items-center gap-1.5 text-xs text-amber-300 " + (v.nextDue ? "mt-2" : "")}><CalendarClock size={14} className="shrink-0" /> Reapplication suggested</span>
                 <span className="block text-sm">{dateLabel(v.reapplyOn)}</span></>}</span>
-            <span className="flex items-center gap-2">{v.reapplyOn && !v.nextDue && <ReapplicationBadge />}
-              {v.nextDue && <DueBadge date={v.nextDue} />}<ChevronRight size={16} className={"text-[#aaa] " + (open ? "rotate-90" : "")} /></span>
+            <span className="flex items-center justify-between gap-2 lg:justify-end">{v.reapplyOn && !v.nextDue && <ReapplicationBadge />}
+              {v.nextDue && <DueBadge date={v.nextDue} />}<ChevronRight size={16} className={"shrink-0 text-[#aaa] " + (open ? "rotate-90" : "")} /></span>
           </button>
           {open && <div className="space-y-2 border-t border-[#303030] p-4">
             {[...v.coatings, ...v.expiredForReapplication].map(c => <button key={c.id} onClick={() => setSelected(c.id)} className="flex w-full flex-wrap items-center justify-between gap-3 rounded border border-[#303030] bg-[#1c1d1d] p-3 text-left hover:bg-[#262727]">

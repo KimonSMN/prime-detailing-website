@@ -30,6 +30,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { bookingTimeStatus, overlapsBookingHours, fitsBookingDay, getBookingStartTimes, isExtraStaffPeriod, scheduledAddonMinutes, scheduledServiceMinutes } from "@/lib/bookingDuration";
 import { cn } from "@/lib/utils";
 import { BookingAvailabilityCache } from "@/lib/bookingAvailabilityCache";
+import { isAdminBookingEmail, isBookingEmail } from "@/lib/bookingContact";
 
 // OLD time selection UI
 import {
@@ -145,7 +146,7 @@ function isSameMonth(a: Date, b: Date) {
 }
 
 function isValidEmail(value: string) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+  return isBookingEmail(value);
 }
 
 /* ============================ Component ============================ */
@@ -722,7 +723,7 @@ const Booking = () => {
     e?.preventDefault?.();
 
     const { name, email, phone, serviceId, date, time } = formData;
-    const isAdminBooking = email === "admin";
+    const isAdminBooking = isAdminBookingEmail(email);
     const hasValidEmail = isAdminBooking || isValidEmail(email);
 
     if (!name || !email || !phone || !serviceId || !date || !time) {
@@ -921,7 +922,7 @@ const Booking = () => {
   const canSubmit =
     !!formData.name &&
     !!formData.email &&
-    (formData.email === "admin" || isValidEmail(formData.email)) &&
+    (isAdminBookingEmail(formData.email) || isValidEmail(formData.email)) &&
     !!formData.phone &&
     !!formData.serviceId &&
     !!formData.date &&

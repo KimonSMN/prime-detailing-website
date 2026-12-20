@@ -1,3 +1,15 @@
+// src/lib/bookingContact.ts
+var OWNER_EMAIL = "kimonsmirlianos@gmail.com";
+var isAdminBookingEmail = (email) => (email ?? "").trim().toLowerCase() === "admin";
+var isInternalBookingEmail = (email) => /^admin-booking-[a-z0-9-]+@internal\.invalid$/i.test((email ?? "").trim());
+var isBookingEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+
+// server/internalBookingEmail.ts
+import { randomBytes } from "node:crypto";
+function makeInternalBookingEmail() {
+  return `admin-booking-${Date.now()}-${randomBytes(6).toString("hex")}@internal.invalid`;
+}
+
 // server/testingNotifications.ts
 import { Resend } from "resend";
 import { formatInTimeZone, zonedTimeToUtc } from "date-fns-tz";
@@ -167,9 +179,6 @@ function bookingConfirmationHtml(input) {
       `;
 }
 
-// src/lib/bookingContact.ts
-var OWNER_EMAIL = "kimonsmirlianos@gmail.com";
-
 // server/testingNotifications.ts
 var escape = (v) => String(v ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#039;");
 function durationLabel(minutes) {
@@ -184,6 +193,7 @@ async function notifyBooking(input) {
   const dateStr = formatInTimeZone(at, "Europe/Athens", "EEEE, dd/MM/yyyy");
   const timeStr = formatInTimeZone(at, "Europe/Athens", "HH:mm");
   const preferredHuman = dateStr + " " + timeStr;
+  const recipient = isInternalBookingEmail(input.email) ? "" : input.email.trim();
   const addonsHtml = input.addons.length ? "<ul>" + input.addons.map((a) => "<li>" + escape(a) + "</li>").join("") + "</ul>" : "<em>None</em>";
   const summary = `<ul><li><b>Name:</b> ${escape(input.name)}</li><li><b>Email:</b> ${escape(input.email || "\u2014")}</li>
     <li><b>Phone:</b> ${escape(input.phone)}</li><li><b>Date/Time:</b> ${escape(preferredHuman)}</li>
@@ -195,9 +205,9 @@ async function notifyBooking(input) {
     to: OWNER_EMAIL,
     subject: `New Booking: ${input.name} \u2014 ${preferredHuman}`,
     html: "<h2>New Booking</h2>" + summary,
-    ...input.email ? { replyTo: input.email } : {}
+    ...recipient ? { replyTo: recipient } : {}
   })];
-  if (input.email && !input.suppressClient && input.email.trim().toLowerCase() !== OWNER_EMAIL.toLowerCase()) {
+  if (recipient && !input.suppressClient && recipient.toLowerCase() !== OWNER_EMAIL.toLowerCase()) {
     const html = input.confirmed ? bookingConfirmationHtml({
       name: input.name,
       serviceName: input.service,
@@ -210,7 +220,7 @@ async function notifyBooking(input) {
     }) : `<p>Thank you, ${escape(input.name)}. Your request is awaiting confirmation.</p>${summary}`;
     messages.push(resend.emails.send({
       from: RESEND_FROM,
-      to: input.email,
+      to: recipient,
       subject: input.confirmed ? "Booking Confirmed \u2705 \u2014 Prime Detailing Cholargos" : "Prime Detailing appointment request",
       html,
       replyTo: OWNER_EMAIL
@@ -397,7 +407,7 @@ function selection(catalog, serviceId, addonIds) {
 var publicRequest = z.object({
   requestId: z.string().uuid(),
   name: z.string().trim().min(1).max(200),
-  email: z.string().trim().email().max(320),
+  email: z.string().trim().max(320).refine((v) => isAdminBookingEmail(v) || isBookingEmail(v)),
   phone: z.string().trim().min(1).max(100),
   vehicle: z.string().trim().min(1).max(200),
   notes: z.string().max(5e3).default(""),
@@ -593,9 +603,10 @@ async function handler(req, res) {
     const details = addons.map((a) => ({ id: a.id, name: a.name, price: a.quote ? 0 : Number(a.base_price ?? 0) }));
     const servicePrice = service.quote ? 0 : Number(service.base_price ?? 0);
     const price = servicePrice + details.reduce((sum, a) => sum + a.price, 0);
+    const internal = isAdminBookingEmail(input.email);
     const customer = {
       name: input.name,
-      email: input.email.toLowerCase(),
+      email: internal ? makeInternalBookingEmail() : input.email.toLowerCase(),
       phone: input.phone,
       vehicle: input.vehicle,
       vehicles: [{ id: crypto.randomUUID(), name: input.vehicle, color: "", plate: "", notes: "" }]
@@ -623,7 +634,7 @@ async function handler(req, res) {
     try {
       if (result.created) emailSent = await notifyBooking({
         name: input.name,
-        email: input.email,
+        email: internal ? "" : input.email,
         phone: input.phone,
         vehicle: input.vehicle,
         notes: input.notes ?? "",

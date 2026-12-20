@@ -3,6 +3,8 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { createClient } from "@supabase/supabase-js";
 import { Resend } from "resend";
 import { randomUUID } from "node:crypto";
+import { makeInternalBookingEmail } from "../internalBookingEmail";
+import { isAdminBookingEmail, isBookingEmail } from "../../src/lib/bookingContact";
 import { formatInTimeZone } from "date-fns-tz";
 import { appointmentWindow } from "../../src/lib/bookingSchedule";
 import { readBookedWindows } from "../bookedWindows";
@@ -141,7 +143,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       name,
       email,
       phone,
-      adminBooking,
       vehicleInfo,
       notes,
       preferred_at,
@@ -165,8 +166,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(400).json({ error: "Missing required fields" });
     }
 
-    const isAdminBooking = adminBooking === true || email === "admin";
-    const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+    const isAdminBooking = isAdminBookingEmail(email);
+    const isValidEmail = isBookingEmail(email);
+    const bookingEmail = isAdminBooking ? makeInternalBookingEmail() : email.trim().toLowerCase();
 
     if (!isAdminBooking && !isValidEmail) {
       return res.status(400).json({
@@ -312,7 +314,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(409).json({ error: "This time is no longer available. Please choose another." });
     }
     const { data: customerId, error: customerError } = await supabase.rpc("testing_workspace_resolve_client", {
-      p: { name, email: isAdminBooking ? "" : email.trim().toLowerCase(), phone, vehicle: vehicleInfo ?? "" },
+      p: { name, email: bookingEmail, phone, vehicle: vehicleInfo ?? "" },
     });
     if (customerError) {
       if (customerError.message.includes("Conflicting client contacts"))
@@ -383,41 +385,41 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       : null;
 
     // -----------------------------
-    // 1) ADMIN email (keep your existing behavior)
+    // 1) Owner notification
     // -----------------------------
-    if (!isAdminBooking) {
-      const { data: adminData, error: adminError } = await resend.emails.send({
-        from: FROM,
-        to: [ADMIN_TO],
-        subject: `New Booking: ${name} — ${preferredHuman}`,
-        html: `<h2>New Booking</h2>
-        <ul>
-          <li><b>Name:</b> ${escapeHtml(name)}</li>
-          <li><b>Email:</b> ${escapeHtml(email)}</li>
-          <li><b>Phone:</b> ${escapeHtml(phone)}</li>
-          <li><b>Date/Time:</b> ${escapeHtml(preferredHuman)}</li>
-          <li><b>Status:</b> pending</li>
-          <li><b>Service:</b> ${escapeHtml(serviceName ?? serviceId ?? "—")}</li>
-          <li><b>Vehicle:</b> ${escapeHtml(vehicleInfo ?? "—")}</li>
-          <li><b>Notes:</b> ${escapeHtml(notes ?? "—")}</li>
-          <li><b>Booking ID:</b> ${escapeHtml(booking.id)}</li>
-        </ul>
-        <h3>Selected Add-ons</h3>
-        ${addonsHtml}
-        `,
-        ...(email ? { replyTo: email } : {}),
+    const { data: adminData, error: adminError } = await resend.emails.send({
+      from: FROM,
+      to: [ADMIN_TO],
+      subject: `New Booking: ${name} — ${preferredHuman}`,
+      html: `<h2>New Booking</h2>
+      <ul>
+        <li><b>Name:</b> ${escapeHtml(name)}</li>
+        <li><b>Email:</b> ${escapeHtml(email)}</li>
+        <li><b>Phone:</b> ${escapeHtml(phone)}</li>
+        <li><b>Date/Time:</b> ${escapeHtml(preferredHuman)}</li>
+        <li><b>Status:</b> pending</li>
+        <li><b>Service:</b> ${escapeHtml(serviceName ?? serviceId ?? "—")}</li>
+        <li><b>Vehicle:</b> ${escapeHtml(vehicleInfo ?? "—")}</li>
+        <li><b>Notes:</b> ${escapeHtml(notes ?? "—")}</li>
+        <li><b>Booking ID:</b> ${escapeHtml(booking.id)}</li>
+      </ul>
+      <h3>Selected Add-ons</h3>
+      ${addonsHtml}
+      `,
+      ...(!isAdminBooking ? { replyTo: bookingEmail } : {}),
+    });
+
+    if (adminError) {
+      console.error("Resend ADMIN email error:", adminError);
+      // fail so you see it in logs and UI doesn't lie
+      return res.status(502).json({
+        error: "Failed to send admin email",
+        details: adminError,
       });
+    }
+    console.log("Resend ADMIN email sent:", adminData);
 
-      if (adminError) {
-        console.error("Resend ADMIN email error:", adminError);
-        // fail so you see it in logs and UI doesn't lie
-        return res.status(502).json({
-          error: "Failed to send admin email",
-          details: adminError,
-        });
-      }
-      console.log("Resend ADMIN email sent:", adminData);
-
+    if (!isAdminBooking) {
       // -----------------------------
       // 2) CLIENT confirmation email
       // -----------------------------

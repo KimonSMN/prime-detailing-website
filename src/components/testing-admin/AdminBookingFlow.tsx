@@ -7,7 +7,7 @@ import { filterBookingAddons } from "@/lib/testingBookingAddons";
 import { emailKey, formatPhone, matchingClient, phoneKey } from "@/lib/clientContact";
 import { bookingOverlapCount, bookingWorkMinutes, durationLabelMinutes } from "@/lib/bookingSchedule";
 import { getBookingStartTimes } from "@/lib/bookingDuration";
-import { isOwnerEmail } from "@/lib/bookingContact";
+import { hasClientBookingContact, isBookingEmail, isClientContactEmail } from "@/lib/bookingContact";
 import { control, Field, heading, primary, secondary } from "./AdminUI";
 import { isAnnualCoatingService, localAnnualMaintenance, maintenanceOptions } from "@/lib/vehicleCoatings";
 import { MaintenanceCoatingPicker } from "./MaintenanceCoatingPicker";
@@ -42,6 +42,7 @@ export function AdminBookingFlow({ data, setData, onDone, connected = false }: {
   const [addonPrice, setAddonPrice] = useState("");
   const [quotePrices, setQuotePrices] = useState<Record<string, string>>({});
   const [details, setDetails] = useState({ first: "", last: "", email: "", phone: "", brand: "", model: "", notes: "" });
+  const [contactError, setContactError] = useState("");
   const [suppress, setSuppress] = useState(false);
   const [profileId, setProfileId] = useState("");
   const [profileVehicleId, setProfileVehicleId] = useState("");
@@ -92,10 +93,12 @@ export function AdminBookingFlow({ data, setData, onDone, connected = false }: {
   function finish(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!validService || !validTime || !validHours || !validPaid) return;
-    const clientEmail = isOwnerEmail(details.email) ? "" : emailKey(details.email);
+    const clientEmail = isClientContactEmail(details.email) ? emailKey(details.email) : "";
     if (annual && (!profile || !profileVehicle)) return;
-    const hasContact = !!clientEmail || !!phoneKey(details.phone);
-    if (!historical && !hasContact && !annual) return;
+    const hasContact = hasClientBookingContact(clientEmail, details.phone);
+    if (!hasContact || (details.email.trim() && !isBookingEmail(details.email))) {
+      setContactError(!hasContact ? "Enter a client phone number or email." : "Enter a valid client email or leave it blank."); return;
+    }
     const existing = annual ? profile : hasContact ? matchingClient(data.clients, clientEmail, details.phone, (details.first + " " + details.last).trim()) : undefined;
     const clientId = existing?.id ?? (hasContact ? makeId() : "");
     const vehicleName = annual ? profileVehicle!.name : (details.brand + " " + details.model).trim();
@@ -217,7 +220,7 @@ export function AdminBookingFlow({ data, setData, onDone, connected = false }: {
       </div>}
       <div className="mt-6 grid gap-4 sm:grid-cols-2">
         {(!annual ? ([["first", "First name"], ["last", "Last name"], ["email", "Email"], ["phone", "Phone number"], ["brand", "Car brand"], ["model", "Car model"]] as const) : []).map(([key, label]) =>
-          <Field key={key} label={historical && ["email", "phone", "brand", "model"].includes(key) ? label + " (optional)" : label}><input required={!historical || !["email", "phone", "brand", "model"].includes(key)} type={key === "email" ? "email" : key === "phone" ? "tel" : "text"} value={details[key]} onChange={(e) => setDetails({ ...details, [key]: e.target.value })}
+          <Field key={key} label={["email", "phone"].includes(key) || (historical && ["brand", "model"].includes(key)) ? label + " (optional)" : label}><input required={!historical && !["email", "phone"].includes(key)} type={key === "email" ? "email" : key === "phone" ? "tel" : "text"} value={details[key]} onChange={(e) => { setContactError(""); setDetails({ ...details, [key]: e.target.value }); }}
             onBlur={() => { if (key === "phone" && phoneKey(details.phone).length === 10) setDetails((d) => ({ ...d, phone: formatPhone(d.phone) })); }} className={control} /></Field>)}
         <div className="sm:col-span-2"><Field label="Optional notes"><textarea rows={4} value={details.notes} onChange={(e) => setDetails({ ...details, notes: e.target.value })} className={control} /></Field></div>
         <Field label="Estimated hours (optional)"><input type="number" min="0.016" step="any" value={estimatedHours}
@@ -226,6 +229,8 @@ export function AdminBookingFlow({ data, setData, onDone, connected = false }: {
           {paidPrice !== null && <button type="button" className="self-end justify-self-start text-sm text-[#aaa] underline hover:text-white" onClick={() => setPaidPrice(null)}>Reset to calculated total</button>}
           <Field label="Tip (€)"><input type="number" min="0" step="0.01" value={tip} onChange={(e) => setTip(e.target.value)} className={control} /></Field></>}
       </div>
+      <p className="mt-3 text-sm text-[#aaa]">A phone number or email is required. Either one is enough.</p>
+      {contactError && <p role="alert" className="mt-2 text-sm text-red-400">{contactError}</p>}
       {!!overlapCount && <p role="status" className="mt-3 text-sm text-amber-300">This time overlaps {overlapCount} other booking{overlapCount === 1 ? "" : "s"}. You can still book it.</p>}
       {!historical && <><label className="mt-4 flex items-center gap-2 text-sm text-[#aaa]"><input type="checkbox" checked={suppress} onChange={(e) => setSuppress(e.target.checked)} /> Suppress client confirmation email</label>
       <p className="mt-2 text-xs text-[#888]">When checked, only the owner receives a booking notification.</p></>}

@@ -4,7 +4,7 @@ import { changeDayBlock, listDayBlocks } from "../testingDayBlocks";
 import { randomUUID } from "node:crypto";
 import { formatInTimeZone } from "date-fns-tz";
 import type { EmployeeData } from "../../src/lib/testingEmployeeData";
-import { isOwnerEmail } from "../../src/lib/bookingContact";
+import { hasClientBookingContact, isOwnerEmail } from "../../src/lib/bookingContact";
 import { phoneKey } from "../../src/lib/clientContact";
 import { notifyBooking } from "../testingNotifications";
 import { serverSupabase, workspaceIdentity } from "../testingWorkspaceAuth";
@@ -204,6 +204,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (body.changes !== undefined) {
       if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
       const changes = await normalizeChanges(body.changes, db);
+      for (const change of changes) {
+        if (change.kind !== "booking" || change.op !== "create") continue;
+        const booking = change.value as { status?: string; clientId?: string | null };
+        if (booking.status === "Completed") continue;
+        const clientChange = changes.find(c => c.kind === "client" && c.id === booking.clientId && c.op !== "delete");
+        let contact = clientChange?.value as { email?: string | null; phone?: string } | undefined;
+        if (!contact && booking.clientId) {
+          const { data, error } = await db.from("customer").select("email,phone").eq("id", booking.clientId).maybeSingle();
+          if (error) throw error;
+          contact = data ?? undefined;
+        }
+        if (!contact || !hasClientBookingContact(contact.email, contact.phone))
+          return res.status(400).json({ error: "Enter a client phone number or email." });
+      }
       const recipients = new Map<string, string>();
       for (const change of Array.isArray(body.changes) ? body.changes : []) {
         if (change?.kind !== "booking" || change?.op !== "create" || !change?.value?.notificationEmail) continue;

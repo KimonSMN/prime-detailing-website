@@ -2,6 +2,18 @@
 import { createClient } from "@supabase/supabase-js";
 import { Resend } from "resend";
 import { randomUUID } from "node:crypto";
+
+// server/internalBookingEmail.ts
+import { randomBytes } from "node:crypto";
+function makeInternalBookingEmail() {
+  return `admin-booking-${Date.now()}-${randomBytes(6).toString("hex")}@internal.invalid`;
+}
+
+// src/lib/bookingContact.ts
+var isAdminBookingEmail = (email) => (email ?? "").trim().toLowerCase() === "admin";
+var isBookingEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+
+// server/entries/book.ts
 import { formatInTimeZone as formatInTimeZone4 } from "date-fns-tz";
 
 // src/lib/bookingSchedule.ts
@@ -445,7 +457,6 @@ async function handler(req, res) {
       name,
       email,
       phone,
-      adminBooking,
       vehicleInfo,
       notes,
       preferred_at,
@@ -456,8 +467,9 @@ async function handler(req, res) {
     if (!name || !email || !phone || !preferred_at) {
       return res.status(400).json({ error: "Missing required fields" });
     }
-    const isAdminBooking = adminBooking === true || email === "admin";
-    const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+    const isAdminBooking = isAdminBookingEmail(email);
+    const isValidEmail = isBookingEmail(email);
+    const bookingEmail = isAdminBooking ? makeInternalBookingEmail() : email.trim().toLowerCase();
     if (!isAdminBooking && !isValidEmail) {
       return res.status(400).json({
         error: "Invalid email",
@@ -562,7 +574,7 @@ async function handler(req, res) {
       return res.status(409).json({ error: "This time is no longer available. Please choose another." });
     }
     const { data: customerId, error: customerError } = await supabase.rpc("testing_workspace_resolve_client", {
-      p: { name, email: isAdminBooking ? "" : email.trim().toLowerCase(), phone, vehicle: vehicleInfo ?? "" }
+      p: { name, email: bookingEmail, phone, vehicle: vehicleInfo ?? "" }
     });
     if (customerError) {
       if (customerError.message.includes("Conflicting client contacts"))
@@ -625,36 +637,36 @@ async function handler(req, res) {
     const totalPrice = (serviceBasePrice != null ? serviceBasePrice : 0) + addonsTotalPrice;
     const estimatedPrice = serviceBasePrice == null && addonRowsForEmail.length === 0 ? null : `${totalPrice.toFixed(2)}\u20AC`;
     const estimatedDuration = totalRequestedDuration ? formatDuration(totalRequestedDuration) : null;
-    if (!isAdminBooking) {
-      const { data: adminData, error: adminError } = await resend.emails.send({
-        from: FROM,
-        to: [ADMIN_TO],
-        subject: `New Booking: ${name} \u2014 ${preferredHuman}`,
-        html: `<h2>New Booking</h2>
-        <ul>
-          <li><b>Name:</b> ${escapeHtml(name)}</li>
-          <li><b>Email:</b> ${escapeHtml(email)}</li>
-          <li><b>Phone:</b> ${escapeHtml(phone)}</li>
-          <li><b>Date/Time:</b> ${escapeHtml(preferredHuman)}</li>
-          <li><b>Status:</b> pending</li>
-          <li><b>Service:</b> ${escapeHtml(serviceName ?? serviceId ?? "\u2014")}</li>
-          <li><b>Vehicle:</b> ${escapeHtml(vehicleInfo ?? "\u2014")}</li>
-          <li><b>Notes:</b> ${escapeHtml(notes ?? "\u2014")}</li>
-          <li><b>Booking ID:</b> ${escapeHtml(booking.id)}</li>
-        </ul>
-        <h3>Selected Add-ons</h3>
-        ${addonsHtml}
-        `,
-        ...email ? { replyTo: email } : {}
+    const { data: adminData, error: adminError } = await resend.emails.send({
+      from: FROM,
+      to: [ADMIN_TO],
+      subject: `New Booking: ${name} \u2014 ${preferredHuman}`,
+      html: `<h2>New Booking</h2>
+      <ul>
+        <li><b>Name:</b> ${escapeHtml(name)}</li>
+        <li><b>Email:</b> ${escapeHtml(email)}</li>
+        <li><b>Phone:</b> ${escapeHtml(phone)}</li>
+        <li><b>Date/Time:</b> ${escapeHtml(preferredHuman)}</li>
+        <li><b>Status:</b> pending</li>
+        <li><b>Service:</b> ${escapeHtml(serviceName ?? serviceId ?? "\u2014")}</li>
+        <li><b>Vehicle:</b> ${escapeHtml(vehicleInfo ?? "\u2014")}</li>
+        <li><b>Notes:</b> ${escapeHtml(notes ?? "\u2014")}</li>
+        <li><b>Booking ID:</b> ${escapeHtml(booking.id)}</li>
+      </ul>
+      <h3>Selected Add-ons</h3>
+      ${addonsHtml}
+      `,
+      ...!isAdminBooking ? { replyTo: bookingEmail } : {}
+    });
+    if (adminError) {
+      console.error("Resend ADMIN email error:", adminError);
+      return res.status(502).json({
+        error: "Failed to send admin email",
+        details: adminError
       });
-      if (adminError) {
-        console.error("Resend ADMIN email error:", adminError);
-        return res.status(502).json({
-          error: "Failed to send admin email",
-          details: adminError
-        });
-      }
-      console.log("Resend ADMIN email sent:", adminData);
+    }
+    console.log("Resend ADMIN email sent:", adminData);
+    if (!isAdminBooking) {
       const { data: clientData, error: clientError } = await resend.emails.send({
         from: FROM,
         to: [email],

@@ -1,7 +1,7 @@
 import { Resend } from "resend";
 import { formatInTimeZone, zonedTimeToUtc } from "date-fns-tz";
 import { bookingConfirmationHtml } from "./bookingEmail";
-import { OWNER_EMAIL } from "../src/lib/bookingContact";
+import { OWNER_EMAIL, isInternalBookingEmail } from "../src/lib/bookingContact";
 
 const escape = (v: unknown) => String(v ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#039;");
 function durationLabel(minutes: number) {
@@ -20,6 +20,7 @@ export async function notifyBooking(input: {
   const dateStr = formatInTimeZone(at, "Europe/Athens", "EEEE, dd/MM/yyyy");
   const timeStr = formatInTimeZone(at, "Europe/Athens", "HH:mm");
   const preferredHuman = dateStr + " " + timeStr;
+  const recipient = isInternalBookingEmail(input.email) ? "" : input.email.trim();
   const addonsHtml = input.addons.length ? "<ul>" + input.addons.map((a) => "<li>" + escape(a) + "</li>").join("") + "</ul>" : "<em>None</em>";
   const summary = `<ul><li><b>Name:</b> ${escape(input.name)}</li><li><b>Email:</b> ${escape(input.email || "—")}</li>
     <li><b>Phone:</b> ${escape(input.phone)}</li><li><b>Date/Time:</b> ${escape(preferredHuman)}</li>
@@ -28,14 +29,14 @@ export async function notifyBooking(input: {
     <h3>Selected Add-ons</h3>${addonsHtml}`;
   const messages = [resend.emails.send({ from: RESEND_FROM, to: OWNER_EMAIL,
     subject: `New Booking: ${input.name} — ${preferredHuman}`, html: "<h2>New Booking</h2>" + summary,
-    ...(input.email ? { replyTo: input.email } : {}) })];
-  if (input.email && !input.suppressClient && input.email.trim().toLowerCase() !== OWNER_EMAIL.toLowerCase()) {
+    ...(recipient ? { replyTo: recipient } : {}) })];
+  if (recipient && !input.suppressClient && recipient.toLowerCase() !== OWNER_EMAIL.toLowerCase()) {
     const html = input.confirmed ? bookingConfirmationHtml({
       name: input.name, serviceName: input.service, dateStr, timeStr, preferredHuman,
       estimatedPrice: input.price === undefined ? "—" : input.price.toFixed(2) + "€",
       estimatedDuration: input.durationMinutes ? durationLabel(input.durationMinutes) : "—", addonsHtml,
     }) : `<p>Thank you, ${escape(input.name)}. Your request is awaiting confirmation.</p>${summary}`;
-    messages.push(resend.emails.send({ from: RESEND_FROM, to: input.email,
+    messages.push(resend.emails.send({ from: RESEND_FROM, to: recipient,
       subject: input.confirmed ? "Booking Confirmed ✅ — Prime Detailing Cholargos" : "Prime Detailing appointment request",
       html, replyTo: OWNER_EMAIL }));
   }

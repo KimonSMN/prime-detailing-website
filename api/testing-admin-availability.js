@@ -22,6 +22,10 @@ async function workspaceIdentity(req) {
 // server/testingPublicBooking.ts
 import { z } from "zod";
 
+// src/lib/bookingContact.ts
+var isAdminBookingEmail = (email) => (email ?? "").trim().toLowerCase() === "admin";
+var isBookingEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+
 // server/testingSchedule.ts
 import { zonedTimeToUtc as zonedTimeToUtc2 } from "date-fns-tz";
 import { parseISO as parseISO2 } from "date-fns";
@@ -196,7 +200,7 @@ function selection(catalog, serviceId, addonIds) {
 var publicRequest = z.object({
   requestId: z.string().uuid(),
   name: z.string().trim().min(1).max(200),
-  email: z.string().trim().email().max(320),
+  email: z.string().trim().max(320).refine((v) => isAdminBookingEmail(v) || isBookingEmail(v)),
   phone: z.string().trim().min(1).max(100),
   vehicle: z.string().trim().min(1).max(200),
   notes: z.string().max(5e3).default(""),

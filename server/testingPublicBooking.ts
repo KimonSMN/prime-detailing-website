@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isAdminBookingEmail, isBookingEmail } from "../src/lib/bookingContact";
 import { serverSupabase } from "./testingWorkspaceAuth";
 import { appointmentWindow, validStart } from "./testingSchedule";
 import { bookingServiceCategory, filterBookingAddons } from "../src/lib/testingBookingAddons";
@@ -45,7 +46,7 @@ export function selection(catalog: Awaited<ReturnType<typeof publicCatalog>>, se
 }
 
 export const publicRequest = z.object({
-  requestId: z.string().uuid(), name: z.string().trim().min(1).max(200), email: z.string().trim().email().max(320),
+  requestId: z.string().uuid(), name: z.string().trim().min(1).max(200), email: z.string().trim().max(320).refine(v => isAdminBookingEmail(v) || isBookingEmail(v)),
   phone: z.string().trim().min(1).max(100), vehicle: z.string().trim().min(1).max(200),
   notes: z.string().max(5000).default(""), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   time: z.string().regex(/^\d{2}:\d{2}$/), serviceId: z.string().min(1).max(100),

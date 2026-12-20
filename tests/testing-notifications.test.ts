@@ -21,6 +21,9 @@ test("admin suppression sends to the owner only", async () => {
     assert.equal(await notifyBooking({ ...booking, suppressClient: true }), true);
     assert.deepEqual(recipients, [OWNER_EMAIL]);
     recipients.length = 0;
+    assert.equal(await notifyBooking({ ...booking, email: "admin-booking-123-abc@internal.invalid" }), true);
+    assert.deepEqual(recipients, [OWNER_EMAIL]);
+    recipients.length = 0;
     assert.equal(await notifyBooking(booking), true);
     assert.deepEqual(recipients, [OWNER_EMAIL, booking.email]);
   } finally {

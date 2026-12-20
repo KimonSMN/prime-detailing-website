@@ -1,4 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+import { isAdminBookingEmail } from "../../src/lib/bookingContact";
+import { makeInternalBookingEmail } from "../internalBookingEmail";
 import { notifyBooking } from "../testingNotifications";
 import { z } from "zod";
 import { serverSupabase, workspaceIdentity } from "../testingWorkspaceAuth";
@@ -59,7 +61,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const details = addons.map((a) => ({ id: a.id, name: a.name, price: a.quote ? 0 : Number(a.base_price ?? 0) }));
     const servicePrice = service.quote ? 0 : Number(service.base_price ?? 0);
     const price = servicePrice + details.reduce((sum, a) => sum + a.price, 0);
-    const customer = { name: input.name, email: input.email.toLowerCase(), phone: input.phone, vehicle: input.vehicle,
+    const internal = isAdminBookingEmail(input.email);
+    const customer = { name: input.name, email: internal ? makeInternalBookingEmail() : input.email.toLowerCase(), phone: input.phone, vehicle: input.vehicle,
       vehicles: [{ id: crypto.randomUUID(), name: input.vehicle, color: "", plate: "", notes: "" }] };
     const booking = { requestId: input.requestId, ...window, durationMinutes: Math.max(1, window.durationMinutes), serviceId: service.id, service: service.name, addons: details.map((a) => a.id), addonDetails: details,
       linkedAddonDetails: details, servicePrice, price, duration: String(service.duration_min ?? 0) + " minutes",
@@ -67,7 +70,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const { data: result, error } = await db.rpc("testing_workspace_public_book", { p_customer: customer, p_booking: booking });
     if (error) throw error;
     let emailSent = false;
-    try { if (result.created) emailSent = await notifyBooking({ name: input.name!, email: input.email!, phone: input.phone!, vehicle: input.vehicle!,
+    try { if (result.created) emailSent = await notifyBooking({ name: input.name!, email: internal ? "" : input.email!, phone: input.phone!, vehicle: input.vehicle!,
       notes: input.notes ?? "", date: input.date!, time: input.time!, service: service.name, addons: details.map((a) => a.name) }); } catch { /* Booking is already saved. */ }
     return res.status(result.created ? 201 : 200).json({ id: result.id, emailSent });
   } catch (error) {

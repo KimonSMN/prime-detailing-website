@@ -10,14 +10,24 @@ test("client booking rejects an admin hold and saves a free slot through the ato
   const originalFetch = globalThis.fetch;
   let occupied = true, conflictOnSave = false, writes = 0, emails = 0;
   let saved: any;
+  const resolvedContacts: { email: string; phone: string }[] = [];
+  const recipients: string[] = [];
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
     status, headers: { "content-type": "application/json" },
   });
   globalThis.fetch = async (input, init) => {
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
     const table = url.pathname.split("/").pop();
-    if (url.hostname.includes("resend")) { emails++; return json({ id: "email" }); }
-    if (table === "testing_workspace_resolve_client") return json("00000000-0000-4000-8000-000000000001");
+    if (url.hostname.includes("resend")) {
+      emails++;
+      const body = JSON.parse(String(init?.body));
+      recipients.push(...(Array.isArray(body.to) ? body.to : [body.to]));
+      return json({ id: "email" });
+    }
+    if (table === "testing_workspace_resolve_client") {
+      resolvedContacts.push(JSON.parse(String(init?.body)).p);
+      return json("00000000-0000-4000-8000-000000000001");
+    }
     if (table === "testing_workspace_apply") {
       writes++;
       saved = JSON.parse(String(init?.body)).p_changes[0].value;
@@ -74,5 +84,16 @@ test("client booking rejects an admin hold and saves a free slot through the ato
     conflictOnSave = true;
     assert.equal((await request("2030-01-07T09:00:00Z")).status, 409);
     assert.equal(emails, 8);
+    conflictOnSave = false;
+    for (let i = 0; i < 2; i++) {
+      let status = 200;
+      const res = { status(n: number) { status = n; return this; }, json() { return this; } };
+      await handler({ method: "POST", body: { name: "Test", email: i ? " ADMIN " : "admin",
+        phone: "6939949788", preferred_at: "2030-01-07T09:00:00Z", serviceId: "svc", addonIds: [] } } as any, res as any);
+      assert.equal(status, 200);
+      assert.match(resolvedContacts.at(-1)!.email, /^admin-booking-\d+-[a-f0-9]+@internal\.invalid$/);
+    }
+    assert.notEqual(resolvedContacts.at(-1)!.email, resolvedContacts.at(-2)!.email);
+    assert.deepEqual(recipients.slice(-2), ["owner@example.com", "owner@example.com"]);
   } finally { globalThis.fetch = originalFetch; }
 });

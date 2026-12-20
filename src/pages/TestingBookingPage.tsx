@@ -10,6 +10,7 @@ import { useSearchParams } from "react-router-dom";
 import SiteNavigation from "@/components/SiteNavigation";
 import { availableBookingAddons, filterBookingAddons } from "@/lib/testingBookingAddons";
 import { formatPhone, phoneKey } from "@/lib/clientContact";
+import { isAdminBookingEmail, isBookingEmail } from "@/lib/bookingContact";
 import "@fontsource-variable/inter";
 
 type Service = {
@@ -182,7 +183,7 @@ export default function TestingBookingPage() {
   const canContinue = step === 0 ? Boolean(service)
     : step === 1 ? Boolean(date && time && (!testingBackendEnabled || liveTimes?.includes(time)))
     : step === 2 ? (!testingBackendEnabled || Boolean(liveTimes?.includes(time)))
-    : Boolean(details.first && details.last && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(details.email) && details.phone && details.brand && details.model &&
+    : Boolean(details.first && details.last && (isAdminBookingEmail(details.email) || isBookingEmail(details.email)) && details.phone && details.brand && details.model &&
       (!testingBackendEnabled || liveTimes?.includes(time)));
 
   function toggleAddon(addon: string) {

@@ -201,9 +201,21 @@ function normalizeVehicles(vehicles, makeId) {
 // server/testingWorkspace.ts
 import { randomUUID } from "node:crypto";
 
+// src/lib/clientContact.ts
+function phoneKey(value) {
+  let digits = (value ?? "").replace(/\D/g, "");
+  if (/^\s*(\+|00)/.test(value ?? "") && digits.length >= 11 && digits.length <= 15) digits = digits.slice(-10);
+  else if (digits.length === 12 && digits.startsWith("30")) digits = digits.slice(2);
+  return digits;
+}
+
 // src/lib/bookingContact.ts
 var OWNER_EMAIL = "kimonsmirlianos@gmail.com";
 var isOwnerEmail = (email) => (email ?? "").trim().toLowerCase() === OWNER_EMAIL;
+var isInternalBookingEmail = (email) => /^admin-booking-[a-z0-9-]+@internal\.invalid$/i.test((email ?? "").trim());
+var isBookingEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+var isClientContactEmail = (email) => isBookingEmail(email) && !isOwnerEmail(email) && !isInternalBookingEmail(email);
+var hasClientBookingContact = (email, phone) => isClientContactEmail(email ?? "") || !!phoneKey(phone);
 
 // src/lib/technicianNotes.ts
 function cleanImportedTechnicianNotes(notes) {
@@ -666,14 +678,6 @@ async function changeDayBlock(db, date, blocked) {
 import { randomUUID as randomUUID2 } from "node:crypto";
 import { formatInTimeZone as formatInTimeZone5 } from "date-fns-tz";
 
-// src/lib/clientContact.ts
-function phoneKey(value) {
-  let digits = (value ?? "").replace(/\D/g, "");
-  if (/^\s*(\+|00)/.test(value ?? "") && digits.length >= 11 && digits.length <= 15) digits = digits.slice(-10);
-  else if (digits.length === 12 && digits.startsWith("30")) digits = digits.slice(2);
-  return digits;
-}
-
 // server/testingNotifications.ts
 import { Resend } from "resend";
 import { formatInTimeZone as formatInTimeZone4, zonedTimeToUtc as zonedTimeToUtc5 } from "date-fns-tz";
@@ -857,6 +861,7 @@ async function notifyBooking(input) {
   const dateStr = formatInTimeZone4(at, "Europe/Athens", "EEEE, dd/MM/yyyy");
   const timeStr = formatInTimeZone4(at, "Europe/Athens", "HH:mm");
   const preferredHuman = dateStr + " " + timeStr;
+  const recipient = isInternalBookingEmail(input.email) ? "" : input.email.trim();
   const addonsHtml = input.addons.length ? "<ul>" + input.addons.map((a) => "<li>" + escape(a) + "</li>").join("") + "</ul>" : "<em>None</em>";
   const summary = `<ul><li><b>Name:</b> ${escape(input.name)}</li><li><b>Email:</b> ${escape(input.email || "\u2014")}</li>
     <li><b>Phone:</b> ${escape(input.phone)}</li><li><b>Date/Time:</b> ${escape(preferredHuman)}</li>
@@ -868,9 +873,9 @@ async function notifyBooking(input) {
     to: OWNER_EMAIL,
     subject: `New Booking: ${input.name} \u2014 ${preferredHuman}`,
     html: "<h2>New Booking</h2>" + summary,
-    ...input.email ? { replyTo: input.email } : {}
+    ...recipient ? { replyTo: recipient } : {}
   })];
-  if (input.email && !input.suppressClient && input.email.trim().toLowerCase() !== OWNER_EMAIL.toLowerCase()) {
+  if (recipient && !input.suppressClient && recipient.toLowerCase() !== OWNER_EMAIL.toLowerCase()) {
     const html = input.confirmed ? bookingConfirmationHtml({
       name: input.name,
       serviceName: input.service,
@@ -883,7 +888,7 @@ async function notifyBooking(input) {
     }) : `<p>Thank you, ${escape(input.name)}. Your request is awaiting confirmation.</p>${summary}`;
     messages.push(resend.emails.send({
       from: RESEND_FROM,
-      to: input.email,
+      to: recipient,
       subject: input.confirmed ? "Booking Confirmed \u2705 \u2014 Prime Detailing Cholargos" : "Prime Detailing appointment request",
       html,
       replyTo: OWNER_EMAIL
@@ -1162,6 +1167,20 @@ async function handler(req, res) {
     if (body.changes !== void 0) {
       if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
       const changes = await normalizeChanges(body.changes, db);
+      for (const change of changes) {
+        if (change.kind !== "booking" || change.op !== "create") continue;
+        const booking = change.value;
+        if (booking.status === "Completed") continue;
+        const clientChange = changes.find((c) => c.kind === "client" && c.id === booking.clientId && c.op !== "delete");
+        let contact = clientChange?.value;
+        if (!contact && booking.clientId) {
+          const { data, error: error2 } = await db.from("customer").select("email,phone").eq("id", booking.clientId).maybeSingle();
+          if (error2) throw error2;
+          contact = data ?? void 0;
+        }
+        if (!contact || !hasClientBookingContact(contact.email, contact.phone))
+          return res.status(400).json({ error: "Enter a client phone number or email." });
+      }
       const recipients = /* @__PURE__ */ new Map();
       for (const change of Array.isArray(body.changes) ? body.changes : []) {
         if (change?.kind !== "booking" || change?.op !== "create" || !change?.value?.notificationEmail) continue;

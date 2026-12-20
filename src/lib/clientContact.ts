@@ -47,9 +47,12 @@ export function matchingClient<T extends ContactClient>(clients: T[], email: str
 
 export function matchingClients<T extends ContactClient>(clients: T[], email: string, phone: string, name = ""): T[] {
   const e = emailKey(email), p = phoneKey(phone);
-  const contacts = clients.filter((c) => !c.deleted && ((!!e && [c.email, ...(c.emails ?? [])].some((v) => emailKey(v) === e)) ||
-    (!!p && [c.phone, ...(c.phones ?? [])].some((v) => phoneKey(v) === p))));
+  // Only current contact details identify a client. Historical aliases may
+  // belong to someone else after an administrator replaces a contact.
+  const contacts = clients.filter((c) => !c.deleted && ((!!e && emailKey(c.email) === e) ||
+    (!!p && phoneKey(c.phone) === p)));
   if (contacts.length) return contacts;
+  if (e || p) return [];
   const key = clientNameKey(name);
   if (!key) return [];
   return clients.filter((c) => !c.deleted && [c.name ?? "", ...(c.nameAliases ?? [])].some((n) => clientNameKey(n) === key));

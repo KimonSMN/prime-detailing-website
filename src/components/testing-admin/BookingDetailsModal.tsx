@@ -17,8 +17,8 @@ const isCeramicApplication = (service: string) => /ceramic|κεραμ/i.test(ser
 export function BookingDetailsModal({ booking, data, setData, onClose, onDeleteCompleted }: {
   booking: AdminBooking; data: AdminData; setData: Dispatch<SetStateAction<AdminData>>; onClose: () => void; onDeleteCompleted?: (id: string) => Promise<void>;
 }) {
-  const client = data.clients.find((c) => c.id === booking.clientId);
   const [draft, setDraft] = useState(booking);
+  const client = data.clients.find((c) => c.id === draft.clientId);
   const [hours, setHours] = useState(String((booking.estimatedMinutes ?? durationLabelMinutes(booking.duration)) / 60));
   const [price, setPrice] = useState(String(booking.price));
   const [tip, setTip] = useState(String(booking.tip ?? 0));
@@ -34,7 +34,7 @@ export function BookingDetailsModal({ booking, data, setData, onClose, onDeleteC
   const [maintenanceVehicle, setMaintenanceVehicle] = useState(initialVehicle?.id ?? "");
   const [maintenanceIds, setMaintenanceIds] = useState<string[] | null>(booking.maintenanceCoatingIds ?? null);
   const annual = isAnnualCoatingService(draft.serviceId);
-  const maintenance = maintenanceOptions(data.coatings ?? [], booking.clientId, maintenanceVehicle, draft.date);
+  const maintenance = maintenanceOptions(data.coatings ?? [], draft.clientId, maintenanceVehicle, draft.date);
   const visitCoatings = coatingsForVisit(data.coatings ?? [], booking, initialVehicle?.id);
   const linkedVehicle = vehicles.find(v => v.id === visitCoatings[0]?.vehicleId);
   const [coatingVehicle, setCoatingVehicle] = useState(linkedVehicle?.id ?? initialVehicle?.id ?? (recordedName ? "__new" : ""));
@@ -78,6 +78,9 @@ export function BookingDetailsModal({ booking, data, setData, onClose, onDeleteC
     event.preventDefault();
     if (!validMinutes || price === "" || tip === "" || !Number.isFinite(Number(price)) || !Number.isFinite(Number(tip)) || Number(price) < 0 || Number(tip) < 0) {
       setError("Enter a valid duration, price and tip."); return;
+    }
+    if (draft.clientId !== booking.clientId && (!client || !vehicles.some(v => v.id === draft.vehicleId))) {
+      setError("Choose the vehicle for the new client."); return;
     }
     try { appointmentWindow(draft.date, draft.time, 0, [], minutes); }
     catch { setError("Enter a valid appointment date and time."); return; }
@@ -136,8 +139,23 @@ export function BookingDetailsModal({ booking, data, setData, onClose, onDeleteC
     <form onSubmit={save} className="mt-6 space-y-4">
       <section className={card + " space-y-4"}>
         <h3 className="text-sm font-semibold uppercase text-[#bbb]">Booking &amp; vehicle summary</h3>
+        <Field label="Client"><select value={draft.clientId} disabled={visitCoatings.length > 0 || annual} className={control} onChange={e => {
+          const clientId = e.target.value;
+          setDraft(d => ({ ...d, clientId, vehicleId: clientId === booking.clientId ? booking.vehicleId : undefined,
+            vehicleName: clientId === booking.clientId ? booking.vehicleName : undefined }));
+          setMaintenanceVehicle(""); setMaintenanceIds(null);
+        }}>
+          {!draft.clientId && <option value="">Unlinked client</option>}
+          {data.clients.filter(c => !c.deleted && (!c.archived || c.id === draft.clientId)).sort((a,b) => a.name.localeCompare(b.name))
+            .map(c => <option key={c.id} value={c.id}>{c.name}{c.email ? " · " + c.email : ""}</option>)}
+        </select></Field>
+        {draft.clientId !== booking.clientId && <Field label="Vehicle for new client"><select required value={draft.vehicleId ?? ""} className={control}
+          onChange={e => { const v = vehicles.find(x => x.id === e.target.value); setDraft(d => ({ ...d, vehicleId: v?.id, vehicleName: v?.name })); }}>
+          <option value="">Select a vehicle</option>{vehicles.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
+        </select><span className="text-xs text-[#aaa]">Add the vehicle to the client profile first if it is missing.</span></Field>}
+        {(visitCoatings.length > 0 || annual) && <p className="text-xs text-[#aaa]">Client changes are disabled for bookings with linked coating records.</p>}
         <div className="grid gap-3 sm:grid-cols-2">
-          <div><p className={label}>Vehicle</p><p className="mt-1 text-base">{bookingVehicle(data, booking)}</p></div>
+          <div><p className={label}>Vehicle</p><p className="mt-1 text-base">{bookingVehicle(data, draft)}</p></div>
           {draft.status !== "Completed" && <div><p className={label}>Service</p><p className="mt-1 text-base">{draft.service}</p></div>}
           <Field label="Status"><select value={draft.status} onChange={(e) => setDraft({ ...draft, status: e.target.value as BookingStatus })} className={control}>
             {["Pending", "Confirmed", "Completed"].map((s) => <option key={s}>{s}</option>)}

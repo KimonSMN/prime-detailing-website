@@ -75,6 +75,8 @@ export function AdminBookingFlow({ data, setData, onDone, connected = false }: {
   const services = data.catalog.filter((c) => c.type === "service" && (c.enabled || c.adminOnly));
   const annual = isAnnualCoatingService(selected?.id) && !custom;
   const profile = data.clients.find(c => c.id === profileId);
+  const matchedContact = !annual && (details.email.trim() || details.phone.trim())
+    ? matchingClient(data.clients, isClientContactEmail(details.email) ? details.email : "", details.phone) : undefined;
   const profileVehicle = profile && clientVehicles(profile).find(v => v.id === profileVehicleId);
   const maintenance = maintenanceOptions(data.coatings ?? [], profileId, profileVehicleId, date);
   const extras = custom ? [] : filterBookingAddons(
@@ -239,6 +241,9 @@ export function AdminBookingFlow({ data, setData, onDone, connected = false }: {
           <Field label="Tip (€)"><input type="number" min="0" step="0.01" value={tip} onChange={(e) => setTip(e.target.value)} className={control} /></Field></>}
       </div>
       <p className="mt-3 text-sm text-[#aaa]">A phone number or email is required. Either one is enough.</p>
+      {matchedContact && <p role="status" className="mt-2 text-sm text-amber-300">
+        This contact belongs to {matchedContact.name}. The booking will be linked to that client. If the contact has changed owners, update the existing client first.
+      </p>}
       {contactError && <p role="alert" className="mt-2 text-sm text-red-400">{contactError}</p>}
       {!!overlapCount && <p role="status" className="mt-3 text-sm text-amber-300">This time overlaps {overlapCount} other booking{overlapCount === 1 ? "" : "s"}. You can still book it.</p>}
       {!historical && <><label className="mt-4 flex items-center gap-2 text-sm text-[#aaa]"><input type="checkbox" checked={suppress} onChange={(e) => setSuppress(e.target.checked)} /> Suppress client confirmation email</label>

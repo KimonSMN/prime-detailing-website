@@ -164,7 +164,10 @@ async function readBookedWindows(db, before) {
         nominalEnd = start + nominal * 6e4;
       }
     }
-    if (Number.isFinite(storedEnd) && storedEnd > start) return [{ start, end: Math.max(storedEnd, nominalEnd) }];
+    if (Number.isFinite(storedEnd) && storedEnd > start) {
+      const end = storedEnd - start >= nominal * 6e4 ? storedEnd : Math.max(storedEnd, nominalEnd);
+      return [{ start, end }];
+    }
     const legacy = legacyMinutes.get(start + ":" + booking.status);
     if (legacy) return [{ start, end: Math.max(start + legacy * 6e4, nominalEnd) }];
     if (nominalEnd > start) return [{ start, end: nominalEnd }];

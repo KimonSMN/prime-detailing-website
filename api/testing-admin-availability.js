@@ -216,15 +216,17 @@ function checkStart(date, time, service) {
   return validStart(date, time, bookingServiceCategory(service.name) === 0);
 }
 
-// server/entries/testing-admin-availability.ts
-import { zonedTimeToUtc as zonedTimeToUtc3 } from "date-fns-tz";
-
 // server/bookedWindows.ts
 import { formatInTimeZone as formatInTimeZone2 } from "date-fns-tz";
 var isBookedAt = (at, windows) => {
   const time = new Date(at).getTime();
   return windows.some((window) => window.start <= time && time < window.end);
 };
+function isBookedDuring(start, end, windows) {
+  const from = Date.parse(start), until = Date.parse(end);
+  if (until <= from) return isBookedAt(start, windows);
+  return windows.some((window) => window.start < until && window.end > from);
+}
 async function readBookedWindows(db, before) {
   const bookings = [];
   for (let offset = 0; ; offset += 1e3) {
@@ -288,7 +290,10 @@ async function readBookedWindows(db, before) {
         nominalEnd = start + nominal * 6e4;
       }
     }
-    if (Number.isFinite(storedEnd) && storedEnd > start) return [{ start, end: Math.max(storedEnd, nominalEnd) }];
+    if (Number.isFinite(storedEnd) && storedEnd > start) {
+      const end = storedEnd - start >= nominal * 6e4 ? storedEnd : Math.max(storedEnd, nominalEnd);
+      return [{ start, end }];
+    }
     const legacy = legacyMinutes.get(start + ":" + booking.status);
     if (legacy) return [{ start, end: Math.max(start + legacy * 6e4, nominalEnd) }];
     if (nominalEnd > start) return [{ start, end: nominalEnd }];
@@ -317,15 +322,16 @@ async function handler(req, res) {
     const { service, addons } = selection(catalog, String(req.query.serviceId ?? ""), String(req.query.addonIds ?? "").split(",").filter(Boolean));
     const maintenance = ["Exterior Maintenance Wash", "Complete Maintenance Detail"].includes(service.name);
     const times = getBookingStartTimes(date, maintenance);
-    const end = zonedTimeToUtc3(date + "T00:00:00", "Europe/Athens").getTime() + 26 * 60 * 60 * 1e3;
-    const bookedWindows = await readBookedWindows(db, new Date(end).toISOString());
-    const slots = await Promise.all(times.map(async (time) => {
-      if (!checkStart(date, time, service)) return { time, status: "unavailable", booked: false };
-      const window = bookingWindow(date, time, service, addons);
-      const booked = isBookedAt(window.preferredAt, bookedWindows);
+    const candidates = times.map((time) => ({ time, window: checkStart(date, time, service) ? bookingWindow(date, time, service, addons) : null }));
+    const ends = candidates.flatMap((c) => c.window ? [Date.parse(c.window.occupiedUntil)] : []);
+    const bookedWindows = ends.length ? await readBookedWindows(db, new Date(Math.max(...ends) + 1).toISOString()) : [];
+    const slots = await Promise.all(candidates.map(async ({ time, window }) => {
+      if (!window) return { time, status: "unavailable", booked: false };
+      if (isBookedDuring(window.preferredAt, window.occupiedUntil, bookedWindows))
+        return { time, status: "booked", booked: true };
       const { error } = await db.rpc("testing_workspace_assert_slot", { p_at: window.preferredAt, p_minutes: Math.max(1, window.durationMinutes), p_capacity: window.capacity });
       if (error && !/no longer available|studio block/.test(error.message)) throw error;
-      return { time, status: error ? booked ? "booked" : "unavailable" : "available", booked };
+      return { time, status: error ? "unavailable" : "available", booked: false };
     }));
     return res.status(200).json({ slots, times: slots.filter((s) => s.status === "available").map((s) => s.time) });
   } catch {

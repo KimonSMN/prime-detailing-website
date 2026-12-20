@@ -8,6 +8,11 @@ export const isBookedAt = (at: string, windows: BookedWindow[]) => {
   const time = new Date(at).getTime();
   return windows.some((window) => window.start <= time && time < window.end);
 };
+export function isBookedDuring(start: string, end: string, windows: BookedWindow[]) {
+  const from = Date.parse(start), until = Date.parse(end);
+  if (until <= from) return isBookedAt(start, windows);
+  return windows.some(window => window.start < until && window.end > from);
+}
 
 export async function readBookedWindows(db: Db, before: string): Promise<BookedWindow[]> {
   const bookings: any[] = [];
@@ -69,7 +74,12 @@ export async function readBookedWindows(db: Db, before: string): Promise<BookedW
       try { nominalEnd = Date.parse(appointmentWindow(date, time, 0, [], nominal).occupiedUntil); }
       catch { nominalEnd = start + nominal * 60000; }
     }
-    if (Number.isFinite(storedEnd) && storedEnd > start) return [{ start, end: Math.max(storedEnd, nominalEnd) }];
+    if (Number.isFinite(storedEnd) && storedEnd > start) {
+      // The saved end already includes any pauses or overnight scheduling.
+      // Only extend it when it is shorter than the actual recorded work duration.
+      const end = storedEnd - start >= nominal * 60000 ? storedEnd : Math.max(storedEnd, nominalEnd);
+      return [{ start, end }];
+    }
     const legacy = legacyMinutes.get(start + ":" + booking.status);
     if (legacy) return [{ start, end: Math.max(start + legacy * 60000, nominalEnd) }];
     if (nominalEnd > start) return [{ start, end: nominalEnd }];

@@ -7,7 +7,8 @@ import { control, Empty, Field, heading, Modal, panel, primary, secondary, Statu
 import { ClientEditor, ClientProfileModal } from "./ClientDetailsModal";
 import { ArchiveEntryForm } from "./ArchiveEntryForm";
 import { BookingDetailsModal } from "./BookingDetailsModal";
-import { clientNameKey, formatPhone, phoneKey, matchingClients } from "@/lib/clientContact";
+import { formatPhone, phoneKey, matchingClients } from "@/lib/clientContact";
+import { matchesClientSearch } from "@/lib/clientSearch";
 import { mergeLocalClients, type MergeClients } from "@/lib/clientMerge";
 import { MergeClientsModal } from "./MergeClientsModal";
 import { sections as defaultServiceSections } from "@/lib/testingServiceContent";
@@ -210,15 +211,13 @@ export function ClientsView({ data, setData, onClientArchive, onDeleteCompleted,
     const visits = data.bookings.filter((b) => b.clientId === client.id && b.status === "Completed" && !b.hidden).sort((a, b) => b.date.localeCompare(a.date));
     const revenue = visits.reduce((sum, b) => sum + b.price, 0);
     return { client, visits, revenue };
-  }).filter(({ client }) => [client.name, ...clientVehicles(client).map((v) => v.name), client.phone, client.email, client.fallbackEmail, client.fallbackPhone, ...(client.nameAliases ?? [])].join(" ").toLowerCase().includes(search.toLowerCase()) ||
-    (!!phoneKey(search) && [client.phone, ...(client.phones ?? [])].some((p) => phoneKey(p).includes(phoneKey(search)))) ||
-    (!!clientNameKey(search) && [client.name, ...(client.nameAliases ?? [])].some((n) => clientNameKey(n).includes(clientNameKey(search)))));
+  }).filter(({ client }) => matchesClientSearch(client, search));
   const sortedClients = sortClients(clients, sort, direction);
   const booking = data.bookings.find((b) => b.id === selectedBooking);
   return <>
     <h1 className={heading}>Clients Overview</h1>
     <div className="my-7 flex flex-wrap gap-3">
-      <label className={control + " flex min-w-52 flex-1 items-center gap-2"}><Search size={16} /><input placeholder="Search by client name, vehicle, or phone..." value={search} onChange={(e) => setSearch(e.target.value)} className="w-full bg-transparent outline-none" /></label>
+      <label className={control + " flex min-w-52 flex-1 items-center gap-2"}><Search size={16} /><input placeholder="Search clients, vehicles or contacts. Separate with commas." value={search} onChange={(e) => setSearch(e.target.value)} className="w-full bg-transparent outline-none" /></label>
       <label className={control + " flex items-center gap-2"}>Sort by
         <select className="bg-[#1b1b1b] text-white" value={sort} onChange={(e) => setSort(e.target.value as ClientSort)}>
           {([["name", "Client name"], ["vehicles", "Number of vehicles"], ["vehicleName", "Vehicle name"], ["visits", "Visits"],

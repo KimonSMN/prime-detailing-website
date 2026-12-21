@@ -162,7 +162,7 @@ export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility,
     <h1 className={heading}>Bookings &amp; Revenue Hub</h1>
     <div className="mt-5 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">{([["active", "Active & Pending Bookings"], ["archive", "Completed Bookings Archive"]] as const).map(([key, label]) =>
       <button key={key} aria-pressed={tab === key} onClick={() => setTab(key)}
-        className={(tab === key ? secondary : "px-3 py-2 text-sm text-[#999] hover:text-white") + " min-w-0 max-sm:inline-flex max-sm:items-center max-sm:justify-center max-sm:px-2 max-sm:text-center max-sm:text-xs max-sm:leading-4"}>{label}</button>)}</div>
+        className={(tab === key ? secondary : "rounded-md border border-[#2d2e2e] bg-[#171818] px-3 py-2 text-sm text-[#aaa] hover:border-[#444] hover:text-white") + " min-w-0 max-sm:inline-flex max-sm:items-center max-sm:justify-center max-sm:px-2 max-sm:text-center max-sm:text-xs max-sm:leading-4"}>{label}</button>)}</div>
     {tab === "active" ? <>
       <div className="mt-8 grid grid-cols-2 gap-4 xl:grid-cols-4">
         {[["Total Bookings", active.length, "text-[#aaa]"], ["Pending Bookings", active.filter((b) => b.status === "Pending").length, "text-amber-400"], ["Confirmed Bookings", active.filter((b) => b.status === "Confirmed").length, "text-sky-400"], ["Completed Bookings", completed.length, "text-green-400"]].map(([label, count, color]) =>
@@ -195,7 +195,10 @@ export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility,
       </div>
     </> : <>
       <div className="my-5 grid grid-cols-[1fr_auto] gap-3 sm:flex sm:flex-wrap">
-        <input aria-label="Search completed bookings" placeholder="Search completed bookings..." value={search} onChange={(e) => setSearch(e.target.value)} className={control + " col-span-2 w-full min-w-0 sm:col-span-1 sm:w-auto sm:min-w-48 sm:flex-1"} />
+        <label className={control + " col-span-2 flex min-w-0 items-center gap-2 sm:col-span-1 sm:min-w-48 sm:flex-1"}>
+          <Search size={16} className="shrink-0 text-[#aaa]" />
+          <input aria-label="Search completed bookings" placeholder="Search completed bookings..." value={search} onChange={(e) => setSearch(e.target.value)} className="w-full min-w-0 bg-transparent outline-none" />
+        </label>
         <button onClick={() => exportArchive(data)} className={secondary + " justify-self-start"}><Download size={16} /> Export CSV</button>
         <button aria-label="Add completed booking" title="Add completed booking" onClick={() => setQuickOpen(true)} className={primary + " max-sm:size-10 max-sm:p-0"}><Plus size={16} /><span className="hidden sm:inline">Add completed booking</span></button>
       </div>

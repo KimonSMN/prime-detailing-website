@@ -64,18 +64,18 @@ export function Dashboard({ data, onBookings }: { data: AdminData; onBookings: (
         )}</div>
       </div>
       <p className="mt-4 text-right text-xs text-[#aaa]">Total <strong className="ml-1 text-white">{money(chart.reduce((sum, item) => sum + item.total, 0))}</strong></p>
-      <div className="mt-4 overflow-x-auto"><div className={"h-64 sm:h-80 " + (period === "Months" ? "min-w-[760px]" : "min-w-0")}>
+      <div className="mt-4 h-64 min-w-0 sm:h-80">
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart data={chart} margin={{ top: 15, right: 12, bottom: 0, left: 0 }}>
             <defs><linearGradient id="adminRevenue" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#31bed2" stopOpacity={0.75} /><stop offset="100%" stopColor="#31bed2" stopOpacity={0.03} /></linearGradient></defs>
             <CartesianGrid stroke="#303030" vertical={false} />
-            <XAxis dataKey="label" stroke="#999" interval={0} tick={{ fontSize: 11 }} />
-            <YAxis stroke="#999" tick={{ fontSize: 11 }} tickFormatter={(value: number) => money(value)} width={65} />
+            <XAxis dataKey="label" stroke="#999" interval="preserveStartEnd" tickFormatter={value => period === "Months" ? String(value).slice(0, 3) : String(value)} tick={{ fontSize: 11 }} />
+            <YAxis stroke="#999" tick={{ fontSize: 11 }} tickFormatter={(value: number) => money(value)} width={52} />
             <Tooltip formatter={(value: number) => [money(value), "Revenue"]} contentStyle={{ background: "#222", border: "1px solid #444", borderRadius: 6 }} />
             <Area type="monotone" dataKey="total" stroke="#31bed2" strokeWidth={2} fill="url(#adminRevenue)" dot={{ r: 3 }} isAnimationActive={false} />
           </AreaChart>
         </ResponsiveContainer>
-      </div></div>
+      </div>
     </section>
     <section className={panel + " mt-8 max-w-xl p-5"}>
       <div className="flex items-center justify-between gap-3"><h2 className="font-semibold uppercase">Tomorrow’s appointments</h2><button onClick={onBookings} className="text-xs text-[#aaa] hover:text-white">View all →</button></div>
@@ -200,12 +200,34 @@ export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility,
       </div>
       {months.map((month) => {
         const entries = archive.filter((b) => b.date.startsWith(month));
-        return <details key={month} open className={panel + " mb-5 overflow-x-auto"}>
+        return <details key={month} open className={panel + " mb-5"}>
           <summary className="cursor-pointer p-4 font-semibold">{format(parseISO(month + "-01"), "MMMM yyyy")} <span className="float-right text-sm text-sky-400">Total {money(entries.reduce((sum, b) => sum + b.price, 0))}</span></summary>
-          <table className="w-full min-w-[700px] text-left text-sm"><thead className="text-xs uppercase text-[#999]"><tr>{["Full name", "Vehicle", "Price paid", "Tip", "Date", "Phone", "Email", "Receipt", ""].map((s, i) => <th key={i} className="px-4 py-3">{s}</th>)}</tr></thead>
+          <div className="divide-y divide-[#303030] xl:hidden">
+            {entries.map(b => {
+              const client = clientFor(data, b.clientId);
+              return <article key={b.id} className="px-4 py-3 text-sm">
+                <div className="flex items-start justify-between gap-3">
+                  <button className="min-w-0 break-words text-left font-medium hover:underline" onClick={() => openBooking(b.id)}>{bookingClientName(data, b)}</button>
+                  <span className="shrink-0 font-medium">{money(b.price)}</span>
+                </div>
+                <p className="mt-1 break-words text-[#bbb]">{bookingVehicle(data, b)} · {displayDate(b.date)}</p>
+                <details className="mt-2 text-xs text-[#aaa]">
+                  <summary className="cursor-pointer">Booking details</summary>
+                  <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
+                    <dt>Service</dt><dd className="break-words">{b.service || "—"}</dd>
+                    <dt>Tip</dt><dd>{money(b.tip ?? 0)}</dd>
+                    <dt>Phone</dt><dd className="break-words">{formatPhone(client?.phone) || "—"}</dd>
+                    <dt>Email</dt><dd className="break-all">{client?.email && !client.email.endsWith("@internal.invalid") ? client.email : "—"}</dd>
+                    <dt>Receipt</dt><dd>{b.receipt ? "Yes" : "No"}</dd>
+                  </dl>
+                </details>
+              </article>;
+            })}
+          </div>
+          <table className="hidden w-full table-fixed text-left text-sm xl:table"><thead className="text-xs uppercase text-[#999]"><tr>{["Full name", "Vehicle", "Price paid", "Tip", "Date", "Phone", "Email", "Receipt", ""].map((s, i) => <th key={i} className="break-words px-3 py-3">{s}</th>)}</tr></thead>
             <tbody>{entries.map((b) => { const client = clientFor(data, b.clientId); return <tr key={b.id} onClick={() => openBooking(b.id)} className="cursor-pointer border-t border-[#303030] hover:bg-[#292929]">
               <td className="px-4 py-3"><button className="text-left font-medium hover:underline" onClick={(e) => { e.stopPropagation(); openBooking(b.id); }}>{bookingClientName(data, b)}</button></td>
-              {[bookingVehicle(data, b), money(b.price), money(b.tip ?? 0), displayDate(b.date), formatPhone(client?.phone), client?.email, b.receipt ? "Yes" : "No"].map((value, i) => <td key={i} className="px-4 py-3 text-[#ccc]">{value}</td>)}
+              {[bookingVehicle(data, b), money(b.price), money(b.tip ?? 0), displayDate(b.date), formatPhone(client?.phone), client?.email, b.receipt ? "Yes" : "No"].map((value, i) => <td key={i} className="break-words px-3 py-3 text-[#ccc]">{value}</td>)}
               <td className="px-4"><button aria-label="Edit completed booking" onClick={(e) => { e.stopPropagation(); openBooking(b.id); }}><Pencil size={15} /></button></td>
             </tr>; })}</tbody></table>
         </details>;
@@ -259,12 +281,24 @@ export function ClientsView({ data, setData, onClientArchive, onDeleteCompleted,
       <button onClick={() => setAdding(true)} className={secondary}><Plus size={16} /> Add client</button>
       <button onClick={() => setMerging({})} className={secondary}>Merge clients</button>
     </div>
-    <div data-lenis-prevent="" aria-label="Client list" tabIndex={0}
-      className={panel + " max-h-[max(240px,calc(100dvh-260px))] overflow-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:max-h-[max(240px,calc(100dvh-180px))]"}>
-      <table className="w-full min-w-[650px] text-left text-sm">
+    <div className={panel + " divide-y divide-[#303030] xl:hidden"}>
+      {sortedClients.map(({ client, visits, revenue }) => <article key={client.id} className="p-4 text-sm">
+        <button onClick={() => setSelectedClient(client.id)} className="break-words text-left font-semibold hover:underline">{client.name}</button>
+        <p className="mt-1 break-all text-xs text-[#aaa]">{client.email || client.fallbackEmail || formatPhone(client.phone) || "Missing contact"}</p>
+        <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
+          {[["Vehicles", clientVehicles(client).length], ["Visits", visits.length], ["Lifetime revenue", money(revenue)],
+            ["Average ticket", money(visits.length ? revenue / visits.length : 0)], ["Last visit", visits[0] ? displayDate(visits[0].date) : "—"]].map(([label, value]) =>
+            <div key={label}><dt className="text-[#999]">{label}</dt><dd className="mt-0.5 text-[#ddd]">{value}</dd></div>)}
+        </dl>
+      </article>)}
+      {!clients.length && <Empty>No matching clients.</Empty>}
+    </div>
+    <div data-lenis-prevent="" aria-label="Client list"
+      className={panel + " hidden xl:block"}>
+      <table className="w-full table-fixed text-left text-sm">
       <thead className="sticky top-0 z-10 bg-[#1b1b1b] text-xs uppercase text-[#999]"><tr>{["Full name", "Vehicles", "Visits", "Lifetime revenue", "Average ticket", "Last visit"].map((s) => <th key={s} className="px-4 py-4">{s}</th>)}</tr></thead>
       <tbody>{sortedClients.map(({ client, visits, revenue }) => <tr key={client.id} onClick={() => setSelectedClient(client.id)} className="cursor-pointer border-t border-[#303030] hover:bg-[#292929]">
-        <td className="px-4 py-3"><button onClick={(e) => { e.stopPropagation(); setSelectedClient(client.id); }} className="text-left font-medium hover:underline">{client.name}</button><p className="text-xs text-[#999]">{client.email || client.fallbackEmail}</p>
+        <td className="break-words px-4 py-3"><button onClick={(e) => { e.stopPropagation(); setSelectedClient(client.id); }} className="text-left font-medium hover:underline">{client.name}</button><p className="break-all text-xs text-[#999]">{client.email || client.fallbackEmail}</p>
           {!client.email && !phoneKey(client.phone) && !client.emails?.some(Boolean) && !client.phones?.some((p) => !!phoneKey(p)) && <span className="text-xs text-amber-400">Missing contact</span>}</td>
         <td className="px-4 text-[#aaa]">{clientVehicles(client).length}</td><td className="px-4">{visits.length}</td><td className="px-4">{money(revenue)}</td>
         <td className="px-4">{money(visits.length ? revenue / visits.length : 0)}</td><td className="px-4 text-[#aaa]">{visits[0] ? displayDate(visits[0].date) : "—"}</td>

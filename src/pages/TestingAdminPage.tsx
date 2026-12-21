@@ -19,6 +19,7 @@ import { CoatingsView } from "@/components/testing-admin/VehicleCoatings";
 import { coatedVehicles, localCoatingChange, nextCoatingAction } from "@/lib/vehicleCoatings";
 import { useCoatingToday } from "@/components/testing-admin/useCoatingToday";
 import { addDays, format, parseISO } from "date-fns";
+import { MobileNavigation } from "@/components/testing-admin/MobileNavigation";
 
 type Section = "dashboard" | "bookings" | "clients" | "coatings" | "catalog" | "blocks" | "new";
 const navigation = [
@@ -63,7 +64,7 @@ function DemoWorkspace() {
     try { sessionStorage.removeItem(authKey); } catch { /* Session storage may be disabled. */ }
     setRole(null); setUsername(""); setPassword(""); setError(""); setSection("dashboard");
   }
-  return <div className="min-h-dvh bg-[#111212] text-[#f5f5f5]">
+  return <div className="testing-workspace min-h-dvh bg-[#111212] text-[#f5f5f5]">
     <Helmet><title>Testing Admin | Prime Detailing</title><meta name="robots" content="noindex, nofollow" /></Helmet>
     {!role ? <main className="flex min-h-dvh items-center justify-center px-5 py-10">
       <div className={panel + " w-full max-w-sm p-7 sm:p-9"}>
@@ -112,12 +113,14 @@ function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onC
     window.scrollTo({ top: 0, behavior: "instant" });
   }
   return role === "employee" ? <EmployeeWorkspace data={data} onLogout={logout} employee={employee} setEmployee={setEmployee} onChangePassword={onChangePassword} /> : <div className="min-h-dvh lg:flex">
-      <aside className="border-b border-[#303030] bg-[#111212] p-4 lg:sticky lg:top-0 lg:flex lg:h-dvh lg:w-60 lg:shrink-0 lg:flex-col lg:border-b-0 lg:border-r lg:p-5">
+      <MobileNavigation items={navigation.map(({ id, label, icon: Icon }) => ({ id, label, icon: <Icon size={18} />, badge: id === "coatings" && coatingDue > 0 ? <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-xs text-black">{coatingDue}</span> : undefined }))} current={section} onNavigate={navigate}
+        footer={<button onClick={logout} className="inline-flex min-h-11 items-center gap-2 text-sm text-[#ccc]"><LogOut size={17} /> Sign out</button>} />
+      <aside className="hidden border-b border-[#303030] bg-[#111212] p-4 lg:sticky lg:top-0 lg:flex lg:h-dvh lg:w-60 lg:shrink-0 lg:flex-col lg:border-b-0 lg:border-r lg:p-5">
         <div className="flex items-center justify-between gap-3 lg:block">
           <p className="text-lg font-medium">Prime Detailing</p>
           <button onClick={logout} className="inline-flex items-center gap-2 text-sm text-[#aaa] hover:text-white lg:hidden"><LogOut size={16} /> Sign out</button>
         </div>
-        <nav aria-label="Admin navigation" className="mt-4 flex gap-2 overflow-x-auto lg:mt-10 lg:flex-col lg:overflow-visible">
+        <nav aria-label="Admin navigation" className="mt-10 flex flex-col gap-2">
           {navigation.map(({ id, label, icon: Icon }) => <button key={id} onClick={() => navigate(id)} aria-current={section === id ? "page" : undefined}
             className={"flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors " + (section === id ? "bg-white font-medium text-[#111]" : "text-[#ddd] hover:bg-[#262626]")}>
             <Icon size={16} className="hidden lg:block" />{label}
@@ -129,7 +132,7 @@ function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onC
           <button onClick={logout} className="inline-flex items-center gap-2 text-sm text-[#aaa] hover:text-white"><LogOut size={16} /> Sign out</button>
         </div>
       </aside>
-      <main className="min-w-0 flex-1 px-5 py-7 sm:px-8 lg:px-12 lg:py-8 2xl:px-16">
+      <main className="min-w-0 flex-1 px-4 py-6 sm:px-8 lg:px-12 lg:py-8 2xl:px-16">
         {section === "dashboard" && <><Dashboard data={data} onBookings={() => navigate("bookings")} />
           {coatingDue > 0 && <button onClick={() => navigate("coatings")} className={panel + " mt-6 flex w-full max-w-xl items-center gap-3 p-4 text-left hover:bg-[#262626]"}>
             <ShieldCheck className="text-amber-300" size={22} /><span><span className="block font-semibold">Coating maintenance</span>
@@ -278,7 +281,7 @@ function ConnectedWorkspace() {
       return !(await auth.auth.updateUser({ password: next })).error;
     } catch { return false; }
   }
-  return <div className="min-h-dvh bg-[#111212] text-[#f5f5f5]">
+  return <div className="testing-workspace min-h-dvh bg-[#111212] text-[#f5f5f5]">
     <Helmet><title>Testing Admin | Prime Detailing</title><meta name="robots" content="noindex,nofollow" /></Helmet>
     {snapshot ? <>
       {error && <div role="alert" className="flex items-center justify-between bg-red-950 px-5 py-3 text-sm text-red-200">{error}<button onClick={() => setError("")}>Dismiss</button></div>}

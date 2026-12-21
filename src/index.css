@@ -2,6 +2,20 @@
 @tailwind components;
 @tailwind utilities;
 
+@media (max-width: 1023px) {
+  .testing-workspace input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  .testing-workspace select,
+  .testing-workspace textarea {
+    font-size: 16px;
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+
+body:has(.workspace-navigation-dialog[open]) {
+  overflow: hidden;
+}
+
 @layer base {
   :root {
     /* Deep navy neutrals */

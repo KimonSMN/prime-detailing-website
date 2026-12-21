@@ -232,12 +232,16 @@ export function ClientProfileModal({ clientId, data, setData, onClose, onOpenBoo
 function HistoryTable({ entries, data, onOpenBooking }: {
   entries: AdminData["bookings"]; data: AdminData; onOpenBooking: (id: string) => void;
 }) {
-  return <div className="overflow-x-auto"><table className="w-full min-w-[460px] text-left text-xs text-[#aaa]">
+  return <><div className="divide-y divide-[#303030] sm:hidden">{entries.map(b => <button key={b.id} onClick={() => onOpenBooking(b.id)}
+    className="block w-full px-3 py-3 text-left text-xs text-[#aaa] hover:bg-[#292929]">
+    <span className="flex justify-between gap-2 text-sm text-white"><span>{dateLabel(b.date)}</span><span>{money(b.price)}</span></span>
+    <span className="mt-1 block break-words">{bookingVehicle(data, b)} · {b.service}</span>
+  </button>)}</div><table className="hidden w-full text-left text-xs text-[#aaa] sm:table">
     <thead className={caption}><tr>{["Date", "Vehicle", "Service", "Amount paid"].map((label, i) =>
       <th key={label} className={"px-3 py-2 font-semibold " + (i === 3 ? "text-right" : "")}>{label}</th>)}</tr></thead>
     <tbody>{entries.map((b) => <tr key={b.id} onClick={() => onOpenBooking(b.id)} className="cursor-pointer border-t border-[#303030] hover:bg-[#292929]">
       <td className="px-3 py-2"><button className="hover:underline" onClick={(e) => { e.stopPropagation(); onOpenBooking(b.id); }}>{dateLabel(b.date)}</button></td>
       <td className="px-3">{bookingVehicle(data, b)}</td><td className="px-3">{b.service}</td><td className="px-3 text-right">{money(b.price)}</td>
     </tr>)}</tbody>
-  </table></div>;
+  </table></>;
 }

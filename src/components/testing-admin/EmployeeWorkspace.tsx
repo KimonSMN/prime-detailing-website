@@ -4,6 +4,7 @@ import { ChevronDown, ChevronLeft, ChevronRight, LogOut, UserRound } from "lucid
 import { type AdminData, type AdminBooking, type WorkStatus, dateKey, makeId, todayKey } from "@/lib/testingAdminData";
 import { type EmployeeData, changeHarisPassword, clockLabel, durationLabel, durationMinutes, loadEmployeeData, saveEmployeeData } from "@/lib/testingEmployeeData";
 import { control, Empty, Field, heading, Modal, panel, primary, secondary } from "./AdminUI";
+import { MobileNavigation } from "./MobileNavigation";
 
 type EmployeeSection = "dashboard" | "schedule" | "attendance" | "profile";
 const nav = [
@@ -43,7 +44,12 @@ function ScheduleTable({ data }: { data: AdminData }) {
   const jobs = data.bookings.filter((b) => b.assignedTo && b.date === todayKey() && b.status !== "Pending").sort((a, b) => a.time.localeCompare(b.time));
   return <section className={panel + " mt-5 overflow-hidden p-4 sm:p-5"}>
     <h2 className="mb-3 font-semibold">Today’s studio schedule</h2>
-    <div className="overflow-x-auto"><table className="w-full min-w-[560px] text-left text-sm">
+    <div className="divide-y divide-[#303030] sm:hidden">{jobs.map(b => <article key={b.id} className="py-3 text-sm">
+      <div className="flex justify-between gap-2"><strong>{vehicle(data, b)}</strong><span>{b.time}</span></div>
+      <p className="mt-1 text-[#aaa]">{b.service} · {b.assignedTo === "Haris" ? "You" : b.assignedTo}</p>
+      <p className={statusColor(workStatus(b))}>{workStatus(b)}</p>
+    </article>)}</div>
+    <div className="hidden sm:block"><table className="w-full text-left text-sm">
       <thead><tr className="text-xs uppercase text-[#aaa]">{["Time", "Vehicle", "Service", "Assigned to", "Status"].map((s) => <th key={s} className="pb-2 font-normal">{s}</th>)}</tr></thead>
       <tbody>{jobs.map((b) => <tr key={b.id} className="border-t border-[#303030]">
         <td className="py-3">{b.time}</td><td>{vehicle(data, b)}</td>
@@ -56,19 +62,35 @@ function ScheduleTable({ data }: { data: AdminData }) {
 
 function WeeklySchedule({ data }: { data: AdminData }) {
   const [week, setWeek] = useState(() => startOfWeek(new Date(), { weekStartsOn: 1 }));
+  const [dayIndex, setDayIndex] = useState(() => Math.min(5, (new Date().getDay() + 6) % 7));
   const days = Array.from({ length: 6 }, (_, i) => addDays(week, i));
+  function moveWeek(amount: number) { setWeek(addDays(week, amount)); setDayIndex(0); }
   return <>
     <h1 className={heading}>Schedule</h1>
     <div className="my-4 flex flex-wrap items-center justify-end gap-3">
-      <button className={primary} onClick={() => setWeek(startOfWeek(new Date(), { weekStartsOn: 1 }))}>Today</button>
-      <button aria-label="Previous week" className={secondary} onClick={() => setWeek(addDays(week, -7))}><ChevronLeft size={16} /></button>
+      <button className={primary} onClick={() => { setWeek(startOfWeek(new Date(), { weekStartsOn: 1 })); setDayIndex(Math.min(5, (new Date().getDay() + 6) % 7)); }}>Today</button>
+      <button aria-label="Previous week" className={secondary} onClick={() => moveWeek(-7)}><ChevronLeft size={16} /></button>
       <span className="text-sm">{format(week, "dd MMM")} – {format(addDays(week, 5), "dd MMM yyyy")}</span>
-      <button aria-label="Next week" className={secondary} onClick={() => setWeek(addDays(week, 7))}><ChevronRight size={16} /></button>
+      <button aria-label="Next week" className={secondary} onClick={() => moveWeek(7)}><ChevronRight size={16} /></button>
     </div>
     <section className={panel + " p-4 sm:p-5"}>
       <h2 className="mb-4 font-semibold">Weekly schedule</h2>
-      <div className="overflow-x-auto" data-lenis-prevent>
-        <div className="min-w-[700px]">
+      <div className="xl:hidden">
+        <div className="grid grid-cols-6 gap-1">{days.map((day, i) => <button key={dateKey(day)} onClick={() => setDayIndex(i)}
+          aria-pressed={i === dayIndex} className={`rounded-md px-1 py-2 text-xs ${i === dayIndex ? "bg-white text-black" : "bg-[#292929] text-[#ccc]"}`}>
+          <span className="block">{format(day, "EEE")}</span><span className="block">{format(day, "d")}</span>
+        </button>)}</div>
+        <div className="mt-4 divide-y divide-[#303030]">
+          {data.bookings.filter(b => b.assignedTo && b.date === dateKey(days[dayIndex]) && b.status !== "Pending")
+            .sort((a, b) => a.time.localeCompare(b.time)).map(b => <article key={b.id} className="py-3 text-sm">
+              <div className="flex justify-between gap-2"><strong>{vehicle(data, b)}</strong><span>{b.time}</span></div>
+              <p className="mt-1 text-[#aaa]">{b.service} · {b.assignedTo === "Haris" ? "You" : b.assignedTo}</p>
+            </article>)}
+          {!data.bookings.some(b => b.assignedTo && b.date === dateKey(days[dayIndex]) && b.status !== "Pending") && <Empty>No assignments for this day.</Empty>}
+        </div>
+      </div>
+      <div className="hidden xl:block">
+        <div>
           <div className="grid grid-cols-[52px_repeat(6,minmax(0,1fr))] gap-0">
             <div />{days.map((day) => <div key={dateKey(day)} className={"px-2 pb-3 text-xs " + (dateKey(day) === todayKey() ? "text-green-400" : "text-[#ddd]")}>{format(day, "EEE d")}</div>)}
             <div className="relative h-[400px]">
@@ -128,7 +150,10 @@ function AttendanceView({ employee, now, active, onToggle, onRequest }: { employ
     <ShiftCard active={active} now={now} onToggle={onToggle} />
     <section className={panel + " mt-5 p-4 sm:p-5"}>
       <h2 className="mb-3 font-semibold">Attendance history</h2>
-      <div className="max-h-80 overflow-auto" data-lenis-prevent><table className="w-full min-w-[500px] text-left text-sm">
+      <div className="divide-y divide-[#303030] sm:hidden">{[...employee.attendance].sort((a, b) => b.clockIn.localeCompare(a.clockIn)).map(e =>
+        <article key={e.id} className="py-3 text-sm"><div className="flex justify-between"><strong>{format(new Date(e.clockIn), "dd MMM yyyy")}</strong><span>{durationLabel(durationMinutes(e, now))}</span></div>
+          <p className="mt-1 text-[#aaa]">{clockLabel(e.clockIn)} – {e.clockOut ? clockLabel(e.clockOut) : "Active"}</p></article>)}</div>
+      <div className="hidden max-h-80 overflow-y-auto sm:block" data-lenis-prevent><table className="w-full text-left text-sm">
         <thead className="sticky top-0 bg-[#1b1b1b] text-xs uppercase text-[#999]"><tr>{["Date", "Clock in", "Clock out", "Total", "Status"].map((s) => <th key={s} className="py-2 font-normal">{s}</th>)}</tr></thead>
         <tbody>{[...employee.attendance].sort((a, b) => b.clockIn.localeCompare(a.clockIn)).map((e) => <tr key={e.id} className="border-t border-[#303030]">
           <td className="py-3">{format(new Date(e.clockIn), "dd MMM")}</td><td>{clockLabel(e.clockIn)}</td><td>{e.clockOut ? clockLabel(e.clockOut) : "—"}</td>
@@ -223,10 +248,12 @@ export default function EmployeeWorkspace({ data, onLogout, employee: connectedE
     window.scrollTo({ top: 0, behavior: "instant" });
   }
   return <div className="min-h-dvh bg-[#111212] text-[#f5f5f5] lg:flex">
-    <aside className="border-b border-[#303030] bg-[#111212] p-4 lg:sticky lg:top-0 lg:flex lg:h-dvh lg:w-60 lg:shrink-0 lg:flex-col lg:border-b-0 lg:border-r lg:p-5">
+    <MobileNavigation<EmployeeSection> items={[...nav, { id: "profile", label: "Profile" }]} current={section} onNavigate={navigate}
+      footer={<button onClick={onLogout} className="inline-flex min-h-11 items-center gap-2 text-sm text-[#ccc]"><LogOut size={17} /> Log out</button>} />
+    <aside className="hidden border-b border-[#303030] bg-[#111212] p-4 lg:sticky lg:top-0 lg:flex lg:h-dvh lg:w-60 lg:shrink-0 lg:flex-col lg:border-b-0 lg:border-r lg:p-5">
       <p className="text-lg font-medium">Prime Detailing</p>
       <p className="mt-3 hidden text-[10px] uppercase text-[#888] lg:block">Employee workspace</p>
-      <nav aria-label="Employee navigation" className="mt-4 flex gap-2 overflow-x-auto lg:mt-3 lg:flex-col lg:overflow-visible">
+      <nav aria-label="Employee navigation" className="mt-3 flex flex-col gap-2">
         {nav.map(({ id, label }) => <button key={id} onClick={() => navigate(id)} aria-current={section === id ? "page" : undefined}
           className={"flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-left text-sm " + (section === id ? "bg-white font-medium text-[#111]" : "text-[#ddd] hover:bg-[#262626]")}>
           {label}
@@ -245,7 +272,7 @@ export default function EmployeeWorkspace({ data, onLogout, employee: connectedE
         </button>
       </div>
     </aside>
-    <main className="min-w-0 flex-1 px-5 py-7 sm:px-8 lg:px-12 lg:py-8 2xl:px-16">
+    <main className="min-w-0 flex-1 px-4 py-6 sm:px-8 lg:px-12 lg:py-8 2xl:px-16">
       {section === "dashboard" && <>
         <h1 className={heading}>Dashboard</h1>
         <div className="my-6 grid grid-cols-2 gap-4 lg:grid-cols-4">

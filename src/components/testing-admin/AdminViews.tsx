@@ -12,7 +12,7 @@ import { matchesClientSearch } from "@/lib/clientSearch";
 import { mergeLocalClients, type MergeClients } from "@/lib/clientMerge";
 import { MergeClientsModal } from "./MergeClientsModal";
 import { sections as defaultServiceSections } from "@/lib/testingServiceContent";
-import { BookingCard } from "./BookingCard";
+import { BookingCard, BookingListHeader } from "./BookingCard";
 import { needsCompletionDetails, withBookingStatus } from "@/lib/bookingStatus";
 import { durationLabelMinutes } from "@/lib/bookingSchedule";
 import { localAnnualMaintenance } from "@/lib/vehicleCoatings";
@@ -168,11 +168,12 @@ export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility,
         <select aria-label="Filter bookings" value={filter} onChange={(e) => setFilter(e.target.value)} className={control}>{["All", "Pending", "Confirmed"].map((s) => <option key={s}>{s}</option>)}</select>
         <button className={secondary} onClick={onNew}><Plus size={16} /> Add booking</button>
       </div>
-      <div className="grid grid-cols-1 gap-4">
+      <div className={panel + " overflow-hidden"}>
+        <BookingListHeader />
         {shown.map(b => <BookingCard key={b.id} booking={b} data={data} onEdit={() => openBooking(b.id)}
           onDelete={() => setDeleting(b)} onStatus={status => changeStatus(b, status)} />)}
+        {!shown.length && <Empty>No matching bookings.</Empty>}
       </div>
-      {!shown.length && <div className={panel}><Empty>No matching bookings.</Empty></div>}
     </> : <>
       <div className="my-5 flex flex-wrap gap-3">
         <input placeholder="Search completed bookings..." value={search} onChange={(e) => setSearch(e.target.value)} className={control + " min-w-48 flex-1"} />
@@ -183,7 +184,8 @@ export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility,
         const entries = archive.filter((b) => b.date.startsWith(month));
         return <details key={month} open={index === 0} className={panel + " mb-5"}>
           <summary className="cursor-pointer p-4 font-semibold">{format(parseISO(month + "-01"), "MMMM yyyy")} <span className="float-right text-sm text-sky-400">Total {money(entries.reduce((sum, b) => sum + b.price, 0))}</span></summary>
-          <div className="grid grid-cols-1 gap-4 p-4">
+          <div className="overflow-hidden border-t border-[#303030]">
+            <BookingListHeader />
             {entries.map(b => <BookingCard key={b.id} booking={b} data={data} onEdit={() => openBooking(b.id)}
               onStatus={status => changeStatus(b, status)} />)}
           </div>

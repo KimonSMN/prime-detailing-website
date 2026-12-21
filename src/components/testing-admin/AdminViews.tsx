@@ -160,15 +160,16 @@ export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility,
   const months = [...new Set(archive.map((b) => b.date.slice(0, 7)))];
   return <section className={tab === "active" ? "max-w-[1500px]" : "w-full"}>
     <h1 className={heading}>Bookings &amp; Revenue Hub</h1>
-    <div className="mt-5 flex flex-wrap gap-2">{([["active", "Active & Pending Bookings"], ["archive", "Completed Bookings Archive"]] as const).map(([key, label]) =>
-      <button key={key} onClick={() => setTab(key)} className={tab === key ? secondary : "px-3 py-2 text-sm text-[#999] hover:text-white"}>{label}</button>)}</div>
+    <div className="mt-5 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">{([["active", "Active & Pending Bookings"], ["archive", "Completed Bookings Archive"]] as const).map(([key, label]) =>
+      <button key={key} aria-pressed={tab === key} onClick={() => setTab(key)}
+        className={(tab === key ? secondary : "px-3 py-2 text-sm text-[#999] hover:text-white") + " min-w-0 max-sm:inline-flex max-sm:items-center max-sm:justify-center max-sm:px-2 max-sm:text-center max-sm:text-xs max-sm:leading-4"}>{label}</button>)}</div>
     {tab === "active" ? <>
       <div className="mt-8 grid grid-cols-2 gap-4 xl:grid-cols-4">
         {[["Total Bookings", active.length, "text-[#aaa]"], ["Pending Bookings", active.filter((b) => b.status === "Pending").length, "text-amber-400"], ["Confirmed Bookings", active.filter((b) => b.status === "Confirmed").length, "text-sky-400"], ["Completed Bookings", completed.length, "text-green-400"]].map(([label, count, color]) =>
           <div className={panel + " p-5"} key={label}><p className={"text-sm " + color}>{label}</p><p className="mt-2 text-3xl">{count}</p></div>)}
       </div>
       <div className="my-4 flex flex-wrap items-center gap-2">
-        <label className={control + " flex h-10 min-w-52 flex-1 items-center gap-2"}><Search size={16} className="shrink-0 text-[#aaa]" /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by client, vehicle, or service..." className="w-full bg-transparent outline-none" /></label>
+        <label className={control + " flex h-10 min-w-52 flex-1 items-center gap-2 max-sm:basis-full"}><Search size={16} className="shrink-0 text-[#aaa]" /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by client, vehicle, or service..." className="w-full min-w-0 bg-transparent outline-none" /></label>
         <div className="relative">
           <select aria-label="Filter bookings" value={filter} onChange={(e) => setFilter(e.target.value)} className={control + " h-10 appearance-none pr-9"}>
             {["All", "Pending", "Confirmed"].map((s) => <option key={s}>{s}</option>)}
@@ -193,10 +194,10 @@ export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility,
         </div>
       </div>
     </> : <>
-      <div className="my-5 flex flex-wrap gap-3">
-        <input placeholder="Search completed bookings..." value={search} onChange={(e) => setSearch(e.target.value)} className={control + " min-w-48 flex-1"} />
-        <button onClick={() => exportArchive(data)} className={secondary}><Download size={16} /> Export CSV</button>
-        <button onClick={() => setQuickOpen(true)} className={primary}><Plus size={16} /> Add completed booking</button>
+      <div className="my-5 grid grid-cols-[1fr_auto] gap-3 sm:flex sm:flex-wrap">
+        <input aria-label="Search completed bookings" placeholder="Search completed bookings..." value={search} onChange={(e) => setSearch(e.target.value)} className={control + " col-span-2 w-full min-w-0 sm:col-span-1 sm:w-auto sm:min-w-48 sm:flex-1"} />
+        <button onClick={() => exportArchive(data)} className={secondary + " justify-self-start"}><Download size={16} /> Export CSV</button>
+        <button aria-label="Add completed booking" title="Add completed booking" onClick={() => setQuickOpen(true)} className={primary + " max-sm:size-10 max-sm:p-0"}><Plus size={16} /><span className="hidden sm:inline">Add completed booking</span></button>
       </div>
       {months.map((month) => {
         const entries = archive.filter((b) => b.date.startsWith(month));

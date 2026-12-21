@@ -12,7 +12,7 @@ import { matchesClientSearch } from "@/lib/clientSearch";
 import { mergeLocalClients, type MergeClients } from "@/lib/clientMerge";
 import { MergeClientsModal } from "./MergeClientsModal";
 import { sections as defaultServiceSections } from "@/lib/testingServiceContent";
-import { BookingCard, BookingListHeader } from "./BookingCard";
+import { BookingCard } from "./BookingCard";
 import { needsCompletionDetails, withBookingStatus } from "@/lib/bookingStatus";
 import { durationLabelMinutes } from "@/lib/bookingSchedule";
 import { localAnnualMaintenance } from "@/lib/vehicleCoatings";
@@ -154,7 +154,7 @@ export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility,
   const shown = active.filter((b) => matches(b) && (filter === "All" || b.status === filter)).sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
   const archive = completed.filter(matches).sort((a, b) => b.date.localeCompare(a.date));
   const months = [...new Set(archive.map((b) => b.date.slice(0, 7)))];
-  return <>
+  return <section className="max-w-6xl">
     <h1 className={heading}>Bookings &amp; Revenue Hub</h1>
     <div className="mt-5 flex flex-wrap gap-2">{([["active", "Active & Pending Bookings"], ["archive", "Completed Bookings Archive"]] as const).map(([key, label]) =>
       <button key={key} onClick={() => setTab(key)} className={tab === key ? secondary : "px-3 py-2 text-sm text-[#999] hover:text-white"}>{label}</button>)}</div>
@@ -168,11 +168,10 @@ export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility,
         <select aria-label="Filter bookings" value={filter} onChange={(e) => setFilter(e.target.value)} className={control}>{["All", "Pending", "Confirmed"].map((s) => <option key={s}>{s}</option>)}</select>
         <button className={secondary} onClick={onNew}><Plus size={16} /> Add booking</button>
       </div>
-      <div className={panel + " overflow-hidden"}>
-        <BookingListHeader />
+      <div className="space-y-4">
         {shown.map(b => <BookingCard key={b.id} booking={b} data={data} onEdit={() => openBooking(b.id)}
           onDelete={() => setDeleting(b)} onStatus={status => changeStatus(b, status)} />)}
-        {!shown.length && <Empty>No matching bookings.</Empty>}
+        {!shown.length && <div className={panel}><Empty>No matching bookings.</Empty></div>}
       </div>
     </> : <>
       <div className="my-5 flex flex-wrap gap-3">
@@ -184,8 +183,7 @@ export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility,
         const entries = archive.filter((b) => b.date.startsWith(month));
         return <details key={month} open={index === 0} className={panel + " mb-5"}>
           <summary className="cursor-pointer p-4 font-semibold">{format(parseISO(month + "-01"), "MMMM yyyy")} <span className="float-right text-sm text-sky-400">Total {money(entries.reduce((sum, b) => sum + b.price, 0))}</span></summary>
-          <div className="overflow-hidden border-t border-[#303030]">
-            <BookingListHeader />
+          <div className="space-y-3 border-t border-[#303030] p-4">
             {entries.map(b => <BookingCard key={b.id} booking={b} data={data} onEdit={() => openBooking(b.id)}
               onStatus={status => changeStatus(b, status)} />)}
           </div>
@@ -199,7 +197,7 @@ export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility,
       initialStatus={completeOnOpen ? "Completed" : undefined} onClose={() => setSelectedBooking(null)} />}
     {deleting && <Modal title="Delete booking?" onClose={() => setDeleting(null)}><p className="mb-5 text-sm text-[#aaa]">This permanently removes the booking.</p>
       <button className={primary} onClick={() => { setData((d) => ({ ...d, bookings: d.bookings.filter((b) => b.id !== deleting.id) })); setDeleting(null); }}>Delete booking</button></Modal>}
-  </>;
+  </section>;
 }
 
 export function ClientsView({ data, setData, onClientArchive, onDeleteCompleted, onMergeVehicles, onDeleteVehicle, onChangeCoating, onMergeClients }: ViewProps & {

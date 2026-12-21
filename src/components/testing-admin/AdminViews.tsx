@@ -168,7 +168,7 @@ export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility,
         <select aria-label="Filter bookings" value={filter} onChange={(e) => setFilter(e.target.value)} className={control}>{["All", "Pending", "Confirmed"].map((s) => <option key={s}>{s}</option>)}</select>
         <button className={secondary} onClick={onNew}><Plus size={16} /> Add booking</button>
       </div>
-      <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4">
         {shown.map(b => <BookingCard key={b.id} booking={b} data={data} onEdit={() => openBooking(b.id)}
           onDelete={() => setDeleting(b)} onStatus={status => changeStatus(b, status)} />)}
       </div>
@@ -183,7 +183,7 @@ export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility,
         const entries = archive.filter((b) => b.date.startsWith(month));
         return <details key={month} open={index === 0} className={panel + " mb-5"}>
           <summary className="cursor-pointer p-4 font-semibold">{format(parseISO(month + "-01"), "MMMM yyyy")} <span className="float-right text-sm text-sky-400">Total {money(entries.reduce((sum, b) => sum + b.price, 0))}</span></summary>
-          <div className="grid gap-4 p-4 md:grid-cols-2 2xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 p-4">
             {entries.map(b => <BookingCard key={b.id} booking={b} data={data} onEdit={() => openBooking(b.id)}
               onStatus={status => changeStatus(b, status)} />)}
           </div>

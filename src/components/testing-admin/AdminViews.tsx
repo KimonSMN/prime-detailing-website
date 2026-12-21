@@ -2,8 +2,8 @@ import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { addDays, format, parseISO } from "date-fns";
 import { Download, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { type AdminData, type AdminBooking, type AdminClient, type CatalogItem, type QuickCompletedEntry, type BookingVisibilityAction, type ClientArchiveAction, type ChangeCoating, bookingVehicle, bookingClientName, clientVehicles, makeId, money } from "@/lib/testingAdminData";
-import { control, Empty, Field, heading, Modal, panel, primary, secondary, StatusBadge } from "./AdminUI";
+import { type AdminData, type AdminBooking, type AdminClient, type CatalogItem, type QuickCompletedEntry, type BookingVisibilityAction, type ClientArchiveAction, type ChangeCoating, type BookingStatus, bookingVehicle, bookingClientName, clientVehicles, makeId, money } from "@/lib/testingAdminData";
+import { control, Empty, Field, heading, Modal, panel, primary, secondary } from "./AdminUI";
 import { ClientEditor, ClientProfileModal } from "./ClientDetailsModal";
 import { ArchiveEntryForm } from "./ArchiveEntryForm";
 import { BookingDetailsModal } from "./BookingDetailsModal";
@@ -12,7 +12,10 @@ import { matchesClientSearch } from "@/lib/clientSearch";
 import { mergeLocalClients, type MergeClients } from "@/lib/clientMerge";
 import { MergeClientsModal } from "./MergeClientsModal";
 import { sections as defaultServiceSections } from "@/lib/testingServiceContent";
+import { BookingCard } from "./BookingCard";
+import { needsCompletionDetails, withBookingStatus } from "@/lib/bookingStatus";
 import { durationLabelMinutes } from "@/lib/bookingSchedule";
+import { localAnnualMaintenance } from "@/lib/vehicleCoatings";
 import { sortClients, type ClientSort } from "@/lib/clientSorting";
 import type { VehicleDelete, VehicleMerge } from "@/lib/vehicleNames";
 import { athensDateKey, earningsProgression } from "@/lib/earningsProgression";
@@ -106,7 +109,20 @@ export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility,
   const [filter, setFilter] = useState("All");
   const [deleting, setDeleting] = useState<AdminBooking | null>(null);
   const [selectedBooking, setSelectedBooking] = useState<string | null>(null);
+  const [completeOnOpen, setCompleteOnOpen] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
+  function openBooking(id: string, complete = false) {
+    setCompleteOnOpen(complete); setSelectedBooking(id);
+  }
+  function changeStatus(booking: AdminBooking, status: BookingStatus) {
+    if (status === "Completed" && needsCompletionDetails(booking)) {
+      openBooking(booking.id, true); return;
+    }
+    setData(d => {
+      const updated = withBookingStatus(booking, status);
+      return localAnnualMaintenance({ ...d, bookings: d.bookings.map(b => b.id === booking.id ? updated : b) }, updated);
+    });
+  }
   async function saveQuick(entry: QuickCompletedEntry) {
     if (onQuickEntry) await onQuickEntry(entry);
     else {
@@ -152,34 +168,25 @@ export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility,
         <select aria-label="Filter bookings" value={filter} onChange={(e) => setFilter(e.target.value)} className={control}>{["All", "Pending", "Confirmed"].map((s) => <option key={s}>{s}</option>)}</select>
         <button className={secondary} onClick={onNew}><Plus size={16} /> Add booking</button>
       </div>
-      <div className={panel + " overflow-x-auto"}>
-        <table className="w-full min-w-[760px] text-left text-sm"><thead className="border-b border-[#333] text-xs uppercase text-[#999]"><tr>{["Full name", "Vehicle", "Service", "Est. hours", "Est. price", "Date", "Status", "Actions"].map((label) => <th key={label} className="px-4 py-3 font-medium">{label}</th>)}</tr></thead>
-          <tbody>{shown.map((b) => <tr key={b.id} onClick={() => setSelectedBooking(b.id)} className="cursor-pointer border-b border-[#303030] last:border-0 hover:bg-[#292929]">
-            <td className="px-4 py-4 font-medium"><button className="text-left hover:underline" onClick={(e) => { e.stopPropagation(); setSelectedBooking(b.id); }}>{bookingClientName(data, b)}</button></td><td className="px-4 text-[#aaa]">{bookingVehicle(data, b)}</td>
-            <td className="px-4">{b.service}</td><td className="px-4 text-[#aaa]">{Math.round((b.estimatedMinutes ?? durationLabelMinutes(b.duration)) / 60 * 100) / 100} h</td><td className="px-4">{money(b.price)}</td><td className="whitespace-nowrap px-4 text-[#aaa]">{displayDate(b.date)} {b.time}</td>
-            <td className="px-4"><StatusBadge status={b.status} /></td><td className="px-4"><div className="flex gap-2">
-              <button aria-label="Edit booking" onClick={(e) => { e.stopPropagation(); setSelectedBooking(b.id); }} className="text-[#aaa] hover:text-white"><Pencil size={16} /></button>
-              <button aria-label="Delete booking" onClick={(e) => { e.stopPropagation(); setDeleting(b); }} className="text-red-400 hover:text-red-300"><Trash2 size={16} /></button>
-            </div></td>
-          </tr>)}</tbody></table>
-        {!shown.length && <Empty>No matching bookings.</Empty>}
+      <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+        {shown.map(b => <BookingCard key={b.id} booking={b} data={data} onEdit={() => openBooking(b.id)}
+          onDelete={() => setDeleting(b)} onStatus={status => changeStatus(b, status)} />)}
       </div>
+      {!shown.length && <div className={panel}><Empty>No matching bookings.</Empty></div>}
     </> : <>
       <div className="my-5 flex flex-wrap gap-3">
         <input placeholder="Search completed bookings..." value={search} onChange={(e) => setSearch(e.target.value)} className={control + " min-w-48 flex-1"} />
         <button onClick={() => exportArchive(data)} className={secondary}><Download size={16} /> Export CSV</button>
         <button onClick={() => setQuickOpen(true)} className={primary}><Plus size={16} /> Add completed booking</button>
       </div>
-      {months.map((month) => {
+      {months.map((month, index) => {
         const entries = archive.filter((b) => b.date.startsWith(month));
-        return <details key={month} open className={panel + " mb-5 overflow-x-auto"}>
+        return <details key={month} open={index === 0} className={panel + " mb-5"}>
           <summary className="cursor-pointer p-4 font-semibold">{format(parseISO(month + "-01"), "MMMM yyyy")} <span className="float-right text-sm text-sky-400">Total {money(entries.reduce((sum, b) => sum + b.price, 0))}</span></summary>
-          <table className="w-full min-w-[700px] text-left text-sm"><thead className="text-xs uppercase text-[#999]"><tr>{["Full name", "Vehicle", "Price paid", "Tip", "Date", "Phone", "Email", "Receipt", ""].map((s, i) => <th key={i} className="px-4 py-3">{s}</th>)}</tr></thead>
-            <tbody>{entries.map((b) => { const client = clientFor(data, b.clientId); return <tr key={b.id} onClick={() => setSelectedBooking(b.id)} className="cursor-pointer border-t border-[#303030] hover:bg-[#292929]">
-              <td className="px-4 py-3"><button className="text-left font-medium hover:underline" onClick={(e) => { e.stopPropagation(); setSelectedBooking(b.id); }}>{bookingClientName(data, b)}</button></td>
-              {[bookingVehicle(data, b), money(b.price), money(b.tip ?? 0), displayDate(b.date), formatPhone(client?.phone), client?.email, b.receipt ? "Yes" : "No"].map((value, i) => <td key={i} className="px-4 py-3 text-[#ccc]">{value}</td>)}
-              <td className="px-4"><button aria-label="Edit completed booking" onClick={(e) => { e.stopPropagation(); setSelectedBooking(b.id); }}><Pencil size={15} /></button></td>
-            </tr>; })}</tbody></table>
+          <div className="grid gap-4 p-4 md:grid-cols-2 2xl:grid-cols-3">
+            {entries.map(b => <BookingCard key={b.id} booking={b} data={data} onEdit={() => openBooking(b.id)}
+              onStatus={status => changeStatus(b, status)} />)}
+          </div>
         </details>;
       })}
       {!months.length && <Empty>No completed bookings.</Empty>}
@@ -187,8 +194,8 @@ export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility,
     </>}
     {selectedBooking && data.bookings.find((b) => b.id === selectedBooking) && <BookingDetailsModal
       booking={data.bookings.find((b) => b.id === selectedBooking)!} data={data} setData={setData} onDeleteCompleted={onDeleteCompleted}
-      onClose={() => setSelectedBooking(null)} />}
-    {deleting && <Modal title="Delete booking?" onClose={() => setDeleting(null)}><p className="mb-5 text-sm text-[#aaa]">This removes the booking from this demo session.</p>
+      initialStatus={completeOnOpen ? "Completed" : undefined} onClose={() => setSelectedBooking(null)} />}
+    {deleting && <Modal title="Delete booking?" onClose={() => setDeleting(null)}><p className="mb-5 text-sm text-[#aaa]">This permanently removes the booking.</p>
       <button className={primary} onClick={() => { setData((d) => ({ ...d, bookings: d.bookings.filter((b) => b.id !== deleting.id) })); setDeleting(null); }}>Delete booking</button></Modal>}
   </>;
 }

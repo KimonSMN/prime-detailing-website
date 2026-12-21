@@ -14,10 +14,11 @@ const card = "rounded-md border border-[#303030] bg-[#1a1b1b] p-4";
 const label = "text-xs uppercase text-[#999]";
 const isCeramicApplication = (service: string) => /ceramic|κεραμ/i.test(service) && !/maintenance|συντήρησ/i.test(service);
 
-export function BookingDetailsModal({ booking, data, setData, onClose, onDeleteCompleted }: {
+export function BookingDetailsModal({ booking, data, setData, onClose, onDeleteCompleted, initialStatus }: {
   booking: AdminBooking; data: AdminData; setData: Dispatch<SetStateAction<AdminData>>; onClose: () => void; onDeleteCompleted?: (id: string) => Promise<void>;
+  initialStatus?: BookingStatus;
 }) {
-  const [draft, setDraft] = useState(booking);
+  const [draft, setDraft] = useState(() => initialStatus ? { ...booking, status: initialStatus } : booking);
   const client = data.clients.find((c) => c.id === draft.clientId);
   const [hours, setHours] = useState(String((booking.estimatedMinutes ?? durationLabelMinutes(booking.duration)) / 60));
   const [price, setPrice] = useState(String(booking.price));

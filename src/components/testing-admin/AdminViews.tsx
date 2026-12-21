@@ -13,7 +13,6 @@ import { mergeLocalClients, type MergeClients } from "@/lib/clientMerge";
 import { MergeClientsModal } from "./MergeClientsModal";
 import { sections as defaultServiceSections } from "@/lib/testingServiceContent";
 import { BookingCard } from "./BookingCard";
-import { ArchiveBookingCard } from "./ArchiveBookingCard";
 import { AppointmentCalendar } from "./AppointmentCalendar";
 import { needsCompletionDetails, withBookingStatus } from "@/lib/bookingStatus";
 import { durationLabelMinutes } from "@/lib/bookingSchedule";
@@ -158,7 +157,6 @@ export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility,
   const shown = calendarBookings.filter(b => !selectedDate || b.date === selectedDate)
     .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
   const archive = completed.filter(matches).sort((a, b) => b.date.localeCompare(a.date));
-  const months = [...new Set(archive.map((b) => b.date.slice(0, 7)))];
   return <section className={tab === "active" ? "max-w-[1500px]" : "max-w-6xl"}>
     <h1 className={heading}>Bookings &amp; Revenue Hub</h1>
     <div className="mt-5 flex flex-wrap gap-2">{([["active", "Active & Pending Bookings"], ["archive", "Completed Bookings Archive"]] as const).map(([key, label]) =>
@@ -199,17 +197,32 @@ export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility,
         <button onClick={() => exportArchive(data)} className={secondary}><Download size={16} /> Export CSV</button>
         <button onClick={() => setQuickOpen(true)} className={primary}><Plus size={16} /> Add completed booking</button>
       </div>
-      {months.map((month, index) => {
-        const entries = archive.filter((b) => b.date.startsWith(month));
-        return <details key={month} open={index === 0} className={panel + " mb-5"}>
-          <summary className="cursor-pointer p-4 font-semibold">{format(parseISO(month + "-01"), "MMMM yyyy")} <span className="float-right text-sm text-sky-400">Total {money(entries.reduce((sum, b) => sum + b.price, 0))}</span></summary>
-          <div className="space-y-3 border-t border-[#303030] p-4">
-            {entries.map(b => <ArchiveBookingCard key={b.id} booking={b} data={data} onEdit={() => openBooking(b.id)}
-              onStatus={status => changeStatus(b, status)} />)}
-          </div>
-        </details>;
-      })}
-      {!months.length && <Empty>No completed bookings.</Empty>}
+      <div data-lenis-prevent="" aria-label="Completed bookings" tabIndex={0}
+        className={panel + " max-h-[max(240px,calc(100dvh-180px))] overflow-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"}>
+        <table className="w-full min-w-[900px] text-left text-sm">
+          <thead className="sticky top-0 z-10 bg-[#1b1b1b] text-xs uppercase text-[#999]">
+            <tr>{["Full name", "Vehicle", "Service", "Price paid", "Tip", "Date", "Phone", "Receipt", "Actions"].map(label =>
+              <th key={label} scope="col" className="px-4 py-4 font-medium">{label}</th>)}</tr>
+          </thead>
+          <tbody>{archive.map(b => {
+            const client = clientFor(data, b.clientId);
+            return <tr key={b.id} onClick={() => openBooking(b.id)} className="cursor-pointer border-t border-[#303030] hover:bg-[#292929]">
+              <td className="px-4 py-3"><button className="text-left font-medium hover:underline"
+                onClick={e => { e.stopPropagation(); openBooking(b.id); }}>{bookingClientName(data, b)}</button>
+                {client?.email && !client.email.endsWith("@internal.invalid") && <p className="text-xs text-[#999]">{client.email}</p>}</td>
+              <td className="px-4 py-3 text-[#ccc]">{bookingVehicle(data, b) || "—"}</td>
+              <td className="px-4 py-3 text-[#ccc]">{b.service || "—"}</td>
+              <td className="px-4 py-3">{money(b.price)}</td><td className="px-4 py-3">{money(b.tip ?? 0)}</td>
+              <td className="whitespace-nowrap px-4 py-3 text-[#aaa]">{displayDate(b.date)}</td>
+              <td className="whitespace-nowrap px-4 py-3 text-[#aaa]">{formatPhone(client?.phone) || "—"}</td>
+              <td className="px-4 py-3 text-[#ccc]">{b.receipt ? "Yes" : "No"}</td>
+              <td className="px-4 py-3"><button aria-label={"Edit booking for " + bookingClientName(data, b)}
+                onClick={e => { e.stopPropagation(); openBooking(b.id); }} className="rounded p-1.5 text-[#aaa] hover:bg-[#303030] hover:text-white"><Pencil size={16} /></button></td>
+            </tr>;
+          })}</tbody>
+        </table>
+        {!archive.length && <Empty>No matching completed bookings.</Empty>}
+      </div>
       {quickOpen && <ArchiveEntryForm data={data} onClose={() => setQuickOpen(false)} onSave={saveQuick} />}
     </>}
     {selectedBooking && data.bookings.find((b) => b.id === selectedBooking) && <BookingDetailsModal

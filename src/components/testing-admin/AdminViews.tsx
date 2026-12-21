@@ -1,6 +1,6 @@
 import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { addDays, format, parseISO } from "date-fns";
-import { Download, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { ChevronDown, Download, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { type AdminData, type AdminBooking, type AdminClient, type CatalogItem, type QuickCompletedEntry, type BookingVisibilityAction, type ClientArchiveAction, type ChangeCoating, type BookingStatus, bookingVehicle, bookingClientName, clientVehicles, makeId, money } from "@/lib/testingAdminData";
 import { control, Empty, Field, heading, Modal, panel, primary, secondary } from "./AdminUI";
@@ -13,6 +13,8 @@ import { mergeLocalClients, type MergeClients } from "@/lib/clientMerge";
 import { MergeClientsModal } from "./MergeClientsModal";
 import { sections as defaultServiceSections } from "@/lib/testingServiceContent";
 import { BookingCard } from "./BookingCard";
+import { ArchiveBookingCard } from "./ArchiveBookingCard";
+import { AppointmentCalendar } from "./AppointmentCalendar";
 import { needsCompletionDetails, withBookingStatus } from "@/lib/bookingStatus";
 import { durationLabelMinutes } from "@/lib/bookingSchedule";
 import { localAnnualMaintenance } from "@/lib/vehicleCoatings";
@@ -107,6 +109,7 @@ export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility,
   const [tab, setTab] = useState<"active" | "archive">("active");
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("All");
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<AdminBooking | null>(null);
   const [selectedBooking, setSelectedBooking] = useState<string | null>(null);
   const [completeOnOpen, setCompleteOnOpen] = useState(false);
@@ -151,10 +154,12 @@ export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility,
   const active = data.bookings.filter((b) => b.status !== "Completed");
   const completed = data.bookings.filter((b) => b.status === "Completed" && !b.hidden);
   const matches = (b: AdminBooking) => [bookingClientName(data, b), bookingVehicle(data, b), b.service].join(" ").toLowerCase().includes(search.toLowerCase());
-  const shown = active.filter((b) => matches(b) && (filter === "All" || b.status === filter)).sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
+  const calendarBookings = active.filter((b) => matches(b) && (filter === "All" || b.status === filter));
+  const shown = calendarBookings.filter(b => !selectedDate || b.date === selectedDate)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
   const archive = completed.filter(matches).sort((a, b) => b.date.localeCompare(a.date));
   const months = [...new Set(archive.map((b) => b.date.slice(0, 7)))];
-  return <section className="max-w-6xl">
+  return <section className={tab === "active" ? "max-w-[1500px]" : "max-w-6xl"}>
     <h1 className={heading}>Bookings &amp; Revenue Hub</h1>
     <div className="mt-5 flex flex-wrap gap-2">{([["active", "Active & Pending Bookings"], ["archive", "Completed Bookings Archive"]] as const).map(([key, label]) =>
       <button key={key} onClick={() => setTab(key)} className={tab === key ? secondary : "px-3 py-2 text-sm text-[#999] hover:text-white"}>{label}</button>)}</div>
@@ -163,15 +168,30 @@ export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility,
         {[["Total Bookings", active.length, "text-[#aaa]"], ["Pending Bookings", active.filter((b) => b.status === "Pending").length, "text-amber-400"], ["Confirmed Bookings", active.filter((b) => b.status === "Confirmed").length, "text-sky-400"], ["Completed Bookings", completed.length, "text-green-400"]].map(([label, count, color]) =>
           <div className={panel + " p-5"} key={label}><p className={"text-sm " + color}>{label}</p><p className="mt-2 text-3xl">{count}</p></div>)}
       </div>
-      <div className="my-4 flex flex-wrap gap-2">
-        <label className={control + " flex min-w-52 flex-1 items-center gap-2"}><Search size={16} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by client, vehicle, or service..." className="w-full bg-transparent outline-none" /></label>
-        <select aria-label="Filter bookings" value={filter} onChange={(e) => setFilter(e.target.value)} className={control}>{["All", "Pending", "Confirmed"].map((s) => <option key={s}>{s}</option>)}</select>
-        <button className={secondary} onClick={onNew}><Plus size={16} /> Add booking</button>
+      <div className="my-4 flex flex-wrap items-center gap-2">
+        <label className={control + " flex h-10 min-w-52 flex-1 items-center gap-2"}><Search size={16} className="shrink-0 text-[#aaa]" /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by client, vehicle, or service..." className="w-full bg-transparent outline-none" /></label>
+        <div className="relative">
+          <select aria-label="Filter bookings" value={filter} onChange={(e) => setFilter(e.target.value)} className={control + " h-10 appearance-none pr-9"}>
+            {["All", "Pending", "Confirmed"].map((s) => <option key={s}>{s}</option>)}
+          </select>
+          <ChevronDown size={16} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[#aaa]" />
+        </div>
+        <button className={secondary + " h-10 justify-center"} onClick={onNew}><Plus size={16} /> Add booking</button>
       </div>
-      <div className="space-y-4">
-        {shown.map(b => <BookingCard key={b.id} booking={b} data={data} onEdit={() => openBooking(b.id)}
-          onDelete={() => setDeleting(b)} onStatus={status => changeStatus(b, status)} />)}
-        {!shown.length && <div className={panel}><Empty>No matching bookings.</Empty></div>}
+      <div className="grid items-start gap-4 xl:grid-cols-[17rem_minmax(0,1fr)]">
+        <div className="max-w-sm xl:sticky xl:top-5 xl:max-w-none">
+          <AppointmentCalendar bookings={calendarBookings} data={data} selectedDate={selectedDate}
+            onSelectDate={setSelectedDate} onOpenBooking={openBooking} />
+        </div>
+        <div className="min-w-0 space-y-4">
+          {selectedDate && <div className="flex items-center justify-between gap-2 text-sm text-[#bbb]">
+            <span>Appointments · {format(parseISO(selectedDate), "EEEE, dd MMM yyyy")}</span>
+            <button className={secondary + " text-xs"} onClick={() => setSelectedDate(null)}>Show all</button>
+          </div>}
+          {shown.map(b => <BookingCard key={b.id} booking={b} data={data} onEdit={() => openBooking(b.id)}
+            onDelete={() => setDeleting(b)} onStatus={status => changeStatus(b, status)} />)}
+          {!shown.length && <div className={panel}><Empty>No matching bookings.</Empty></div>}
+        </div>
       </div>
     </> : <>
       <div className="my-5 flex flex-wrap gap-3">
@@ -184,7 +204,7 @@ export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility,
         return <details key={month} open={index === 0} className={panel + " mb-5"}>
           <summary className="cursor-pointer p-4 font-semibold">{format(parseISO(month + "-01"), "MMMM yyyy")} <span className="float-right text-sm text-sky-400">Total {money(entries.reduce((sum, b) => sum + b.price, 0))}</span></summary>
           <div className="space-y-3 border-t border-[#303030] p-4">
-            {entries.map(b => <BookingCard key={b.id} booking={b} data={data} onEdit={() => openBooking(b.id)}
+            {entries.map(b => <ArchiveBookingCard key={b.id} booking={b} data={data} onEdit={() => openBooking(b.id)}
               onStatus={status => changeStatus(b, status)} />)}
           </div>
         </details>;

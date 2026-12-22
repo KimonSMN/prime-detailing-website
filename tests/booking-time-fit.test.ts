@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fitsBookingDay, getBookingStartTimes } from "../src/lib/bookingDuration";
+import { bookingTimeStatus, fitsBookingDay, getBookingStartTimes } from "../src/lib/bookingDuration";
 
 test("six hours fit from 08:00 through 12:00 with the quiet-hours break", () => {
   const times = getBookingStartTimes("2026-12-22");
@@ -24,11 +24,19 @@ test("booked slots and overlapping jobs are distinguished from insufficient time
   const { bookingTimeStatus, overlapsBookingHours } = await import("../src/lib/bookingDuration");
   const busy = new Set(["10:00", "19:00"]);
   assert.equal(bookingTimeStatus("08:00", 60, busy), "available");
-  assert.equal(bookingTimeStatus("09:00", 120, busy), "booked");
+  assert.equal(bookingTimeStatus("09:00", 120, busy), "overlap");
   assert.equal(bookingTimeStatus("10:00", 0, busy), "booked");
   assert.equal(bookingTimeStatus("18:00", 180, busy), "insufficient");
   assert.equal(bookingTimeStatus("19:00", 120, busy), "booked");
   assert.equal(bookingTimeStatus("13:00", 360, new Set()), "insufficient");
   assert.equal(overlapsBookingHours("09:00", 60, busy), false);
   assert.equal(overlapsBookingHours("14:00", 120, new Set(["17:00"])), true);
+});
+
+test("a one-hour booking at 14:00 leaves 13:00 free for a one-hour service", () => {
+  const busy = new Set(["14:00"]);
+  assert.equal(bookingTimeStatus("13:00", 60, busy), "available");
+  assert.equal(bookingTimeStatus("14:00", 60, busy), "booked");
+  assert.equal(bookingTimeStatus("13:00", 120, busy), "overlap");
+  assert.equal(bookingTimeStatus("12:00", 120, busy), "available");
 });

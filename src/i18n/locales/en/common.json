@@ -412,6 +412,7 @@
     "checkingAvailability": "Checking availability…",
     "retryAvailability": "Retry availability",
     "notEnoughRoom": "not enough time",
+    "overlapsBooking": "overlaps another booking",
 
     "addons": {
       "empty": "No extras available.",

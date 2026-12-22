@@ -72,5 +72,5 @@ export function overlapsBookingHours(time: string, durationMinutes: number, busy
 export function bookingTimeStatus(time: string, durationMinutes: number, busyHours: ReadonlySet<string>) {
   if (busyHours.has(time)) return "booked";
   if (!fitsBookingDay(time, durationMinutes)) return "insufficient";
-  return overlapsBookingHours(time, durationMinutes, busyHours) ? "booked" : "available";
+  return overlapsBookingHours(time, durationMinutes, busyHours) ? "overlap" : "available";
 }

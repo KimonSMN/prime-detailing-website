@@ -414,6 +414,7 @@
     "checkingAvailability": "Έλεγχος διαθεσιμότητας…",
     "retryAvailability": "Επανάληψη ελέγχου",
     "notEnoughRoom": "δεν υπάρχει αρκετός χρόνος",
+    "overlapsBooking": "επικαλύπτεται με άλλο ραντεβού",
 
     "addons": {
       "empty": "Δεν υπάρχουν διαθέσιμα extras.",

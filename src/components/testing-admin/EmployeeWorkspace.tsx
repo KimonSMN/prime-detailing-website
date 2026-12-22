@@ -255,6 +255,9 @@ export default function EmployeeWorkspace({ data, onLogout, employee: connectedE
   const active = employee.attendance.find((e) => !e.clockOut);
   const todayJobs = data.bookings.filter(b => !b.hidden && b.date === employeeDate(new Date(now)) &&
     (b.status === "Pending" || b.status === "Confirmed" || b.status === "Completed"));
+  const tomorrow = format(addDays(parseISO(employeeDate(new Date(now))), 1), "yyyy-MM-dd");
+  const tomorrowJobs = data.bookings.filter(b => !b.hidden && b.date === tomorrow &&
+    (b.status === "Pending" || b.status === "Confirmed"));
   const monthJobs = data.bookings.filter((b) => (connectedProfile ? true : b.assignedTo === profile.name) && workStatus(b) === "Completed" && b.date.slice(0, 7) === employeeDate(new Date(now), "yyyy-MM"));
   const monthMinutes = employee.attendance.filter((e) => employeeDate(e.clockIn, "yyyy-MM") === employeeDate(new Date(now), "yyyy-MM")).reduce((sum, e) => sum + durationMinutes(e, now), 0);
   function toggleShift() {
@@ -297,6 +300,7 @@ export default function EmployeeWorkspace({ data, onLogout, employee: connectedE
         <h1 className={heading}>Dashboard</h1>
         <div className="my-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
           <Metric label="Today’s appointments" value={todayJobs.length} />
+          <Metric label="Tomorrow’s appointments" value={tomorrowJobs.length} />
           <Metric label="Attendance this month" value={durationLabel(monthMinutes)} />
           <Metric label="Jobs completed this month" value={monthJobs.length} />
         </div>

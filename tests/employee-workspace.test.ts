@@ -14,11 +14,15 @@ test("employee schedule includes unassigned pending and confirmed appointments w
   const data = { clients: [{ id: "client", name: "Private", email: "private@example.com", phone: "123", vehicle: "VW" }],
     catalog: [], bookings: [booking("a", "13:00", "Pending"), booking("b", "14:00", "Confirmed"),
       booking("c", "10:00", "Completed", { assignedTo: "Haris" }),
-      booking("d", "11:00", "Completed", { assignedTo: "John" }), booking("e", "15:00", "Confirmed", { hidden: true })] } as AdminData;
-  const projected = employeeProjection(data, "Haris");
-  assert.deepEqual(projected.bookings.map(b => b.id), ["a", "b", "c"]);
+      booking("d", "11:00", "Completed", { assignedTo: "John" }), booking("e", "15:00", "Confirmed", { hidden: true }),
+      booking("f", "12:00", "Completed", { date: "2026-12-21", assignedTo: "Haris" }),
+      booking("g", "13:00", "Completed", { date: "2026-12-21", assignedTo: "John" })] } as AdminData;
+  const projected = employeeProjection(data, "Haris", "2026-12-22");
+  assert.deepEqual(projected.bookings.map(b => b.id), ["a", "b", "c", "d", "f"]);
   assert.deepEqual(activeAppointments(projected.bookings).map(b => b.id), ["a", "b"]);
-  assert.ok(projected.clients.every(c => !c.email && !c.phone && !c.name));
+  assert.ok(projected.clients.every(c => !c.email && !c.phone));
+  assert.equal(projected.clients[3].name, "Private");
+  assert.equal(projected.clients[4].name, "");
   assert.ok(projected.bookings.every(b => !b.notes));
 });
 test("overlapping appointments have separate lanes and bounds include late jobs", () => {

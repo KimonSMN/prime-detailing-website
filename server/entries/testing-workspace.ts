@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { formatInTimeZone } from "date-fns-tz";
 import type { EmployeeData, EmployeeProfile } from "../../src/lib/testingEmployeeData";
 import { reviewCorrection } from "../../src/lib/testingEmployeeReview";
-import { defaultEmployeeProfile, skillOptions } from "../../src/lib/testingEmployeeData";
+import { defaultEmployeeProfile } from "../../src/lib/testingEmployeeData";
 import { createEmployeeSchema, employeeAccount, listEmployees, profileUpdateSchema, readEmployee,
   saveAttendance, saveEmployeeMeta, saveProfile } from "../testingEmployees";
 import { hasClientBookingContact, isOwnerEmail } from "../../src/lib/bookingContact";
@@ -67,15 +67,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const record = await readEmployee(db, account);
         await saveAttendance(db, account, record.employee, reviewCorrection(record.employee, parsed.requestId, parsed.status));
       } else return res.status(400).json({ error: "Invalid employee action." });
-      return res.status(200).json({ ok: true });
-    }
-    if (req.body?.skillRequest !== undefined) {
-      if (!self || !selfRecord) return res.status(403).json({ error: "Employee access required." });
-      const skill = z.enum(skillOptions as [string, ...string[]]).parse(req.body.skillRequest);
-      const profile = selfRecord.profile;
-      if (profile.skills.includes(skill) || profile.skillRequests.includes(skill))
-        return res.status(409).json({ error: "This skill is already approved or awaiting review." });
-      await saveProfile(db, self, profile, { ...profile, skillRequests: [...profile.skillRequests, skill] });
       return res.status(200).json({ ok: true });
     }
     if (req.body?.coating !== undefined) {

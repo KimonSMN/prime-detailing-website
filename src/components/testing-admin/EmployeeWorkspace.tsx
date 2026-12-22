@@ -16,6 +16,7 @@ const nav = [
 ] as const;
 const workStatus = (b: AdminBooking): WorkStatus => b.status === "Completed" ? "Completed" : b.workStatus ?? "Scheduled";
 const vehicle = (data: AdminData, b: AdminBooking) => data.clients.find((c) => c.id === b.clientId)?.vehicle || "Vehicle not set";
+const clientName = (data: AdminData, b: AdminBooking) => data.clients.find(c => c.id === b.clientId)?.name || b.clientName || "Client";
 const timeText = (date: Date) => format(date, "HH:mm:ss");
 const statusColor = (status: WorkStatus) => status === "Completed" ? "text-green-400" : status === "In progress" ? "text-amber-400" : "text-[#aaa]";
 
@@ -43,19 +44,20 @@ function ShiftCard({ active, now, onToggle, compact = false }: { active: Employe
 }
 
 function ScheduleTable({ data }: { data: AdminData }) {
-  const jobs = data.bookings.filter((b) => b.date === employeeDate(new Date()) && (b.status === "Pending" || b.status === "Confirmed")).sort((a, b) => a.time.localeCompare(b.time));
+  const jobs = data.bookings.filter(b => !b.hidden && b.date === employeeDate(new Date()) &&
+    (b.status === "Pending" || b.status === "Confirmed" || b.status === "Completed")).sort((a, b) => a.time.localeCompare(b.time));
   return <section className={panel + " mt-5 overflow-hidden p-4 sm:p-5"}>
     <h2 className="mb-3 font-semibold">Today’s studio schedule</h2>
     <div className="divide-y divide-[#303030] sm:hidden">{jobs.map(b => <article key={b.id} className="py-3 text-sm">
-      <div className="flex justify-between gap-2"><strong>{vehicle(data, b)}</strong><span>{b.time}</span></div>
-      <p className="mt-1 text-[#aaa]">{b.service} · {b.assignedTo ?? "Unassigned"}</p>
+      <div className="flex justify-between gap-2"><strong>{clientName(data, b)}</strong><span>{b.time}</span></div>
+      <p className="mt-1 text-[#aaa]">{vehicle(data, b)} · {b.service}</p>
       <p className={statusColor(workStatus(b))}>{b.status}</p>
     </article>)}</div>
     {!jobs.length && <div className="sm:hidden"><Empty>No appointments scheduled today.</Empty></div>}
     <div className="hidden sm:block"><table className="w-full text-left text-sm">
-      <thead><tr className="text-xs uppercase text-[#aaa]">{["Time", "Vehicle", "Service", "Assigned to", "Status"].map((s) => <th key={s} className="pb-2 font-normal">{s}</th>)}</tr></thead>
+      <thead><tr className="text-xs uppercase text-[#aaa]">{["Time", "Client", "Vehicle", "Service", "Assigned to", "Status"].map((s) => <th key={s} className="pb-2 font-normal">{s}</th>)}</tr></thead>
       <tbody>{jobs.map((b) => <tr key={b.id} className="border-t border-[#303030]">
-        <td className="py-3">{b.time}</td><td>{vehicle(data, b)}</td>
+        <td className="py-3">{b.time}</td><td>{clientName(data, b)}</td><td>{vehicle(data, b)}</td>
         <td>{b.service}</td><td>{b.assignedTo === "Haris" ? "Haris" : b.assignedTo ?? "Unassigned"}</td>
         <td className={statusColor(workStatus(b))}>{b.status}</td>
       </tr>)}</tbody>
@@ -202,17 +204,9 @@ function PasswordModal({ onClose, onChangePassword }: { onClose: () => void; onC
   </form></Modal>;
 }
 
-function ProfileView({ employee, data, now, profile, onPassword, onSkillRequest }: { employee: EmployeeData; data: AdminData; now: number; profile: EmployeeProfile; onPassword: () => void; onSkillRequest: (skill: string) => Promise<void> }) {
-  const [skill, setSkill] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+function ProfileView({ employee, data, now, profile, onPassword }: { employee: EmployeeData; data: AdminData; now: number; profile: EmployeeProfile; onPassword: () => void }) {
   const minutes = employee.attendance.reduce((sum, e) => sum + durationMinutes(e, now), 0);
   const completed = data.bookings.filter(b => (profile.id !== "demo" || b.assignedTo === profile.name) && workStatus(b) === "Completed").length;
-  async function requestSkill() {
-    setBusy(true); setError("");
-    try { await onSkillRequest(skill); setSkill(""); } catch (e) { setError(e instanceof Error ? e.message : "Could not request skill."); }
-    finally { setBusy(false); }
-  }
   return <>
     <h1 className={heading}>My Profile</h1>
     <section className={panel + " mt-6 p-4 sm:p-5"}>
@@ -231,14 +225,6 @@ function ProfileView({ employee, data, now, profile, onPassword, onSkillRequest 
         <p className="mt-3 text-sm text-[#aaa]">{profile.workDays.map(d => weekDays[d]).join(", ") || "No days scheduled"}</p>
         <h2 className="mt-5 font-semibold">Approved skills</h2>
         {profile.skills.length ? profile.skills.map(s => <p key={s} className="mt-2 text-sm text-[#ddd]">{s}</p>) : <p className="mt-2 text-sm text-[#aaa]">No approved skills yet.</p>}
-        {profile.skillRequests.map(s => <p key={s} className="mt-2 text-sm text-amber-300">{s} · Pending approval</p>)}
-        <form className="mt-4 flex flex-wrap gap-2" onSubmit={e => { e.preventDefault(); void requestSkill(); }}>
-          <select aria-label="Skill to request" className={control + " min-w-0 flex-1"} value={skill} onChange={e => setSkill(e.target.value)}>
-            <option value="">Select a skill</option>{skillOptions.filter(s => !profile.skills.includes(s) && !profile.skillRequests.includes(s)).map(s => <option key={s}>{s}</option>)}
-          </select>
-          <button className={secondary} disabled={!skill || busy}>Request approval</button>
-        </form>
-        {error && <p role="alert" className="mt-2 text-sm text-red-400">{error}</p>}
       </section>
       <section className={panel + " p-4 sm:p-5"}><h2 className="font-semibold">Account settings</h2>
         <button onClick={onPassword} className={secondary + " mt-4"}>Change password</button>
@@ -247,13 +233,13 @@ function ProfileView({ employee, data, now, profile, onPassword, onSkillRequest 
   </>;
 }
 
-export default function EmployeeWorkspace({ data, onLogout, employee: connectedEmployee, setEmployee: connectedSetEmployee, onChangePassword, profile: connectedProfile, onSkillRequest }: {
+export default function EmployeeWorkspace({ data, onLogout, employee: connectedEmployee, setEmployee: connectedSetEmployee, onChangePassword, profile: connectedProfile }: {
   data: AdminData; onLogout: () => void; employee?: EmployeeData;
   setEmployee?: React.Dispatch<React.SetStateAction<EmployeeData>>; onChangePassword?: (current: string, next: string) => Promise<boolean>;
-  profile?: EmployeeProfile; onSkillRequest?: (skill: string) => Promise<void>;
+  profile?: EmployeeProfile;
 }) {
   const [localEmployee, setLocalEmployee] = useState(() => connectedEmployee ?? loadEmployeeData());
-  const [localProfile, setLocalProfile] = useState(() => ({ ...defaultEmployeeProfile("demo", "Haris", ""), skills: skillOptions.slice(0, 3) }));
+  const [localProfile] = useState(() => ({ ...defaultEmployeeProfile("demo", "Haris", ""), skills: skillOptions.slice(0, 3) }));
   const profile = connectedProfile ?? localProfile;
   const employee = connectedEmployee ?? localEmployee;
   const setEmployee = connectedSetEmployee ?? setLocalEmployee;
@@ -267,7 +253,8 @@ export default function EmployeeWorkspace({ data, onLogout, employee: connectedE
     return () => window.clearInterval(timer);
   }, []);
   const active = employee.attendance.find((e) => !e.clockOut);
-  const todayJobs = data.bookings.filter((b) => b.date === employeeDate(new Date(now)) && (b.status === "Pending" || b.status === "Confirmed"));
+  const todayJobs = data.bookings.filter(b => !b.hidden && b.date === employeeDate(new Date(now)) &&
+    (b.status === "Pending" || b.status === "Confirmed" || b.status === "Completed"));
   const monthJobs = data.bookings.filter((b) => (connectedProfile ? true : b.assignedTo === profile.name) && workStatus(b) === "Completed" && b.date.slice(0, 7) === employeeDate(new Date(now), "yyyy-MM"));
   const monthMinutes = employee.attendance.filter((e) => employeeDate(e.clockIn, "yyyy-MM") === employeeDate(new Date(now), "yyyy-MM")).reduce((sum, e) => sum + durationMinutes(e, now), 0);
   function toggleShift() {
@@ -310,7 +297,6 @@ export default function EmployeeWorkspace({ data, onLogout, employee: connectedE
         <h1 className={heading}>Dashboard</h1>
         <div className="my-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
           <Metric label="Today’s appointments" value={todayJobs.length} />
-          <Metric label="Completed today" value={data.bookings.filter(b => (connectedProfile ? true : b.assignedTo === profile.name) && b.date === employeeDate(new Date(now)) && workStatus(b) === "Completed").length} />
           <Metric label="Attendance this month" value={durationLabel(monthMinutes)} />
           <Metric label="Jobs completed this month" value={monthJobs.length} />
         </div>
@@ -322,8 +308,7 @@ export default function EmployeeWorkspace({ data, onLogout, employee: connectedE
       </>}
       {section === "schedule" && <WeeklySchedule data={data} />}
       {section === "attendance" && <AttendanceView employee={employee} now={now} active={active} onToggle={toggleShift} onRequest={() => setModal("correction")} />}
-      {section === "profile" && <ProfileView employee={employee} data={data} now={now} profile={profile} onPassword={() => setModal("password")}
-        onSkillRequest={onSkillRequest ?? (async skill => setLocalProfile(p => ({ ...p, skillRequests: [...p.skillRequests, skill] })))} />}
+      {section === "profile" && <ProfileView employee={employee} data={data} now={now} profile={profile} onPassword={() => setModal("password")} />}
     </main>
     {modal === "correction" && <CorrectionModal onClose={() => setModal(null)} onSave={(request) => { setEmployee((e) => ({ ...e, corrections: [request, ...e.corrections] })); setModal(null); }} />}
     {modal === "password" && <PasswordModal onClose={() => setModal(null)} onChangePassword={onChangePassword} />}

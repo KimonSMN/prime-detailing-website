@@ -90,10 +90,10 @@ function DemoWorkspace() {
 
 type DataSetter = React.Dispatch<React.SetStateAction<AdminData>>;
 type EmployeeSetter = React.Dispatch<React.SetStateAction<EmployeeData>>;
-function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onChangePassword, profile, onSkillRequest, onReview, onQuickEntry, onVisibility, onClientArchive, onDeleteCompleted, onMergeClients, onMergeVehicles, onDeleteVehicle, onChangeCoating, onChangePreset }: {
+function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onChangePassword, profile, onReview, onQuickEntry, onVisibility, onClientArchive, onDeleteCompleted, onMergeClients, onMergeVehicles, onDeleteVehicle, onChangeCoating, onChangePreset }: {
   role: Role; data: AdminData; setData: DataSetter; logout: () => void;
   employee?: EmployeeData; setEmployee?: EmployeeSetter; onChangePassword?: (current: string, next: string) => Promise<boolean>;
-  profile?: EmployeeProfile; onSkillRequest?: (skill: string) => Promise<void>;
+  profile?: EmployeeProfile;
   onReview?: (action: ClientReviewAction, source: string, target: string) => Promise<void>;
   onQuickEntry?: (entry: QuickCompletedEntry) => Promise<void>;
   onVisibility?: (action: BookingVisibilityAction) => Promise<void>;
@@ -114,7 +114,7 @@ function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onC
     setSection(next);
     window.scrollTo({ top: 0, behavior: "instant" });
   }
-  return role === "employee" ? <EmployeeWorkspace data={data} onLogout={logout} employee={employee} setEmployee={setEmployee} onChangePassword={onChangePassword} profile={profile} onSkillRequest={onSkillRequest} /> : <div className="min-h-dvh lg:flex">
+  return role === "employee" ? <EmployeeWorkspace data={data} onLogout={logout} employee={employee} setEmployee={setEmployee} onChangePassword={onChangePassword} profile={profile} /> : <div className="min-h-dvh lg:flex">
       <MobileNavigation items={navigation.map(({ id, label, icon: Icon }) => ({ id, label, icon: <Icon size={18} />, badge: id === "coatings" && coatingDue > 0 ? <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-xs text-black">{coatingDue}</span> : undefined }))} current={section} onNavigate={navigate}
         footer={<button onClick={logout} className="inline-flex min-h-11 items-center gap-2 text-sm text-[#ccc]"><LogOut size={17} /> Sign out</button>} />
       <aside className="hidden border-b border-[#303030] bg-[#111212] p-4 lg:sticky lg:top-0 lg:flex lg:h-dvh lg:w-60 lg:shrink-0 lg:flex-col lg:border-b-0 lg:border-r lg:p-5">
@@ -280,12 +280,6 @@ function ConnectedWorkspace() {
     try { await workspaceRequest(body); await load(); }
     finally { busy.current = false; setSaving(false); }
   }
-  async function requestSkill(skill: string) {
-    if (busy.current) throw new Error("Please wait for the current save to finish.");
-    busy.current = true; revision.current++; setSaving(true);
-    try { await workspaceRequest({ skillRequest: skill }); await load(); }
-    finally { busy.current = false; setSaving(false); }
-  }
   async function changePassword(currentPassword: string, next: string) {
     try {
       const auth = testingAuth();
@@ -311,7 +305,7 @@ function ConnectedWorkspace() {
         onDeleteVehicle={(clientId, vehicleId) => archiveRequest({ deleteVehicle: { clientId, vehicleId } })}
         onChangeCoating={(coating) => archiveRequest({ coating })}
         onChangePreset={(coatingPreset) => archiveRequest({ coatingPreset })}
-        employee={snapshot.employee} setEmployee={setEmployee} onChangePassword={changePassword} profile={snapshot.profile} onSkillRequest={requestSkill} /></div>
+        employee={snapshot.employee} setEmployee={setEmployee} onChangePassword={changePassword} profile={snapshot.profile} /></div>
     </> : <main className="flex min-h-dvh items-center justify-center px-5 py-10"><div className={panel + " w-full max-w-sm p-7 sm:p-9"}>
       <p className="text-sm text-[#aaa]">Prime Detailing</p><h1 className="mt-2 text-3xl font-semibold">Workspace login</h1>
       <form onSubmit={login} className="mt-7 space-y-4">

@@ -168,11 +168,15 @@ export async function readWorkspace(db: Db) {
   return { data: { clients, bookings: result, catalog, coatings, coatingPresets, clientImportReviews, dismissedClientMatches } as AdminData, employee };
 }
 
-export function employeeProjection(data: AdminData, employeeName?: string): AdminData {
+export function employeeProjection(data: AdminData, employeeName?: string, today = formatInTimeZone(new Date(), studioZone, "yyyy-MM-dd")): AdminData {
   const bookings = data.bookings.filter((b) => !b.hidden && (b.status === "Pending" || b.status === "Confirmed" ||
-    (b.status === "Completed" && !!employeeName && b.assignedTo === employeeName)));
-  const clients = bookings.map((b) => ({ id: "vehicle-" + b.id, name: "", email: "", phone: "", vehicle: b.vehicleName ??
-    data.clients.find((c) => c.id === b.clientId)?.vehicle ?? "Vehicle not set" }));
+    (b.status === "Completed" && (b.date === today || (!!employeeName && b.assignedTo === employeeName)))));
+  const clients = bookings.map((b) => {
+    const client = data.clients.find(c => c.id === b.clientId);
+    const showName = b.date === today || b.status === "Pending" || b.status === "Confirmed";
+    return { id: "vehicle-" + b.id, name: showName ? client?.name || b.clientName || "Client" : "",
+      email: "", phone: "", vehicle: b.vehicleName ?? client?.vehicle ?? "Vehicle not set" };
+  });
   return { catalog: [], clients, bookings: bookings.map((b) => ({
     id: b.id, clientId: "vehicle-" + b.id, service: b.service, addons: [], date: b.date, time: b.time,
     price: 0, duration: b.duration, status: b.status, receipt: false, notes: "", assignedTo: b.assignedTo,

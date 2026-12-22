@@ -441,9 +441,19 @@ async function readWorkspace(db) {
   const coatingPresets = presets.map((p) => ({ id: p.id, name: p.name, longevityMonths: p.longevity_months })).sort((a, b) => a.name.localeCompare(b.name));
   return { data: { clients, bookings: result, catalog, coatings, coatingPresets, clientImportReviews, dismissedClientMatches }, employee };
 }
-function employeeProjection(data, employeeName) {
-  const bookings = data.bookings.filter((b) => !b.hidden && (b.status === "Pending" || b.status === "Confirmed" || b.status === "Completed" && !!employeeName && b.assignedTo === employeeName));
-  const clients = bookings.map((b) => ({ id: "vehicle-" + b.id, name: "", email: "", phone: "", vehicle: b.vehicleName ?? data.clients.find((c) => c.id === b.clientId)?.vehicle ?? "Vehicle not set" }));
+function employeeProjection(data, employeeName, today = formatInTimeZone2(/* @__PURE__ */ new Date(), studioZone, "yyyy-MM-dd")) {
+  const bookings = data.bookings.filter((b) => !b.hidden && (b.status === "Pending" || b.status === "Confirmed" || b.status === "Completed" && (b.date === today || !!employeeName && b.assignedTo === employeeName)));
+  const clients = bookings.map((b) => {
+    const client = data.clients.find((c) => c.id === b.clientId);
+    const showName = b.date === today || b.status === "Pending" || b.status === "Confirmed";
+    return {
+      id: "vehicle-" + b.id,
+      name: showName ? client?.name || b.clientName || "Client" : "",
+      email: "",
+      phone: "",
+      vehicle: b.vehicleName ?? client?.vehicle ?? "Vehicle not set"
+    };
+  });
   return { catalog: [], clients, bookings: bookings.map((b) => ({
     id: b.id,
     clientId: "vehicle-" + b.id,
@@ -1128,15 +1138,6 @@ async function handler(req, res) {
         const record = await readEmployee(db, account);
         await saveAttendance(db, account, record.employee, reviewCorrection(record.employee, parsed.requestId, parsed.status));
       } else return res.status(400).json({ error: "Invalid employee action." });
-      return res.status(200).json({ ok: true });
-    }
-    if (req.body?.skillRequest !== void 0) {
-      if (!self || !selfRecord) return res.status(403).json({ error: "Employee access required." });
-      const skill = z3.enum(skillOptions).parse(req.body.skillRequest);
-      const profile = selfRecord.profile;
-      if (profile.skills.includes(skill) || profile.skillRequests.includes(skill))
-        return res.status(409).json({ error: "This skill is already approved or awaiting review." });
-      await saveProfile(db, self, profile, { ...profile, skillRequests: [...profile.skillRequests, skill] });
       return res.status(200).json({ ok: true });
     }
     if (req.body?.coating !== void 0) {

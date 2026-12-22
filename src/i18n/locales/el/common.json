@@ -413,8 +413,7 @@
     "hoursShort": "ω",
     "checkingAvailability": "Έλεγχος διαθεσιμότητας…",
     "retryAvailability": "Επανάληψη ελέγχου",
-    "notEnoughRoom": "δεν υπάρχει αρκετός χρόνος",
-    "overlapsBooking": "επικαλύπτεται με άλλο ραντεβού",
+    "notEnoughRoom": "δεν υπάρχει διαθέσιμος χρόνος",
 
     "addons": {
       "empty": "Δεν υπάρχουν διαθέσιμα extras.",

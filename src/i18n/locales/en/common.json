@@ -411,8 +411,7 @@
     "hoursShort": "h",
     "checkingAvailability": "Checking availability…",
     "retryAvailability": "Retry availability",
-    "notEnoughRoom": "not enough time",
-    "overlapsBooking": "overlaps another booking",
+    "notEnoughRoom": "no time available",
 
     "addons": {
       "empty": "No extras available.",

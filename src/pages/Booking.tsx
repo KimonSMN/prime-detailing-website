@@ -1489,9 +1489,7 @@ const Booking = () => {
                             {disabled && availabilityDate === formData.date &&
                               ` — ${status === "booked"
                                 ? t("booking.booked", "booked")
-                                : status === "overlap"
-                                  ? t("booking.overlapsBooking", "overlaps another booking")
-                                : t("booking.notEnoughRoom", "not enough time")}`}
+                                : t("booking.notEnoughRoom", "no time available")}`}
                           </SelectItem>
                         );
                       })}

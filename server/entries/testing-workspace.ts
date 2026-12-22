@@ -3,7 +3,11 @@ import { z } from "zod";
 import { changeDayBlock, listDayBlocks } from "../testingDayBlocks";
 import { randomUUID } from "node:crypto";
 import { formatInTimeZone } from "date-fns-tz";
-import type { EmployeeData } from "../../src/lib/testingEmployeeData";
+import type { EmployeeData, EmployeeProfile } from "../../src/lib/testingEmployeeData";
+import { reviewCorrection } from "../../src/lib/testingEmployeeReview";
+import { defaultEmployeeProfile, skillOptions } from "../../src/lib/testingEmployeeData";
+import { createEmployeeSchema, employeeAccount, listEmployees, profileUpdateSchema, readEmployee,
+  saveAttendance, saveEmployeeMeta, saveProfile } from "../testingEmployees";
 import { hasClientBookingContact, isOwnerEmail } from "../../src/lib/bookingContact";
 import { phoneKey } from "../../src/lib/clientContact";
 import { notifyBooking } from "../testingNotifications";
@@ -17,7 +21,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const identity = await workspaceIdentity(req);
     if (!identity) return res.status(401).json({ error: "A workspace account is required." });
     const db = serverSupabase();
+    const self = identity.role === "employee" ? {
+      id: identity.id, email: identity.email,
+      app_metadata: identity.legacyHaris ? { employee_name: "Haris" } : {},
+      user_metadata: { full_name: identity.name },
+    } : null;
+    const selfRecord = self ? await readEmployee(db, self) : null;
+    if (selfRecord?.profile.status === "Inactive") return res.status(403).json({ error: "Your employee workspace is inactive. Contact the owner." });
     if (req.method === "GET") {
+      if (req.query.view === "employees") {
+        if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
+        return res.status(200).json({ employees: await listEmployees(db) });
+      }
       if (req.query.view === "day-blocks") {
         if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
         return res.status(200).json({ dates: await listDayBlocks(db) });
@@ -27,7 +42,41 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(200).json({ bookings: await readLegacyBookings(db) });
       }
       const snapshot = await readWorkspace(db);
-      return res.status(200).json({ ...snapshot, data: identity.role === "admin" ? snapshot.data : employeeProjection(snapshot.data), role: identity.role });
+      return res.status(200).json({ ...snapshot, ...(selfRecord ?? {}), data: identity.role === "admin" ? snapshot.data : employeeProjection(snapshot.data, identity.role === "employee" && identity.legacyHaris ? "Haris" : selfRecord?.profile.name), role: identity.role });
+    }
+    if (req.body?.employeeManagement !== undefined) {
+      if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
+      const action = req.body.employeeManagement;
+      if (action?.action === "create") {
+        const input = createEmployeeSchema.parse(action);
+        const { data, error } = await db.auth.admin.createUser({ email: input.email, password: input.password,
+          email_confirm: true, app_metadata: { workspace_role: "employee" }, user_metadata: { full_name: input.name } });
+        if (error || !data.user) return res.status(400).json({ error: "Could not create the employee account. Check whether the email is already in use." });
+        const profile = { ...defaultEmployeeProfile(data.user.id, input.name, data.user.email ?? ""), title: input.title };
+        await saveEmployeeMeta(db, "profile:" + data.user.id, null, profile);
+        return res.status(200).json({ ok: true });
+      }
+      if (action?.action === "profile") {
+        const parsed = z.object({ id: z.string().uuid(), previous: z.unknown(), profile: profileUpdateSchema }).parse(action);
+        const account = await employeeAccount(db, parsed.id);
+        const profile = { ...parsed.profile, id: account.id, email: account.email ?? "" };
+        await saveProfile(db, account, parsed.previous as EmployeeProfile, profile);
+      } else if (action?.action === "correction") {
+        const parsed = z.object({ id: z.string().uuid(), requestId: z.string().min(1).max(100), status: z.enum(["Approved", "Rejected"]) }).parse(action);
+        const account = await employeeAccount(db, parsed.id);
+        const record = await readEmployee(db, account);
+        await saveAttendance(db, account, record.employee, reviewCorrection(record.employee, parsed.requestId, parsed.status));
+      } else return res.status(400).json({ error: "Invalid employee action." });
+      return res.status(200).json({ ok: true });
+    }
+    if (req.body?.skillRequest !== undefined) {
+      if (!self || !selfRecord) return res.status(403).json({ error: "Employee access required." });
+      const skill = z.enum(skillOptions as [string, ...string[]]).parse(req.body.skillRequest);
+      const profile = selfRecord.profile;
+      if (profile.skills.includes(skill) || profile.skillRequests.includes(skill))
+        return res.status(409).json({ error: "This skill is already approved or awaiting review." });
+      await saveProfile(db, self, profile, { ...profile, skillRequests: [...profile.skillRequests, skill] });
+      return res.status(200).json({ ok: true });
     }
     if (req.body?.coating !== undefined) {
       if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
@@ -264,8 +313,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const previous = body.previousEmployee as EmployeeData;
       if (identity.role === "employee" && !validateEmployeeUpdate(previous, body.employee as EmployeeData))
         return res.status(403).json({ error: "This attendance change is not allowed." });
-      const { error } = await db.rpc("testing_workspace_save_employee", { p_previous: previous, p_next: body.employee });
-      if (error) throw error;
+      if (self) {
+        const next = body.employee as EmployeeData;
+        const prior = new Map(previous.attendance.map(a => [a.id, a]));
+        const stamp = new Date().toISOString();
+        const attendance = next.attendance.map(a => !prior.has(a.id) ? { ...a, clockIn: stamp } :
+          !prior.get(a.id)?.clockOut && a.clockOut ? { ...a, clockOut: stamp } : a);
+        await saveAttendance(db, self, previous, { ...next, attendance });
+      } else {
+        const { error } = await db.rpc("testing_workspace_save_employee", { p_previous: previous, p_next: body.employee });
+        if (error) throw error;
+      }
     }
     return res.status(200).json({ ok: true });
   } catch (error) {
@@ -274,6 +332,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (message.includes("Vehicle has coating records")) return res.status(409).json({ error: "Move or remove this vehicle’s coating records before deleting it." });
     if (message.includes("Contact belongs to another client")) return res.status(409).json({ error: "This contact belongs to another client. Use Merge clients to combine their records." });
     if (message.includes("Visit coating")) return res.status(400).json({ error: "Choose a linked client and vehicle for the coating, and check the completed visit date." });
+    if (message.includes("Employee not found")) return res.status(404).json({ error: "Employee not found." });
+    if (message.includes("Resolve the active or multiple shifts")) return res.status(409).json({ error: message });
     if (message.includes("Employee data changed")) return res.status(409).json({ error: "Attendance changed elsewhere. The workspace has been refreshed." });
     if (message.includes("no longer available") || message.includes("studio block")) return res.status(409).json({ error: "That appointment time is no longer available." });
     if (error instanceof z.ZodError || message.startsWith("Invalid")) return res.status(400).json({ error: "Invalid workspace data." });

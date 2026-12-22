@@ -1,7 +1,7 @@
 import { formatInTimeZone, zonedTimeToUtc } from "date-fns-tz";
 import { z } from "zod";
 import type { AdminBooking, AdminData, CatalogItem, VehicleCoating } from "../src/lib/testingAdminData";
-import type { EmployeeData } from "../src/lib/testingEmployeeData";
+import type { EmployeeData, EmployeeProfile } from "../src/lib/testingEmployeeData";
 import { appointmentWindow } from "./testingSchedule";
 import { serverSupabase } from "./testingWorkspaceAuth";
 import { bookingWorkMinutes } from "../src/lib/bookingSchedule";
@@ -168,8 +168,9 @@ export async function readWorkspace(db: Db) {
   return { data: { clients, bookings: result, catalog, coatings, coatingPresets, clientImportReviews, dismissedClientMatches } as AdminData, employee };
 }
 
-export function employeeProjection(data: AdminData): AdminData {
-  const bookings = data.bookings.filter((b) => !b.hidden && b.assignedTo && b.status !== "Pending");
+export function employeeProjection(data: AdminData, employeeName?: string): AdminData {
+  const bookings = data.bookings.filter((b) => !b.hidden && (b.status === "Pending" || b.status === "Confirmed" ||
+    (b.status === "Completed" && !!employeeName && b.assignedTo === employeeName)));
   const clients = bookings.map((b) => ({ id: "vehicle-" + b.id, name: "", email: "", phone: "", vehicle: b.vehicleName ??
     data.clients.find((c) => c.id === b.clientId)?.vehicle ?? "Vehicle not set" }));
   return { catalog: [], clients, bookings: bookings.map((b) => ({
@@ -282,6 +283,9 @@ export async function normalizeChanges(raw: unknown, db: Db) {
 }
 
 export function validateEmployeeUpdate(previous: EmployeeData, next: EmployeeData) {
+  if (next.notifications !== previous.notifications ||
+    new Set(next.attendance.map(a => a.id)).size !== next.attendance.length ||
+    new Set(next.corrections.map(r => r.id)).size !== next.corrections.length) return false;
   const now = Date.now();
   const closeToNow = (value: string) => Math.abs(new Date(value).getTime() - now) < 120000;
   const old = new Map(previous.attendance.map((a) => [a.id, a]));

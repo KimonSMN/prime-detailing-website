@@ -1,5 +1,5 @@
 // server/entries/testing-workspace.ts
-import { z as z2 } from "zod";
+import { z as z3 } from "zod";
 
 // server/testingDayBlocks.ts
 import { addDays as addDays2, format as format2, parseISO as parseISO3 } from "date-fns";
@@ -46,9 +46,9 @@ function bookingWorkMinutes(date, serviceMinutes, addons) {
   const extra = isExtraStaffPeriod(date);
   return scheduledServiceMinutes(serviceMinutes, extra) + addons.reduce((sum, a) => sum + scheduledAddonMinutes(a.duration_min, extra, a.slug), 0);
 }
-function appointmentWindow(date, time, serviceMinutes, addons, overrideMinutes) {
-  const start = zonedTimeToUtc(date + "T" + time + ":00", zone);
-  if (!Number.isFinite(start.getTime()) || formatInTimeZone(start, zone, "yyyy-MM-dd HH:mm") !== date + " " + time) throw new Error("Invalid appointment date");
+function appointmentWindow(date, time2, serviceMinutes, addons, overrideMinutes) {
+  const start = zonedTimeToUtc(date + "T" + time2 + ":00", zone);
+  if (!Number.isFinite(start.getTime()) || formatInTimeZone(start, zone, "yyyy-MM-dd HH:mm") !== date + " " + time2) throw new Error("Invalid appointment date");
   const extra = isExtraStaffPeriod(date);
   let remaining = overrideMinutes ?? bookingWorkMinutes(date, serviceMinutes, addons);
   if (!Number.isInteger(remaining) || remaining < 0) throw new Error("Invalid appointment duration");
@@ -56,7 +56,7 @@ function appointmentWindow(date, time, serviceMinutes, addons, overrideMinutes) 
     return { preferredAt: start.toISOString(), occupiedUntil: start.toISOString(), durationMinutes: 0, capacity: extra ? 2 : 1 };
   }
   let day = date;
-  let minute = Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+  let minute = Number(time2.slice(0, 2)) * 60 + Number(time2.slice(3));
   for (let i = 0; i < 400; i++) {
     const weekday = parseISO(day).getDay();
     if (weekday !== 0) {
@@ -173,14 +173,14 @@ function splitVehicleName(name) {
   }
   return parts.length ? parts : [name.trim()].filter(Boolean);
 }
-function normalizeVehicles(vehicles, makeId) {
+function normalizeVehicles(vehicles, makeId2) {
   const result = [];
   const idMap = {};
   for (const vehicle of vehicles) {
     const names = splitVehicleName(vehicle.name);
     if (!names.length) continue;
     names.forEach((name, i) => {
-      const item = i === 0 ? { ...vehicle, name } : { id: makeId(), name, color: "", plate: "", notes: "" };
+      const item = i === 0 ? { ...vehicle, name } : { id: makeId2(), name, color: "", plate: "", notes: "" };
       const same = result.find((v) => key(v.name) === key(name) && ["color", "plate", "notes"].every((field) => {
         const a = v[field], b = item[field];
         return !a || !b || key(a) === key(b);
@@ -441,8 +441,8 @@ async function readWorkspace(db) {
   const coatingPresets = presets.map((p) => ({ id: p.id, name: p.name, longevityMonths: p.longevity_months })).sort((a, b) => a.name.localeCompare(b.name));
   return { data: { clients, bookings: result, catalog, coatings, coatingPresets, clientImportReviews, dismissedClientMatches }, employee };
 }
-function employeeProjection(data) {
-  const bookings = data.bookings.filter((b) => !b.hidden && b.assignedTo && b.status !== "Pending");
+function employeeProjection(data, employeeName) {
+  const bookings = data.bookings.filter((b) => !b.hidden && (b.status === "Pending" || b.status === "Confirmed" || b.status === "Completed" && !!employeeName && b.assignedTo === employeeName));
   const clients = bookings.map((b) => ({ id: "vehicle-" + b.id, name: "", email: "", phone: "", vehicle: b.vehicleName ?? data.clients.find((c) => c.id === b.clientId)?.vehicle ?? "Vehicle not set" }));
   return { catalog: [], clients, bookings: bookings.map((b) => ({
     id: b.id,
@@ -625,6 +625,7 @@ async function normalizeChanges(raw, db) {
   });
 }
 function validateEmployeeUpdate(previous, next) {
+  if (next.notifications !== previous.notifications || new Set(next.attendance.map((a) => a.id)).size !== next.attendance.length || new Set(next.corrections.map((r) => r.id)).size !== next.corrections.length) return false;
   const now = Date.now();
   const closeToNow = (value) => Math.abs(new Date(value).getTime() - now) < 12e4;
   const old = new Map(previous.attendance.map((a) => [a.id, a]));
@@ -686,11 +687,143 @@ async function changeDayBlock(db, date, blocked) {
 
 // server/entries/testing-workspace.ts
 import { randomUUID as randomUUID2 } from "node:crypto";
-import { formatInTimeZone as formatInTimeZone5 } from "date-fns-tz";
+import { formatInTimeZone as formatInTimeZone7 } from "date-fns-tz";
+
+// src/lib/testingEmployeeReview.ts
+import { formatInTimeZone as formatInTimeZone5, zonedTimeToUtc as zonedTimeToUtc5 } from "date-fns-tz";
+
+// src/lib/testingEmployeeData.ts
+import { subDays as subDays2 } from "date-fns";
+import { formatInTimeZone as formatInTimeZone4 } from "date-fns-tz";
+
+// src/lib/testingAdminData.ts
+import { addDays as addDays3, format as format3, startOfWeek, subDays } from "date-fns";
+
+// src/lib/testingEmployeeData.ts
+var skillOptions = ["Maintenance wash", "Exterior detailing", "Interior detailing", "Paint correction", "Ceramic coating", "Glass coating", "Wheel coating", "Leather care"];
+function defaultEmployeeProfile(id, name, email) {
+  return {
+    id,
+    name,
+    email,
+    title: "Detailing Technician",
+    status: "Active",
+    skills: [],
+    skillRequests: [],
+    workDays: [0, 1, 2, 3, 4],
+    startTime: "08:00",
+    endTime: "16:00"
+  };
+}
+var employeeZone = "Europe/Athens";
+
+// src/lib/testingEmployeeReview.ts
+function reviewCorrection(employee, id, status) {
+  const request = employee.corrections.find((r) => r.id === id && !r.status);
+  if (!request) throw new Error("Employee data changed");
+  let attendance = employee.attendance;
+  if (status === "Approved") {
+    const matches = attendance.filter((a) => formatInTimeZone5(new Date(a.clockIn), employeeZone, "yyyy-MM-dd") === request.date);
+    if (matches.length > 1 || matches.some((a) => !a.clockOut)) throw new Error("Resolve the active or multiple shifts before approving.");
+    const clockIn = zonedTimeToUtc5(request.date + "T" + request.clockIn, employeeZone).toISOString();
+    const clockOut = zonedTimeToUtc5(request.date + "T" + request.clockOut, employeeZone).toISOString();
+    if (clockOut <= clockIn) throw new Error("Invalid correction times");
+    const entry = { id: matches[0]?.id ?? request.id, clockIn, clockOut };
+    attendance = matches.length ? attendance.map((a) => a.id === entry.id ? entry : a) : [entry, ...attendance];
+  }
+  return { ...employee, attendance, corrections: employee.corrections.map((r) => r.id === id ? { ...r, status } : r) };
+}
+
+// server/testingEmployees.ts
+import { isDeepStrictEqual } from "node:util";
+import { z as z2 } from "zod";
+var time = z2.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+var profileUpdateSchema = z2.object({
+  name: z2.string().trim().min(1).max(100),
+  title: z2.string().trim().min(1).max(100),
+  status: z2.enum(["Active", "Inactive"]),
+  skills: z2.array(z2.string().trim().min(1).max(100)).max(50),
+  skillRequests: z2.array(z2.string().trim().min(1).max(100)).max(50),
+  workDays: z2.array(z2.number().int().min(0).max(6)).max(7).refine((a) => new Set(a).size === a.length),
+  startTime: time,
+  endTime: time
+}).refine((p) => p.endTime > p.startTime, "End time must be after start time.");
+var createEmployeeSchema = z2.object({
+  email: z2.string().trim().email().max(320),
+  password: z2.string().min(8).max(128),
+  name: z2.string().trim().min(1).max(100),
+  title: z2.string().trim().min(1).max(100)
+});
+function accountProfile(account) {
+  const name = String(account.app_metadata?.employee_name ?? account.user_metadata?.full_name ?? "Employee");
+  const profile = defaultEmployeeProfile(account.id, name, account.email ?? "");
+  if (account.app_metadata?.employee_name === "Haris") profile.skills = skillOptions.slice(0, 3);
+  return profile;
+}
+function attendanceKey(account) {
+  return account.app_metadata?.employee_name === "Haris" ? "Haris" : account.id;
+}
+async function readMeta(db, key2) {
+  const { data, error } = await db.from("testing_workspace_meta").select("payload").eq("kind", "employee").eq("entity_id", key2).maybeSingle();
+  if (error) throw error;
+  return data?.payload ?? null;
+}
+async function readEmployee(db, account) {
+  const [savedProfile, savedData] = await Promise.all([readMeta(db, "profile:" + account.id), readMeta(db, attendanceKey(account))]);
+  return {
+    profile: { ...accountProfile(account), ...savedProfile ?? {}, id: account.id, email: account.email ?? "" },
+    employee: savedData ?? emptyEmployee()
+  };
+}
+async function saveEmployeeMeta(db, key2, previous, next) {
+  const { data: current, error: readError } = await db.from("testing_workspace_meta").select("payload,updated_at").eq("kind", "employee").eq("entity_id", key2).maybeSingle();
+  if (readError) throw readError;
+  const stored = current?.payload ?? null;
+  if (!isDeepStrictEqual(stored, previous)) throw new Error("Employee data changed");
+  const updated = Math.max(Date.now(), current ? new Date(current.updated_at).getTime() + 1 : 0);
+  const row = { kind: "employee", entity_id: key2, payload: next, updated_at: new Date(updated).toISOString() };
+  if (stored === null) {
+    const { error } = await db.from("testing_workspace_meta").insert(row);
+    if (error?.code === "23505") throw new Error("Employee data changed");
+    if (error) throw error;
+  } else {
+    const { data, error } = await db.from("testing_workspace_meta").update(row).eq("kind", "employee").eq("entity_id", key2).eq("updated_at", current.updated_at).select("entity_id");
+    if (error) throw error;
+    if (!data?.length) throw new Error("Employee data changed");
+  }
+}
+async function listEmployees(db) {
+  const accounts = [];
+  for (let page = 1; ; page++) {
+    const { data, error } = await db.auth.admin.listUsers({ page, perPage: 1e3 });
+    if (error) throw error;
+    accounts.push(...data.users.filter((u) => u.app_metadata?.workspace_role === "employee"));
+    if (data.users.length < 1e3) break;
+  }
+  return Promise.all(accounts.map(async (account) => await readEmployee(db, account)));
+}
+async function employeeAccount(db, id) {
+  const { data, error } = await db.auth.admin.getUserById(id);
+  if (error || !data.user || data.user.app_metadata?.workspace_role !== "employee") throw new Error("Employee not found");
+  return data.user;
+}
+async function saveProfile(db, account, previousProfile, profile) {
+  const key2 = "profile:" + account.id;
+  const previous = await readMeta(db, key2);
+  const normalized = { ...accountProfile(account), ...previous ?? {}, id: account.id, email: account.email ?? "" };
+  if (!isDeepStrictEqual(normalized, previousProfile)) throw new Error("Employee data changed");
+  await saveEmployeeMeta(db, key2, previous, profile);
+}
+async function saveAttendance(db, account, previous, next) {
+  const key2 = attendanceKey(account);
+  const stored = await readMeta(db, key2);
+  if (!isDeepStrictEqual(stored ?? emptyEmployee(), previous)) throw new Error("Employee data changed");
+  await saveEmployeeMeta(db, key2, stored, next);
+}
 
 // server/testingNotifications.ts
 import { Resend } from "resend";
-import { formatInTimeZone as formatInTimeZone4, zonedTimeToUtc as zonedTimeToUtc5 } from "date-fns-tz";
+import { formatInTimeZone as formatInTimeZone6, zonedTimeToUtc as zonedTimeToUtc6 } from "date-fns-tz";
 
 // server/bookingEmail.ts
 function bookingConfirmationHtml(input) {
@@ -867,9 +1000,9 @@ async function notifyBooking(input) {
   const { RESEND_API_KEY, RESEND_FROM } = process.env;
   if (!RESEND_API_KEY || !RESEND_FROM) return false;
   const resend = new Resend(RESEND_API_KEY);
-  const at = zonedTimeToUtc5(input.date + "T" + input.time + ":00", "Europe/Athens");
-  const dateStr = formatInTimeZone4(at, "Europe/Athens", "EEEE, dd/MM/yyyy");
-  const timeStr = formatInTimeZone4(at, "Europe/Athens", "HH:mm");
+  const at = zonedTimeToUtc6(input.date + "T" + input.time + ":00", "Europe/Athens");
+  const dateStr = formatInTimeZone6(at, "Europe/Athens", "EEEE, dd/MM/yyyy");
+  const timeStr = formatInTimeZone6(at, "Europe/Athens", "HH:mm");
   const preferredHuman = dateStr + " " + timeStr;
   const recipient = isInternalBookingEmail(input.email) ? "" : input.email.trim();
   const addonsHtml = input.addons.length ? "<ul>" + input.addons.map((a) => "<li>" + escape(a) + "</li>").join("") + "</ul>" : "<em>None</em>";
@@ -923,8 +1056,14 @@ async function workspaceIdentity(req) {
   if (error || !data.user) return null;
   const role = data.user.app_metadata?.workspace_role;
   if (role === "admin") return { role: "admin", id: data.user.id };
-  if (role === "employee" && data.user.app_metadata?.employee_name === "Haris") {
-    return { role: "employee", id: data.user.id };
+  if (role === "employee") {
+    return {
+      role: "employee",
+      id: data.user.id,
+      email: data.user.email ?? "",
+      name: String(data.user.app_metadata?.employee_name ?? data.user.user_metadata?.full_name ?? "Employee"),
+      legacyHaris: data.user.app_metadata?.employee_name === "Haris"
+    };
   }
   return null;
 }
@@ -937,7 +1076,19 @@ async function handler(req, res) {
     const identity = await workspaceIdentity(req);
     if (!identity) return res.status(401).json({ error: "A workspace account is required." });
     const db = serverSupabase();
+    const self = identity.role === "employee" ? {
+      id: identity.id,
+      email: identity.email,
+      app_metadata: identity.legacyHaris ? { employee_name: "Haris" } : {},
+      user_metadata: { full_name: identity.name }
+    } : null;
+    const selfRecord = self ? await readEmployee(db, self) : null;
+    if (selfRecord?.profile.status === "Inactive") return res.status(403).json({ error: "Your employee workspace is inactive. Contact the owner." });
     if (req.method === "GET") {
+      if (req.query.view === "employees") {
+        if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
+        return res.status(200).json({ employees: await listEmployees(db) });
+      }
       if (req.query.view === "day-blocks") {
         if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
         return res.status(200).json({ dates: await listDayBlocks(db) });
@@ -947,14 +1098,53 @@ async function handler(req, res) {
         return res.status(200).json({ bookings: await readLegacyBookings(db) });
       }
       const snapshot = await readWorkspace(db);
-      return res.status(200).json({ ...snapshot, data: identity.role === "admin" ? snapshot.data : employeeProjection(snapshot.data), role: identity.role });
+      return res.status(200).json({ ...snapshot, ...selfRecord ?? {}, data: identity.role === "admin" ? snapshot.data : employeeProjection(snapshot.data, identity.role === "employee" && identity.legacyHaris ? "Haris" : selfRecord?.profile.name), role: identity.role });
+    }
+    if (req.body?.employeeManagement !== void 0) {
+      if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
+      const action = req.body.employeeManagement;
+      if (action?.action === "create") {
+        const input = createEmployeeSchema.parse(action);
+        const { data, error } = await db.auth.admin.createUser({
+          email: input.email,
+          password: input.password,
+          email_confirm: true,
+          app_metadata: { workspace_role: "employee" },
+          user_metadata: { full_name: input.name }
+        });
+        if (error || !data.user) return res.status(400).json({ error: "Could not create the employee account. Check whether the email is already in use." });
+        const profile = { ...defaultEmployeeProfile(data.user.id, input.name, data.user.email ?? ""), title: input.title };
+        await saveEmployeeMeta(db, "profile:" + data.user.id, null, profile);
+        return res.status(200).json({ ok: true });
+      }
+      if (action?.action === "profile") {
+        const parsed = z3.object({ id: z3.string().uuid(), previous: z3.unknown(), profile: profileUpdateSchema }).parse(action);
+        const account = await employeeAccount(db, parsed.id);
+        const profile = { ...parsed.profile, id: account.id, email: account.email ?? "" };
+        await saveProfile(db, account, parsed.previous, profile);
+      } else if (action?.action === "correction") {
+        const parsed = z3.object({ id: z3.string().uuid(), requestId: z3.string().min(1).max(100), status: z3.enum(["Approved", "Rejected"]) }).parse(action);
+        const account = await employeeAccount(db, parsed.id);
+        const record = await readEmployee(db, account);
+        await saveAttendance(db, account, record.employee, reviewCorrection(record.employee, parsed.requestId, parsed.status));
+      } else return res.status(400).json({ error: "Invalid employee action." });
+      return res.status(200).json({ ok: true });
+    }
+    if (req.body?.skillRequest !== void 0) {
+      if (!self || !selfRecord) return res.status(403).json({ error: "Employee access required." });
+      const skill = z3.enum(skillOptions).parse(req.body.skillRequest);
+      const profile = selfRecord.profile;
+      if (profile.skills.includes(skill) || profile.skillRequests.includes(skill))
+        return res.status(409).json({ error: "This skill is already approved or awaiting review." });
+      await saveProfile(db, self, profile, { ...profile, skillRequests: [...profile.skillRequests, skill] });
+      return res.status(200).json({ ok: true });
     }
     if (req.body?.coating !== void 0) {
       if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
-      const date = z2.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-      const id = z2.string().uuid();
+      const date = z3.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+      const id = z3.string().uuid();
       if (req.body.coating?.action === "set_next_due") {
-        const parsed2 = z2.object({ coating: z2.object({ action: z2.literal("set_next_due"), id, date }) }).strict().safeParse(req.body);
+        const parsed2 = z3.object({ coating: z3.object({ action: z3.literal("set_next_due"), id, date }) }).strict().safeParse(req.body);
         if (!parsed2.success) return res.status(400).json({ error: "Invalid maintenance date." });
         const { error: error2 } = await db.rpc("testing_set_coating_next_due", { p_id: parsed2.data.coating.id, p_due_on: parsed2.data.coating.date });
         if (error2?.message.includes("Coating not found")) return res.status(409).json({ error: "Coating changed. Refresh and try again." });
@@ -964,7 +1154,7 @@ async function handler(req, res) {
         return res.status(200).json({ ok: true });
       }
       if (["skip_maintenance", "undo_maintenance_skip"].includes(req.body.coating?.action)) {
-        const parsed2 = z2.object({ coating: z2.object({ action: z2.enum(["skip_maintenance", "undo_maintenance_skip"]), id, date }) }).strict().safeParse(req.body);
+        const parsed2 = z3.object({ coating: z3.object({ action: z3.enum(["skip_maintenance", "undo_maintenance_skip"]), id, date }) }).strict().safeParse(req.body);
         if (!parsed2.success) return res.status(400).json({ error: "Invalid maintenance suggestion." });
         const action = parsed2.data.coating;
         const { error: error2 } = await db.rpc("testing_change_coating_maintenance_skip", {
@@ -977,23 +1167,23 @@ async function handler(req, res) {
         if (error2) throw error2;
         return res.status(200).json({ ok: true });
       }
-      const coating = z2.discriminatedUnion("action", [
-        z2.object({
-          action: z2.enum(["create", "update"]),
+      const coating = z3.discriminatedUnion("action", [
+        z3.object({
+          action: z3.enum(["create", "update"]),
           id,
           clientId: id,
-          vehicleId: z2.string().min(1).max(100),
-          coatingType: z2.string().trim().min(1).max(100),
+          vehicleId: z3.string().min(1).max(100),
+          coatingType: z3.string().trim().min(1).max(100),
           appliedOn: date,
-          notes: z2.string().max(5e3),
-          productName: z2.string().trim().min(1).max(100).nullable().optional(),
-          longevityMinMonths: z2.number().int().min(1).max(1200).nullable().optional(),
-          longevityMaxMonths: z2.number().int().min(1).max(1200).nullable().optional()
+          notes: z3.string().max(5e3),
+          productName: z3.string().trim().min(1).max(100).nullable().optional(),
+          longevityMinMonths: z3.number().int().min(1).max(1200).nullable().optional(),
+          longevityMaxMonths: z3.number().int().min(1).max(1200).nullable().optional()
         }),
-        z2.object({ action: z2.literal("delete"), id }),
-        z2.object({ action: z2.enum(["contacted", "maintained"]), id, date })
+        z3.object({ action: z3.literal("delete"), id }),
+        z3.object({ action: z3.enum(["contacted", "maintained"]), id, date })
       ]);
-      const parsed = z2.object({ coating }).strict().safeParse(req.body);
+      const parsed = z3.object({ coating }).strict().safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: "Invalid coating details." });
       const { error } = await db.rpc("testing_change_vehicle_coating", { p_action: parsed.data.coating });
       if (error?.message.includes("Coating not found")) return res.status(409).json({ error: "Coating changed. Refresh and try again." });
@@ -1004,16 +1194,16 @@ async function handler(req, res) {
     }
     if (req.body?.coatingPreset !== void 0) {
       if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
-      const preset = z2.discriminatedUnion("action", [
-        z2.object({
-          action: z2.literal("save"),
-          id: z2.string().uuid(),
-          name: z2.string().trim().min(1).max(100),
-          longevityMonths: z2.number().int().min(1).max(1200)
+      const preset = z3.discriminatedUnion("action", [
+        z3.object({
+          action: z3.literal("save"),
+          id: z3.string().uuid(),
+          name: z3.string().trim().min(1).max(100),
+          longevityMonths: z3.number().int().min(1).max(1200)
         }),
-        z2.object({ action: z2.literal("delete"), id: z2.string().uuid() })
+        z3.object({ action: z3.literal("delete"), id: z3.string().uuid() })
       ]);
-      const parsed = z2.object({ coatingPreset: preset }).strict().safeParse(req.body);
+      const parsed = z3.object({ coatingPreset: preset }).strict().safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: "Enter a name and a valid longevity in months." });
       const p = parsed.data.coatingPreset;
       const { error } = p.action === "delete" ? await db.from("testing_coating_presets").delete().eq("id", p.id) : await db.from("testing_coating_presets").upsert({ id: p.id, name: p.name, longevity_months: p.longevityMonths, updated_at: (/* @__PURE__ */ new Date()).toISOString() });
@@ -1023,7 +1213,7 @@ async function handler(req, res) {
     }
     if (req.body?.dayBlock !== void 0) {
       if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });
-      const parsed = z2.object({ dayBlock: z2.object({ date: z2.string().regex(/^\d{4}-\d{2}-\d{2}$/), blocked: z2.boolean() }) }).strict().safeParse(req.body);
+      const parsed = z3.object({ dayBlock: z3.object({ date: z3.string().regex(/^\d{4}-\d{2}-\d{2}$/), blocked: z3.boolean() }) }).strict().safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: "Invalid date block." });
       try {
         await changeDayBlock(db, parsed.data.dayBlock.date, parsed.data.dayBlock.blocked);
@@ -1033,39 +1223,39 @@ async function handler(req, res) {
       }
       return res.status(200).json({ dates: await listDayBlocks(db) });
     }
-    const body = z2.object({
-      changes: z2.unknown().optional(),
+    const body = z3.object({
+      changes: z3.unknown().optional(),
       employee: employeeSchema.optional(),
       previousEmployee: employeeSchema.optional(),
-      mergeClients: z2.object({
-        target: z2.string().uuid(),
-        sources: z2.array(z2.string().uuid()).min(1).max(99).refine((ids) => new Set(ids).size === ids.length),
-        name: z2.string().trim().min(1).max(200),
-        email: z2.union([z2.string().trim().email().max(320), z2.literal("")]),
-        phone: z2.string().max(100)
+      mergeClients: z3.object({
+        target: z3.string().uuid(),
+        sources: z3.array(z3.string().uuid()).min(1).max(99).refine((ids) => new Set(ids).size === ids.length),
+        name: z3.string().trim().min(1).max(200),
+        email: z3.union([z3.string().trim().email().max(320), z3.literal("")]),
+        phone: z3.string().max(100)
       }).optional(),
-      deleteVehicle: z2.object({ clientId: z2.string().uuid(), vehicleId: z2.string().min(1).max(100) }).optional(),
-      mergeVehicles: z2.object({
-        clientId: z2.string().uuid(),
-        vehicleIds: z2.array(z2.string().min(1).max(100)).min(2).max(100),
-        name: z2.string().trim().min(1).max(200)
+      deleteVehicle: z3.object({ clientId: z3.string().uuid(), vehicleId: z3.string().min(1).max(100) }).optional(),
+      mergeVehicles: z3.object({
+        clientId: z3.string().uuid(),
+        vehicleIds: z3.array(z3.string().min(1).max(100)).min(2).max(100),
+        name: z3.string().trim().min(1).max(200)
       }).optional(),
-      review: z2.object({ action: z2.enum(["merge", "dismiss", "resolve_import", "keep_import_separate"]), source: z2.string().uuid(), target: z2.string().uuid() }).optional(),
-      clientArchive: z2.object({ action: z2.enum(["restore", "restore_all", "promote_reentry"]), id: z2.string().uuid().optional() }).optional(),
-      deleteCompleted: z2.string().uuid().optional(),
-      visibility: z2.object({ action: z2.enum(["restore", "restore_all"]), id: z2.string().uuid().optional() }).optional(),
-      quickEntry: z2.object({
-        id: z2.string().uuid(),
-        name: z2.string().trim().min(1).max(200),
-        vehicle: z2.string().trim().min(1).max(200),
-        phone: z2.string().trim().max(100),
-        email: z2.union([z2.string().email().max(320), z2.literal("")]),
-        date: z2.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-        price: z2.number().finite().nonnegative(),
-        tip: z2.number().finite().nonnegative(),
-        service: z2.string().trim().max(200),
-        serviceId: z2.string().uuid().optional(),
-        reentry: z2.boolean().optional()
+      review: z3.object({ action: z3.enum(["merge", "dismiss", "resolve_import", "keep_import_separate"]), source: z3.string().uuid(), target: z3.string().uuid() }).optional(),
+      clientArchive: z3.object({ action: z3.enum(["restore", "restore_all", "promote_reentry"]), id: z3.string().uuid().optional() }).optional(),
+      deleteCompleted: z3.string().uuid().optional(),
+      visibility: z3.object({ action: z3.enum(["restore", "restore_all"]), id: z3.string().uuid().optional() }).optional(),
+      quickEntry: z3.object({
+        id: z3.string().uuid(),
+        name: z3.string().trim().min(1).max(200),
+        vehicle: z3.string().trim().min(1).max(200),
+        phone: z3.string().trim().max(100),
+        email: z3.union([z3.string().email().max(320), z3.literal("")]),
+        date: z3.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        price: z3.number().finite().nonnegative(),
+        tip: z3.number().finite().nonnegative(),
+        service: z3.string().trim().max(200),
+        serviceId: z3.string().uuid().optional(),
+        reentry: z3.boolean().optional()
       }).optional()
     }).parse(req.body);
     if ([body.review, body.visibility, body.quickEntry, body.clientArchive, body.deleteCompleted, body.mergeClients, body.mergeVehicles, body.deleteVehicle, body.changes, body.employee].filter((v) => v !== void 0).length !== 1)
@@ -1133,7 +1323,7 @@ async function handler(req, res) {
         if (error) throw error;
       } else if (body.quickEntry) {
         const v = body.quickEntry;
-        if (v.date > formatInTimeZone5(/* @__PURE__ */ new Date(), "Europe/Athens", "yyyy-MM-dd")) return res.status(400).json({ error: "Completed dates cannot be in the future." });
+        if (v.date > formatInTimeZone7(/* @__PURE__ */ new Date(), "Europe/Athens", "yyyy-MM-dd")) return res.status(400).json({ error: "Completed dates cannot be in the future." });
         const hasContact = !!v.email.trim() || /\d/.test(v.phone);
         let existingByName = false;
         if (!hasContact) {
@@ -1204,7 +1394,7 @@ async function handler(req, res) {
       const recipients = /* @__PURE__ */ new Map();
       for (const change of Array.isArray(body.changes) ? body.changes : []) {
         if (change?.kind !== "booking" || change?.op !== "create" || !change?.value?.notificationEmail) continue;
-        const address = z2.string().email().max(320).safeParse(change.value.notificationEmail);
+        const address = z3.string().email().max(320).safeParse(change.value.notificationEmail);
         if (!address.success) return res.status(400).json({ error: "Invalid notification email." });
         recipients.set(change.id, address.data.trim().toLowerCase());
       }
@@ -1255,8 +1445,16 @@ async function handler(req, res) {
       const previous = body.previousEmployee;
       if (identity.role === "employee" && !validateEmployeeUpdate(previous, body.employee))
         return res.status(403).json({ error: "This attendance change is not allowed." });
-      const { error } = await db.rpc("testing_workspace_save_employee", { p_previous: previous, p_next: body.employee });
-      if (error) throw error;
+      if (self) {
+        const next = body.employee;
+        const prior = new Map(previous.attendance.map((a) => [a.id, a]));
+        const stamp = (/* @__PURE__ */ new Date()).toISOString();
+        const attendance = next.attendance.map((a) => !prior.has(a.id) ? { ...a, clockIn: stamp } : !prior.get(a.id)?.clockOut && a.clockOut ? { ...a, clockOut: stamp } : a);
+        await saveAttendance(db, self, previous, { ...next, attendance });
+      } else {
+        const { error } = await db.rpc("testing_workspace_save_employee", { p_previous: previous, p_next: body.employee });
+        if (error) throw error;
+      }
     }
     return res.status(200).json({ ok: true });
   } catch (error) {
@@ -1265,9 +1463,11 @@ async function handler(req, res) {
     if (message.includes("Vehicle has coating records")) return res.status(409).json({ error: "Move or remove this vehicle\u2019s coating records before deleting it." });
     if (message.includes("Contact belongs to another client")) return res.status(409).json({ error: "This contact belongs to another client. Use Merge clients to combine their records." });
     if (message.includes("Visit coating")) return res.status(400).json({ error: "Choose a linked client and vehicle for the coating, and check the completed visit date." });
+    if (message.includes("Employee not found")) return res.status(404).json({ error: "Employee not found." });
+    if (message.includes("Resolve the active or multiple shifts")) return res.status(409).json({ error: message });
     if (message.includes("Employee data changed")) return res.status(409).json({ error: "Attendance changed elsewhere. The workspace has been refreshed." });
     if (message.includes("no longer available") || message.includes("studio block")) return res.status(409).json({ error: "That appointment time is no longer available." });
-    if (error instanceof z2.ZodError || message.startsWith("Invalid")) return res.status(400).json({ error: "Invalid workspace data." });
+    if (error instanceof z3.ZodError || message.startsWith("Invalid")) return res.status(400).json({ error: "Invalid workspace data." });
     console.error("Testing workspace request failed", message);
     return res.status(500).json({ error: "Could not save or load workspace data." });
   }

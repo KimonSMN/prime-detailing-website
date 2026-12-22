@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { testingAuth, workspaceRequest } from "@/lib/testingBackend";
 import { type AdminData, type ChangeCoating, type ChangeCoatingPreset, type QuickCompletedEntry, type BookingVisibilityAction, type ClientArchiveAction } from "@/lib/testingAdminData";
-import { type EmployeeData } from "@/lib/testingEmployeeData";
-import { BarChart3, CalendarDays, Layers, LogOut, PlusCircle, ShieldCheck, Users } from "lucide-react";
+import { type EmployeeData, type EmployeeProfile } from "@/lib/testingEmployeeData";
+import { BarChart3, CalendarDays, Layers, LogOut, PlusCircle, ShieldCheck, Users, UserRoundCog } from "lucide-react";
 import { Helmet } from "react-helmet-async";
 import { loadAdminData, saveAdminData } from "@/lib/testingAdminData";
 import { AdminBookingFlow } from "@/components/testing-admin/AdminBookingFlow";
@@ -10,7 +10,7 @@ import { BookingsView, CatalogView, ClientsView, Dashboard } from "@/components/
 import { control, Field, panel, primary } from "@/components/testing-admin/AdminUI";
 import EmployeeWorkspace from "@/components/testing-admin/EmployeeWorkspace";
 import DayBlocksView from "@/components/testing-admin/DayBlocksView";
-import { AdminTimeCorrections } from "@/components/testing-admin/AdminTimeCorrections";
+import EmployeeManagement from "@/components/testing-admin/EmployeeManagement";
 import { verifyHarisPassword } from "@/lib/testingEmployeeData";
 import { type ClientReviewAction } from "@/components/testing-admin/ClientReviewQueue";
 import type { VehicleDelete, VehicleMerge } from "@/lib/vehicleNames";
@@ -21,11 +21,12 @@ import { useCoatingToday } from "@/components/testing-admin/useCoatingToday";
 import { addDays, format, parseISO } from "date-fns";
 import { MobileNavigation } from "@/components/testing-admin/MobileNavigation";
 
-type Section = "dashboard" | "bookings" | "clients" | "coatings" | "catalog" | "blocks" | "new";
+type Section = "dashboard" | "bookings" | "clients" | "coatings" | "catalog" | "blocks" | "new" | "employees";
 const navigation = [
   { id: "dashboard", label: "Dashboard", icon: BarChart3 },
   { id: "bookings", label: "Bookings & Revenue Hub", icon: CalendarDays },
   { id: "clients", label: "Clients", icon: Users },
+  { id: "employees", label: "Employees", icon: UserRoundCog },
   { id: "coatings", label: "Coating Maintenance", icon: ShieldCheck },
   { id: "catalog", label: "Catalog & Services", icon: Layers },
   { id: "blocks", label: "Blocked Dates", icon: CalendarDays },
@@ -89,9 +90,10 @@ function DemoWorkspace() {
 
 type DataSetter = React.Dispatch<React.SetStateAction<AdminData>>;
 type EmployeeSetter = React.Dispatch<React.SetStateAction<EmployeeData>>;
-function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onChangePassword, onReview, onQuickEntry, onVisibility, onClientArchive, onDeleteCompleted, onMergeClients, onMergeVehicles, onDeleteVehicle, onChangeCoating, onChangePreset }: {
+function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onChangePassword, profile, onSkillRequest, onReview, onQuickEntry, onVisibility, onClientArchive, onDeleteCompleted, onMergeClients, onMergeVehicles, onDeleteVehicle, onChangeCoating, onChangePreset }: {
   role: Role; data: AdminData; setData: DataSetter; logout: () => void;
   employee?: EmployeeData; setEmployee?: EmployeeSetter; onChangePassword?: (current: string, next: string) => Promise<boolean>;
+  profile?: EmployeeProfile; onSkillRequest?: (skill: string) => Promise<void>;
   onReview?: (action: ClientReviewAction, source: string, target: string) => Promise<void>;
   onQuickEntry?: (entry: QuickCompletedEntry) => Promise<void>;
   onVisibility?: (action: BookingVisibilityAction) => Promise<void>;
@@ -112,7 +114,7 @@ function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onC
     setSection(next);
     window.scrollTo({ top: 0, behavior: "instant" });
   }
-  return role === "employee" ? <EmployeeWorkspace data={data} onLogout={logout} employee={employee} setEmployee={setEmployee} onChangePassword={onChangePassword} /> : <div className="min-h-dvh lg:flex">
+  return role === "employee" ? <EmployeeWorkspace data={data} onLogout={logout} employee={employee} setEmployee={setEmployee} onChangePassword={onChangePassword} profile={profile} onSkillRequest={onSkillRequest} /> : <div className="min-h-dvh lg:flex">
       <MobileNavigation items={navigation.map(({ id, label, icon: Icon }) => ({ id, label, icon: <Icon size={18} />, badge: id === "coatings" && coatingDue > 0 ? <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-xs text-black">{coatingDue}</span> : undefined }))} current={section} onNavigate={navigate}
         footer={<button onClick={logout} className="inline-flex min-h-11 items-center gap-2 text-sm text-[#ccc]"><LogOut size={17} /> Sign out</button>} />
       <aside className="hidden border-b border-[#303030] bg-[#111212] p-4 lg:sticky lg:top-0 lg:flex lg:h-dvh lg:w-60 lg:shrink-0 lg:flex-col lg:border-b-0 lg:border-r lg:p-5">
@@ -137,8 +139,9 @@ function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onC
           {coatingDue > 0 && <button onClick={() => navigate("coatings")} className={panel + " mt-6 flex w-full max-w-xl items-center gap-3 p-4 text-left hover:bg-[#262626]"}>
             <ShieldCheck className="text-amber-300" size={22} /><span><span className="block font-semibold">Coating maintenance</span>
               <span className="text-sm text-[#bbb]">{coatingDue} vehicle{coatingDue === 1 ? "" : "s"} with maintenance or reapplication due within 30 days</span></span></button>}
-          <AdminTimeCorrections employee={employee} setEmployee={setEmployee} /></>}
+          <button onClick={() => navigate("employees")} className={panel + " mt-5 p-4 text-left text-sm hover:bg-[#262626]"}>Manage employees and time corrections</button></>}
         {section === "bookings" && <BookingsView data={data} setData={setData} onNew={() => navigate("new")} onQuickEntry={onQuickEntry} onVisibility={onVisibility} onDeleteCompleted={onDeleteCompleted} />}
+        {section === "employees" && <EmployeeManagement connected={Boolean(employee)} legacyEmployee={employee} setLegacyEmployee={setEmployee} />}
         {section === "clients" && <ClientsView data={data} setData={setData} onClientArchive={onClientArchive} onDeleteCompleted={onDeleteCompleted} onMergeClients={onMergeClients} onMergeVehicles={onMergeVehicles} onDeleteVehicle={onDeleteVehicle} onChangeCoating={changeCoating} />}
         {section === "coatings" && <CoatingsView data={data} onChange={changeCoating} onChangePreset={onChangePreset} />}
         {section === "blocks" && <DayBlocksView />}
@@ -148,7 +151,7 @@ function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onC
     </div>;
 }
 
-type Snapshot = { role: Role; data: AdminData; employee: EmployeeData };
+type Snapshot = { role: Role; data: AdminData; employee: EmployeeData; profile?: EmployeeProfile };
 type Change = { kind: "client" | "booking" | "catalog"; op: "create" | "update" | "delete"; id: string; value: unknown };
 function changesBetween(before: AdminData, after: AdminData): Change[] {
   const changes: Change[] = [];
@@ -207,7 +210,12 @@ function ConnectedWorkspace() {
       try {
         const value = await workspaceRequest<Snapshot>();
         if (active && !busy.current && revision.current === version) accept(value);
-      } catch { /* Connection errors are shown on the next save or sign-in. */ }
+      } catch (e) {
+        if (active && e instanceof Error && e.message.includes("employee workspace is inactive")) {
+          await testingAuth().auth.signOut();
+          accept(null); setError(e.message);
+        }
+      }
     }
     const timer = window.setInterval(refresh, 60000);
     window.addEventListener("focus", refresh);
@@ -233,6 +241,7 @@ function ConnectedWorkspace() {
     busy.current = true; revision.current++; setSaving(true); setError(""); accept(next);
     try {
       const result = await workspaceRequest<{ emailSent?: boolean }>(body);
+      if (typeof body === "object" && body !== null && "employee" in body) await load();
       if (result.emailSent === false) setError("Changes were saved, but confirmation emails could not be sent. Check the email configuration.");
       if (typeof body === "object" && body !== null && "changes" in body &&
         (body.changes as Change[]).some((c) => c.kind === "client" ||
@@ -271,6 +280,12 @@ function ConnectedWorkspace() {
     try { await workspaceRequest(body); await load(); }
     finally { busy.current = false; setSaving(false); }
   }
+  async function requestSkill(skill: string) {
+    if (busy.current) throw new Error("Please wait for the current save to finish.");
+    busy.current = true; revision.current++; setSaving(true);
+    try { await workspaceRequest({ skillRequest: skill }); await load(); }
+    finally { busy.current = false; setSaving(false); }
+  }
   async function changePassword(currentPassword: string, next: string) {
     try {
       const auth = testingAuth();
@@ -278,8 +293,10 @@ function ConnectedWorkspace() {
       if (!data.user?.email) return false;
       const { error: signInError } = await auth.auth.signInWithPassword({ email: data.user.email, password: currentPassword });
       if (signInError) return false;
-      return !(await auth.auth.updateUser({ password: next })).error;
-    } catch { return false; }
+      const { error } = await auth.auth.updateUser({ password: next });
+      if (error) throw new Error(error.message);
+      return true;
+    } catch (e) { throw e instanceof Error ? e : new Error("Could not change your password."); }
   }
   return <div className="testing-workspace min-h-dvh bg-[#111212] text-[#f5f5f5]">
     <Helmet><title>Testing Admin | Prime Detailing</title><meta name="robots" content="noindex,nofollow" /></Helmet>
@@ -294,7 +311,7 @@ function ConnectedWorkspace() {
         onDeleteVehicle={(clientId, vehicleId) => archiveRequest({ deleteVehicle: { clientId, vehicleId } })}
         onChangeCoating={(coating) => archiveRequest({ coating })}
         onChangePreset={(coatingPreset) => archiveRequest({ coatingPreset })}
-        employee={snapshot.employee} setEmployee={setEmployee} onChangePassword={changePassword} /></div>
+        employee={snapshot.employee} setEmployee={setEmployee} onChangePassword={changePassword} profile={snapshot.profile} onSkillRequest={requestSkill} /></div>
     </> : <main className="flex min-h-dvh items-center justify-center px-5 py-10"><div className={panel + " w-full max-w-sm p-7 sm:p-9"}>
       <p className="text-sm text-[#aaa]">Prime Detailing</p><h1 className="mt-2 text-3xl font-semibold">Workspace login</h1>
       <form onSubmit={login} className="mt-7 space-y-4">

@@ -1,8 +1,27 @@
-import { format, subDays } from "date-fns";
+import { subDays } from "date-fns";
+import { formatInTimeZone } from "date-fns-tz";
 import { dateKey, makeId } from "./testingAdminData";
 
 export type AttendanceEntry = { id: string; clockIn: string; clockOut: string | null };
 export type CorrectionRequest = { id: string; date: string; clockIn: string; clockOut: string; reason: string; status?: "Approved" | "Rejected" };
+export type EmployeeProfile = {
+  id: string;
+  name: string;
+  email: string;
+  title: string;
+  status: "Active" | "Inactive";
+  skills: string[];
+  skillRequests: string[];
+  workDays: number[];
+  startTime: string;
+  endTime: string;
+};
+export const skillOptions = ["Maintenance wash", "Exterior detailing", "Interior detailing", "Paint correction", "Ceramic coating", "Glass coating", "Wheel coating", "Leather care"];
+export const weekDays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+export function defaultEmployeeProfile(id: string, name: string, email: string): EmployeeProfile {
+  return { id, name, email, title: "Detailing Technician", status: "Active", skills: [], skillRequests: [],
+    workDays: [0, 1, 2, 3, 4], startTime: "08:00", endTime: "16:00" };
+}
 export type EmployeeData = {
   attendance: AttendanceEntry[];
   corrections: CorrectionRequest[];
@@ -47,7 +66,11 @@ export function durationMinutes(entry: AttendanceEntry, now: number) {
 export function durationLabel(minutes: number) {
   return Math.floor(minutes / 60) + "h" + (minutes % 60 ? " " + minutes % 60 + "m" : "");
 }
-export function clockLabel(iso: string) { return format(new Date(iso), "HH:mm"); }
+export const employeeZone = "Europe/Athens";
+export function employeeDate(value: Date | string, pattern = "yyyy-MM-dd") {
+  return formatInTimeZone(new Date(value), employeeZone, pattern);
+}
+export function clockLabel(iso: string) { return employeeDate(iso, "HH:mm"); }
 
 async function passwordHash(password: string) {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(password));

@@ -13,8 +13,14 @@ async function workspaceIdentity(req) {
   if (error || !data.user) return null;
   const role = data.user.app_metadata?.workspace_role;
   if (role === "admin") return { role: "admin", id: data.user.id };
-  if (role === "employee" && data.user.app_metadata?.employee_name === "Haris") {
-    return { role: "employee", id: data.user.id };
+  if (role === "employee") {
+    return {
+      role: "employee",
+      id: data.user.id,
+      email: data.user.email ?? "",
+      name: String(data.user.app_metadata?.employee_name ?? data.user.user_metadata?.full_name ?? "Employee"),
+      legacyHaris: data.user.app_metadata?.employee_name === "Haris"
+    };
   }
   return null;
 }

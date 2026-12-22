@@ -55,10 +55,10 @@ function ScheduleTable({ data }: { data: AdminData }) {
     </article>)}</div>
     {!jobs.length && <div className="sm:hidden"><Empty>No appointments scheduled today.</Empty></div>}
     <div className="hidden sm:block"><table className="w-full text-left text-sm">
-      <thead><tr className="text-xs uppercase text-[#aaa]">{["Time", "Client", "Vehicle", "Service", "Assigned to", "Status"].map((s) => <th key={s} className="pb-2 font-normal">{s}</th>)}</tr></thead>
+      <thead><tr className="text-xs uppercase text-[#aaa]">{["Time", "Client", "Vehicle", "Service", "Status"].map((s) => <th key={s} className="pb-2 font-normal">{s}</th>)}</tr></thead>
       <tbody>{jobs.map((b) => <tr key={b.id} className="border-t border-[#303030]">
         <td className="py-3">{b.time}</td><td>{clientName(data, b)}</td><td>{vehicle(data, b)}</td>
-        <td>{b.service}</td><td>{b.assignedTo === "Haris" ? "Haris" : b.assignedTo ?? "Unassigned"}</td>
+        <td>{b.service}</td>
         <td className={statusColor(workStatus(b))}>{b.status}</td>
       </tr>)}</tbody>
     </table>{!jobs.length && <Empty>No appointments scheduled today.</Empty>}</div>
@@ -94,7 +94,7 @@ function WeeklySchedule({ data }: { data: AdminData }) {
           {data.bookings.filter(b => b.date === dateKey(days[dayIndex]) && (b.status === "Pending" || b.status === "Confirmed"))
             .sort((a, b) => a.time.localeCompare(b.time)).map(b => <article key={b.id} className="py-3 text-sm">
               <div className="flex justify-between gap-2"><strong>{vehicle(data, b)}</strong><span>{b.time}</span></div>
-              <p className="mt-1 text-[#aaa]">{b.service} · {b.status} · {b.assignedTo ?? "Unassigned"}</p>
+              <p className="mt-1 text-[#aaa]">{b.service} · {b.status}</p>
             </article>)}
           {!data.bookings.some(b => b.date === dateKey(days[dayIndex]) && (b.status === "Pending" || b.status === "Confirmed")) && <Empty>No assignments for this day.</Empty>}
         </div>

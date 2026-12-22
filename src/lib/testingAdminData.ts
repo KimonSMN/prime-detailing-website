@@ -69,6 +69,7 @@ export type AdminBooking = {
   service: string;
   serviceId?: string;
   addons: string[];
+  addonNames?: string[];
   date: string;
   time: string;
   price: number;

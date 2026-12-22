@@ -6,7 +6,7 @@ import { type AdminData, type AdminBooking, type WorkStatus, dateKey, makeId } f
 import { type EmployeeData, type EmployeeProfile, defaultEmployeeProfile, employeeDate, employeeZone, skillOptions, weekDays, changeHarisPassword, clockLabel, durationLabel, durationMinutes, loadEmployeeData, saveEmployeeData } from "@/lib/testingEmployeeData";
 import { control, Empty, Field, heading, Modal, panel, primary, secondary } from "./AdminUI";
 import { MobileNavigation } from "./MobileNavigation";
-import { activeAppointments, layoutAppointments, scheduleBounds } from "@/lib/employeeSchedule";
+import { activeAppointments, appointmentDuration, layoutAppointments, scheduleBounds } from "@/lib/employeeSchedule";
 
 type EmployeeSection = "dashboard" | "schedule" | "attendance" | "profile";
 const nav = [
@@ -17,6 +17,10 @@ const nav = [
 const workStatus = (b: AdminBooking): WorkStatus => b.status === "Completed" ? "Completed" : b.workStatus ?? "Scheduled";
 const vehicle = (data: AdminData, b: AdminBooking) => data.clients.find((c) => c.id === b.clientId)?.vehicle || "Vehicle not set";
 const clientName = (data: AdminData, b: AdminBooking) => data.clients.find(c => c.id === b.clientId)?.name || b.clientName || "Client";
+const addonNames = (data: AdminData, b: AdminBooking) => {
+  const names = b.addonNames ?? b.addonDetails?.map(a => a.name) ?? b.addons.map(id => data.catalog.find(a => a.id === id)?.name).filter((name): name is string => !!name);
+  return names.join(", ") || "—";
+};
 const timeText = (date: Date) => format(date, "HH:mm:ss");
 const statusColor = (status: WorkStatus) => status === "Completed" ? "text-green-400" : status === "In progress" ? "text-amber-400" : "text-[#aaa]";
 
@@ -51,14 +55,16 @@ function ScheduleTable({ data }: { data: AdminData }) {
     <div className="divide-y divide-[#303030] sm:hidden">{jobs.map(b => <article key={b.id} className="py-3 text-sm">
       <div className="flex justify-between gap-2"><strong>{clientName(data, b)}</strong><span>{b.time}</span></div>
       <p className="mt-1 text-[#aaa]">{vehicle(data, b)} · {b.service}</p>
+      <p className="mt-1 text-[#aaa]">Add-ons · {addonNames(data, b)}</p>
+      <p className="mt-1 text-[#aaa]">Duration · {appointmentDuration(b)}</p>
       <p className={statusColor(workStatus(b))}>{b.status}</p>
     </article>)}</div>
     {!jobs.length && <div className="sm:hidden"><Empty>No appointments scheduled today.</Empty></div>}
     <div className="hidden sm:block"><table className="w-full text-left text-sm">
-      <thead><tr className="text-xs uppercase text-[#aaa]">{["Time", "Client", "Vehicle", "Service", "Status"].map((s) => <th key={s} className="pb-2 font-normal">{s}</th>)}</tr></thead>
+      <thead><tr className="text-xs uppercase text-[#aaa]">{["Time", "Client", "Vehicle", "Service", "Add-ons", "Duration", "Status"].map((s) => <th key={s} className="pb-2 font-normal">{s}</th>)}</tr></thead>
       <tbody>{jobs.map((b) => <tr key={b.id} className="border-t border-[#303030]">
         <td className="py-3">{b.time}</td><td>{clientName(data, b)}</td><td>{vehicle(data, b)}</td>
-        <td>{b.service}</td>
+        <td>{b.service}</td><td>{addonNames(data, b)}</td><td>{appointmentDuration(b)}</td>
         <td className={statusColor(workStatus(b))}>{b.status}</td>
       </tr>)}</tbody>
     </table>{!jobs.length && <Empty>No appointments scheduled today.</Empty>}</div>

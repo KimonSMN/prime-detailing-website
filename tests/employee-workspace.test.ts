@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { employeeProjection, emptyEmployee, validateEmployeeUpdate } from "../server/testingWorkspace";
 import { accountProfile, attendanceKey, profileUpdateSchema } from "../server/testingEmployees";
 import { reviewCorrection } from "../src/lib/testingEmployeeReview";
-import { activeAppointments, layoutAppointments, scheduleBounds } from "../src/lib/employeeSchedule";
+import { activeAppointments, appointmentDuration, layoutAppointments, scheduleBounds } from "../src/lib/employeeSchedule";
 import type { AdminBooking, AdminData } from "../src/lib/testingAdminData";
 
 const booking = (id: string, time: string, status: AdminBooking["status"], extra: Partial<AdminBooking> = {}): AdminBooking => ({
@@ -12,7 +12,7 @@ const booking = (id: string, time: string, status: AdminBooking["status"], extra
 });
 test("employee schedule includes unassigned pending and confirmed appointments without customer details", () => {
   const data = { clients: [{ id: "client", name: "Private", email: "private@example.com", phone: "123", vehicle: "VW" }],
-    catalog: [], bookings: [booking("a", "13:00", "Pending"), booking("b", "14:00", "Confirmed"),
+    catalog: [], bookings: [booking("a", "13:00", "Pending", { addonDetails: [{ id: "x", name: "Spray Sealant", price: 30 }] }), booking("b", "14:00", "Confirmed"),
       booking("c", "10:00", "Completed", { assignedTo: "Haris" }),
       booking("d", "11:00", "Completed", { assignedTo: "John" }), booking("e", "15:00", "Confirmed", { hidden: true }),
       booking("f", "12:00", "Completed", { date: "2026-12-21", assignedTo: "Haris" }),
@@ -24,6 +24,8 @@ test("employee schedule includes unassigned pending and confirmed appointments w
   assert.equal(projected.clients[3].name, "Private");
   assert.equal(projected.clients[4].name, "");
   assert.ok(projected.bookings.every(b => !b.notes));
+  assert.deepEqual(projected.bookings[0].addonNames, ["Spray Sealant"]);
+  assert.equal(projected.bookings[0].addonDetails, undefined);
 });
 test("overlapping appointments have separate lanes and bounds include late jobs", () => {
   const bookings = [booking("a", "13:00", "Pending"), booking("b", "13:30", "Confirmed"), booking("c", "21:00", "Confirmed")];
@@ -97,4 +99,11 @@ test("employees cannot access owner management or approve corrections", async ()
     if (oldUrl === undefined) delete process.env.SUPABASE_URL; else process.env.SUPABASE_URL = oldUrl;
     if (oldKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY; else process.env.SUPABASE_SERVICE_ROLE_KEY = oldKey;
   }
+});
+
+test("schedule durations show hours and remaining minutes", () => {
+  assert.equal(appointmentDuration(booking("a", "08:00", "Confirmed", { estimatedMinutes: 120 })), "2 hours");
+  assert.equal(appointmentDuration(booking("b", "08:00", "Pending", { estimatedMinutes: 90 })), "1 hour 30 minutes");
+  assert.equal(appointmentDuration(booking("c", "08:00", "Pending", { estimatedMinutes: 45 })), "45 minutes");
+  assert.equal(appointmentDuration(booking("d", "08:00", "Pending", { estimatedMinutes: undefined, duration: "Custom" })), "Custom");
 });

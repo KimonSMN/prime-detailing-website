@@ -40,3 +40,14 @@ export function layoutAppointments(bookings: AdminBooking[]) {
   finish();
   return result;
 }
+
+export function appointmentDuration(booking: AdminBooking) {
+  const minutes = booking.estimatedMinutes;
+  if (!minutes || minutes < 1) return booking.duration || "—";
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  const parts = [];
+  if (hours) parts.push(hours + (hours === 1 ? " hour" : " hours"));
+  if (remainder) parts.push(remainder + (remainder === 1 ? " minute" : " minutes"));
+  return parts.join(" ");
+}

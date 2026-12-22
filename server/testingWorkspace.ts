@@ -178,7 +178,9 @@ export function employeeProjection(data: AdminData, employeeName?: string, today
       email: "", phone: "", vehicle: b.vehicleName ?? client?.vehicle ?? "Vehicle not set" };
   });
   return { catalog: [], clients, bookings: bookings.map((b) => ({
-    id: b.id, clientId: "vehicle-" + b.id, service: b.service, addons: [], date: b.date, time: b.time,
+    id: b.id, clientId: "vehicle-" + b.id, service: b.service, addons: [],
+    addonNames: b.addonDetails?.map(a => a.name) ?? b.addons.map(id => data.catalog.find(a => a.id === id)?.name).filter((name): name is string => !!name),
+    date: b.date, time: b.time,
     price: 0, duration: b.duration, status: b.status, receipt: false, notes: "", assignedTo: b.assignedTo,
     workStatus: b.workStatus, estimatedMinutes: b.estimatedMinutes,
   })) };

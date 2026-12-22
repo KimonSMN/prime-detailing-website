@@ -459,6 +459,7 @@ function employeeProjection(data, employeeName, today = formatInTimeZone2(/* @__
     clientId: "vehicle-" + b.id,
     service: b.service,
     addons: [],
+    addonNames: b.addonDetails?.map((a) => a.name) ?? b.addons.map((id) => data.catalog.find((a) => a.id === id)?.name).filter((name) => !!name),
     date: b.date,
     time: b.time,
     price: 0,

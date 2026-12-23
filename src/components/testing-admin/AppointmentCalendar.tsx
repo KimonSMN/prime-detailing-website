@@ -67,10 +67,6 @@ export function AppointmentCalendar({ bookings, data, selectedDate, onSelectDate
         </button>;
       })}
     </div>
-    {employeeBlockedDates !== undefined && <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#aaa]">
-      <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-sm border border-red-500/60 bg-red-500/20" />Blocked</span>
-      <span className="flex items-center gap-1.5"><span className="text-[#888]">123</span>Sunday / past dates</span>
-    </div>}
     <div className="mt-3 flex flex-wrap gap-2">
       <button className={secondary + " px-2 py-1 text-xs"} onClick={() => { setMonth(today.slice(0, 7)); onSelectDate(today); }}>Today</button>
       {selectedDate && <button className={secondary + " px-2 py-1 text-xs"} onClick={() => onSelectDate(null)}>Show all dates</button>}

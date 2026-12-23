@@ -53,22 +53,13 @@ function ScheduleTable({ data }: { data: AdminData }) {
     (b.status === "Pending" || b.status === "Confirmed" || b.status === "Completed")).sort((a, b) => a.time.localeCompare(b.time));
   return <section className={panel + " mt-5 overflow-hidden p-4 sm:p-5"}>
     <h2 className="mb-3 font-semibold">Today’s studio schedule</h2>
-    <div className="divide-y divide-[#303030] sm:hidden">{jobs.map(b => <article key={b.id} className="py-3 text-sm">
-      <div className="flex justify-between gap-2"><strong>{clientName(data, b)}</strong><span>{b.time}</span></div>
-      <p className="mt-1 text-[#aaa]">{vehicle(data, b)} · {b.service}</p>
-      <p className="mt-1 text-[#aaa]">Add-ons · {addonNames(data, b)}</p>
-      <p className="mt-1 text-[#aaa]">Duration · {appointmentDuration(b)}</p>
-      <p className={statusColor(workStatus(b))}>{b.status}</p>
-    </article>)}</div>
-    {!jobs.length && <div className="sm:hidden"><Empty>No appointments scheduled today.</Empty></div>}
-    <div className="hidden sm:block"><table className="w-full text-left text-sm">
-      <thead><tr className="text-xs uppercase text-[#aaa]">{["Time", "Client", "Vehicle", "Service", "Add-ons", "Duration", "Status"].map((s) => <th key={s} className="pb-2 font-normal">{s}</th>)}</tr></thead>
-      <tbody>{jobs.map((b) => <tr key={b.id} className="border-t border-[#303030]">
-        <td className="py-3">{b.time}</td><td>{clientName(data, b)}</td><td>{vehicle(data, b)}</td>
-        <td>{b.service}</td><td>{addonNames(data, b)}</td><td>{appointmentDuration(b)}</td>
-        <td className={statusColor(workStatus(b))}>{b.status}</td>
+    <table className="w-full text-left text-sm">
+      <thead><tr className="text-xs uppercase text-[#aaa]">{["Time", "Client", "Service"].map(s => <th key={s} className="pb-2 font-normal">{s}</th>)}</tr></thead>
+      <tbody>{jobs.map(b => <tr key={b.id} className="border-t border-[#303030]">
+        <td className="py-3">{b.time}</td><td>{clientName(data, b)}</td><td>{b.service}</td>
       </tr>)}</tbody>
-    </table>{!jobs.length && <Empty>No appointments scheduled today.</Empty>}</div>
+    </table>
+    {!jobs.length && <Empty>No appointments scheduled today.</Empty>}
   </section>;
 }
 
@@ -80,7 +71,7 @@ function MobileDashboardCalendar({ data }: { data: AdminData }) {
     (b.status === "Completed" && b.date === today)));
   const selected = bookings.find(b => b.id === openId);
   return <div className="mt-5 sm:hidden">
-    <AppointmentCalendar bookings={bookings} data={data} selectedDate={selectedDate}
+    <AppointmentCalendar compactAgenda bookings={bookings} data={data} selectedDate={selectedDate}
       onSelectDate={setSelectedDate} onOpenBooking={setOpenId} />
     {selected && <Modal title="Appointment details" onClose={() => setOpenId(null)}>
       <h3 className="text-lg font-semibold">{clientName(data, selected)}</h3>
@@ -330,15 +321,19 @@ export default function EmployeeWorkspace({ data, onLogout, employee: connectedE
     <main className="min-w-0 flex-1 px-4 py-6 sm:px-8 lg:px-12 lg:py-8 2xl:px-16">
       {section === "dashboard" && <>
         <h1 className={heading}>Dashboard</h1>
-        <div className="my-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <Metric label="Today’s appointments" value={todayJobs.length} />
-          <Metric label="Tomorrow’s appointments" value={tomorrowJobs.length} />
-          <Metric label="Attendance this month" value={durationLabel(monthMinutes)} />
-          <Metric label="Jobs completed this month" value={monthJobs.length} />
+        <div className="flex flex-col">
+          <div className="order-3 mt-5 grid grid-cols-2 gap-4 sm:order-1 sm:my-6 lg:grid-cols-4">
+            <Metric label="Today’s appointments" value={todayJobs.length} />
+            <Metric label="Tomorrow’s appointments" value={tomorrowJobs.length} />
+            <Metric label="Attendance this month" value={durationLabel(monthMinutes)} />
+            <Metric label="Jobs completed this month" value={monthJobs.length} />
+          </div>
+          <div className="order-1 mt-5 sm:order-2 sm:mt-0"><ShiftCard active={active} now={now} onToggle={toggleShift} compact /></div>
+          <div className="order-2 sm:order-3">
+            <div className="hidden sm:block"><ScheduleTable data={data} /></div>
+            <MobileDashboardCalendar data={data} />
+          </div>
         </div>
-        <ShiftCard active={active} now={now} onToggle={toggleShift} compact />
-        <div className="hidden sm:block"><ScheduleTable data={data} /></div>
-        <MobileDashboardCalendar data={data} />
         <section className={panel + " mt-5 p-5"}><h2 className="font-semibold">Studio announcements</h2>
           <p className="mt-3 text-sm text-[#aaa]">Clean and organize polishing equipment before closing.</p>
         </section>

@@ -59,8 +59,8 @@ export function AppointmentCalendar({ bookings, data, selectedDate, onSelectDate
             ? "border-[#666] text-white hover:bg-[#292929]" : "border-transparent text-[#ddd] hover:bg-[#292929]";
         return <button key={key} type="button" aria-pressed={selected} aria-current={key === today ? "date" : undefined}
           aria-label={format(day, "EEEE, d MMMM yyyy") + ", " + count + " appointment" + (count === 1 ? "" : "s") + stateLabel}
-          onClick={() => onSelectDate(selected ? null : key)}
-          className={"flex min-h-9 flex-col items-center justify-center rounded-md border text-xs " + dayStyle +
+          onClick={() => onSelectDate(employeeBlockedDates !== undefined ? key : selected ? null : key)}
+          className={"flex min-h-9 cursor-pointer flex-col items-center justify-center rounded-md border text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400 " + dayStyle +
             (selected && state === "blocked" ? " ring-1 ring-[#aaa] ring-offset-1 ring-offset-[#1b1b1b]" : "")}>
           <span className={muted ? selected ? "text-[#666]" : "text-[#888]" : undefined}>{day.getDate()}</span>
           <span className={"mt-0.5 h-1 w-1 rounded-full " + (count ? state === "blocked" ? "bg-red-400" : selected ? "bg-[#111]" : "bg-sky-400" : "bg-transparent")} />

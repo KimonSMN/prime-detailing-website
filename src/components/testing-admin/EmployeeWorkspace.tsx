@@ -67,8 +67,8 @@ function MobileDashboardCalendar({ data }: { data: AdminData }) {
   const today = employeeDate(new Date());
   const [selectedDate, setSelectedDate] = useState<string | null>(today);
   const [openId, setOpenId] = useState<string | null>(null);
-  const bookings = data.bookings.filter(b => !b.hidden && (b.status === "Pending" || b.status === "Confirmed" ||
-    (b.status === "Completed" && b.date === today)));
+  const bookings = data.bookings.filter(b => !b.hidden &&
+    (b.status === "Pending" || b.status === "Confirmed" || b.status === "Completed"));
   const selected = bookings.find(b => b.id === openId);
   return <div className="mt-5 sm:hidden">
     <AppointmentCalendar compactAgenda employeeBlockedDates={data.employeeBlockedDates ?? []} bookings={bookings} data={data} selectedDate={selectedDate}
@@ -91,6 +91,7 @@ function MobileDashboardCalendar({ data }: { data: AdminData }) {
 function WeeklySchedule({ data }: { data: AdminData }) {
   const [week, setWeek] = useState(() => startOfWeek(utcToZonedTime(new Date(), employeeZone), { weekStartsOn: 1 }));
   const [dayIndex, setDayIndex] = useState(() => (utcToZonedTime(new Date(), employeeZone).getDay() + 6) % 7);
+  const [showDayDetails, setShowDayDetails] = useState(false);
   const days = Array.from({ length: 7 }, (_, i) => addDays(week, i));
   const dayState = (day: Date) => employeeCalendarDayState(dateKey(day), employeeDate(new Date()), data.employeeBlockedDates ?? []);
   const dayStyle = (day: Date, selected = false) => {
@@ -107,11 +108,14 @@ function WeeklySchedule({ data }: { data: AdminData }) {
   const scale = 0.8;
   const height = (bounds.end - bounds.start) * scale;
   const ticks = Array.from({ length: (bounds.end - bounds.start) / 120 + 1 }, (_, i) => bounds.start + i * 120);
-  function moveWeek(amount: number) { setWeek(addDays(week, amount)); setDayIndex(0); }
+  const dayBookings = data.bookings.filter(b => !b.hidden && b.date === dateKey(days[dayIndex]) &&
+    (b.status === "Pending" || b.status === "Confirmed" || b.status === "Completed"))
+    .sort((a, b) => a.time.localeCompare(b.time));
+  function moveWeek(amount: number) { setWeek(addDays(week, amount)); setDayIndex(0); setShowDayDetails(false); }
   return <>
     <h1 className={heading}>Schedule</h1>
     <div className="my-4 flex flex-wrap items-center justify-end gap-3">
-      <button className={primary} onClick={() => { setWeek(startOfWeek(utcToZonedTime(new Date(), employeeZone), { weekStartsOn: 1 })); setDayIndex((utcToZonedTime(new Date(), employeeZone).getDay() + 6) % 7); }}>Today</button>
+      <button className={primary} onClick={() => { setWeek(startOfWeek(utcToZonedTime(new Date(), employeeZone), { weekStartsOn: 1 })); setDayIndex((utcToZonedTime(new Date(), employeeZone).getDay() + 6) % 7); setShowDayDetails(false); }}>Today</button>
       <button aria-label="Previous week" className={secondary} onClick={() => moveWeek(-7)}><ChevronLeft size={16} /></button>
       <span className="text-sm">{format(week, "dd MMM")} – {format(addDays(week, 6), "dd MMM yyyy")}</span>
       <button aria-label="Next week" className={secondary} onClick={() => moveWeek(7)}><ChevronRight size={16} /></button>
@@ -124,21 +128,22 @@ function WeeklySchedule({ data }: { data: AdminData }) {
           <span className="block">{format(day, "EEE")}</span><span className={"block " + numberStyle(day, i === dayIndex)}>{format(day, "d")}</span>
         </button>)}</div>
         <div className="mt-4 divide-y divide-[#303030]">
-          {data.bookings.filter(b => b.date === dateKey(days[dayIndex]) && (b.status === "Pending" || b.status === "Confirmed"))
-            .sort((a, b) => a.time.localeCompare(b.time)).map(b => <article key={b.id} className="py-3 text-sm">
+          {dayBookings.map(b => <article key={b.id} className="py-3 text-sm">
               <div className="flex justify-between gap-2"><strong>{vehicle(data, b)}</strong><span>{b.time}</span></div>
               <p className="mt-1 text-[#aaa]">{b.service} · {b.status}</p>
             </article>)}
-          {!data.bookings.some(b => b.date === dateKey(days[dayIndex]) && (b.status === "Pending" || b.status === "Confirmed")) && <Empty>No assignments for this day.</Empty>}
+          {!dayBookings.length && <Empty>No appointments for this day.</Empty>}
         </div>
       </div>
       <div className="hidden xl:block">
         <div>
           <div className="grid grid-cols-[52px_repeat(7,minmax(0,1fr))] gap-0">
-            <div />{days.map((day) => <div key={dateKey(day)} className="px-1 pb-3 text-xs">
-              <span className={"inline-block rounded-md px-2 py-1 " + (dayState(day) === "blocked" ? dayStyle(day) : "text-[#ddd]")}>
-                {format(day, "EEE")} <span className={numberStyle(day)}>{format(day, "d")}</span>
-              </span>
+            <div />{days.map((day, i) => <div key={dateKey(day)} className="px-1 pb-3 text-xs">
+              <button type="button" aria-pressed={showDayDetails && i === dayIndex}
+                onClick={() => { setDayIndex(i); setShowDayDetails(true); }}
+                className={"rounded-md px-2 py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400 " + (showDayDetails && i === dayIndex ? dayStyle(day, true) : dayState(day) === "blocked" ? dayStyle(day) : "text-[#ddd] hover:bg-[#292929]")}>
+                {format(day, "EEE")} <span className={numberStyle(day, showDayDetails && i === dayIndex)}>{format(day, "d")}</span>
+              </button>
             </div>)}
             <div className="relative" style={{ height }}>
               {ticks.map(minute => <span key={minute} className="absolute text-xs text-[#999]"
@@ -158,6 +163,12 @@ function WeeklySchedule({ data }: { data: AdminData }) {
                 </div>)}
             </div>)}
           </div>
+          {showDayDetails && <div className="mt-4 border-t border-[#303030] pt-4">
+            <h3 className="font-semibold">{format(days[dayIndex], "EEEE, d MMMM")}</h3>
+            {dayBookings.length ? <ul className="mt-2 divide-y divide-[#303030]">{dayBookings.map(b => <li key={b.id} className="flex justify-between gap-3 py-2 text-sm">
+              <span>{b.time} · {clientName(data, b)} · {b.service}</span><span className={statusColor(workStatus(b))}>{b.status}</span>
+            </li>)}</ul> : <Empty>No appointments for this day.</Empty>}
+          </div>}
         </div>
       </div>
     </section>

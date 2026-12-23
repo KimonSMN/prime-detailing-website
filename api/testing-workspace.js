@@ -710,8 +710,60 @@ import { formatInTimeZone as formatInTimeZone4 } from "date-fns-tz";
 // src/lib/testingAdminData.ts
 import { addDays as addDays3, format as format3, startOfWeek, subDays } from "date-fns";
 
+// src/lib/employeeTitles.ts
+var junior = ["Maintenance Wash", "Exterior Detailing"];
+var senior = [...junior, "Interior Detailing", "Chemical Decontamination", "Fabric Extraction", "Engine Bay Detailing"];
+var juniorPaint = [
+  ...senior,
+  "DA & Rotary polishing",
+  "Paint Defect identification",
+  "Correct pad & compound selection",
+  "Single-stage & two-stage corrections",
+  "Entry level ceramic coating application"
+];
+var seniorPaint = [
+  ...juniorPaint,
+  "Advanced multi-stage correction",
+  "Safe isolated defect removal",
+  "Professional level ceramic coating application",
+  "Independently completing jobs",
+  "Training Junior detailers"
+];
+var master = [
+  ...seniorPaint,
+  "Advanced wet sanding where needed",
+  "Experience with classic, exotic, luxury vehicles",
+  "Professional certifications",
+  "Advanced Paint correction"
+];
+var lead = ["Supervising other detailers", "Allocating tasks and managing workflow", "Training new employees", "Ensuring deadlines are met"];
+var employeeTitles = [
+  { title: "Junior Detailer", skills: junior },
+  { title: "Senior Detailer", skills: senior },
+  { title: "Junior Paint Correction & Detailing technician", skills: juniorPaint },
+  { title: "Senior Paint Correction & Detailing technician", skills: seniorPaint },
+  { title: "Master Detailer", skills: master },
+  { title: "Lead Detailer", skills: lead }
+];
+var unassignedTitle = "Unassigned";
+var skillKey = (skill) => skill.trim().toLowerCase();
+function hasApprovedSkill(skills, skill) {
+  return skills.some((value) => skillKey(value) === skillKey(skill));
+}
+function missingTitleSkills(title, skills) {
+  const preset = employeeTitles.find((item) => item.title === title);
+  return preset ? preset.skills.filter((skill) => !hasApprovedSkill(skills, skill)) : null;
+}
+function validTitleUpdate(previous, title, skills) {
+  if (title === unassignedTitle) return true;
+  const missing = missingTitleSkills(title, skills);
+  return missing ? missing.length === 0 : title === previous;
+}
+var titleSkills = [...new Set(employeeTitles.flatMap((item) => [...item.skills]))];
+
 // src/lib/testingEmployeeData.ts
-var skillOptions = ["Maintenance wash", "Exterior detailing", "Interior detailing", "Paint correction", "Ceramic coating", "Glass coating", "Wheel coating", "Leather care"];
+var existingSkills = ["Maintenance wash", "Exterior detailing", "Interior detailing", "Paint correction", "Ceramic coating", "Glass coating", "Wheel coating", "Leather care"];
+var skillOptions = [...existingSkills, ...titleSkills.filter((skill) => !hasApprovedSkill(existingSkills, skill))];
 function defaultEmployeeProfile(id, name, email) {
   return {
     id,
@@ -763,7 +815,7 @@ var createEmployeeSchema = z2.object({
   email: z2.string().trim().email().max(320),
   password: z2.string().min(8).max(128),
   name: z2.string().trim().min(1).max(100),
-  title: z2.string().trim().min(1).max(100)
+  title: z2.literal(unassignedTitle)
 });
 function accountProfile(account) {
   const name = String(account.app_metadata?.employee_name ?? account.user_metadata?.full_name ?? "Employee");
@@ -823,6 +875,7 @@ async function saveProfile(db, account, previousProfile, profile) {
   const previous = await readMeta(db, key2);
   const normalized = { ...accountProfile(account), ...previous ?? {}, id: account.id, email: account.email ?? "" };
   if (!isDeepStrictEqual(normalized, previousProfile)) throw new Error("Employee data changed");
+  if (!validTitleUpdate(normalized.title, profile.title, profile.skills)) throw new Error("Approve all required skills before assigning this title.");
   await saveEmployeeMeta(db, key2, previous, profile);
 }
 async function saveAttendance(db, account, previous, next) {
@@ -1470,6 +1523,7 @@ async function handler(req, res) {
     if (message.includes("Contact belongs to another client")) return res.status(409).json({ error: "This contact belongs to another client. Use Merge clients to combine their records." });
     if (message.includes("Visit coating")) return res.status(400).json({ error: "Choose a linked client and vehicle for the coating, and check the completed visit date." });
     if (message.includes("Employee not found")) return res.status(404).json({ error: "Employee not found." });
+    if (message.includes("Approve all required skills")) return res.status(400).json({ error: message });
     if (message.includes("Resolve the active or multiple shifts")) return res.status(409).json({ error: message });
     if (message.includes("Employee data changed")) return res.status(409).json({ error: "Attendance changed elsewhere. The workspace has been refreshed." });
     if (message.includes("no longer available") || message.includes("studio block")) return res.status(409).json({ error: "That appointment time is no longer available." });

@@ -5,6 +5,22 @@ import { accountProfile, attendanceKey, profileUpdateSchema } from "../server/te
 import { reviewCorrection } from "../src/lib/testingEmployeeReview";
 import { activeAppointments, appointmentDuration, employeeCalendarDayState, layoutAppointments, scheduleBounds } from "../src/lib/employeeSchedule";
 import type { AdminBooking, AdminData } from "../src/lib/testingAdminData";
+import { employeeTitles, missingTitleSkills, unassignedTitle, validTitleUpdate } from "../src/lib/employeeTitles";
+
+test("employee titles unlock only with all required approved skills", () => {
+  const [junior, senior, juniorPaint, seniorPaint, master, lead] = employeeTitles;
+  assert.deepEqual(missingTitleSkills(junior.title, ["Maintenance wash"]), ["Exterior Detailing"]);
+  assert.equal(validTitleUpdate(unassignedTitle, junior.title, ["maintenance wash", "exterior detailing"]), true);
+  assert.equal(validTitleUpdate(unassignedTitle, senior.title, [...junior.skills]), false);
+  assert.equal(validTitleUpdate(unassignedTitle, juniorPaint.title, [...senior.skills]), false);
+  assert.equal(validTitleUpdate(unassignedTitle, seniorPaint.title, [...juniorPaint.skills]), false);
+  assert.equal(validTitleUpdate(unassignedTitle, master.title, [...seniorPaint.skills]), false);
+  assert.equal(validTitleUpdate(unassignedTitle, master.title, [...master.skills]), true);
+  assert.equal(validTitleUpdate(unassignedTitle, lead.title, [...lead.skills]), true);
+  assert.equal(validTitleUpdate(unassignedTitle, "Invented title", []), false);
+  assert.equal(validTitleUpdate("Existing title", "Existing title", []), true);
+  assert.equal(validTitleUpdate(junior.title, junior.title, []), false);
+});
 
 const booking = (id: string, time: string, status: AdminBooking["status"], extra: Partial<AdminBooking> = {}): AdminBooking => ({
   id, clientId: "client", service: "Wash", addons: [], date: "2026-12-22", time, price: 30,

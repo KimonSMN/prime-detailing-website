@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { defaultEmployeeProfile, skillOptions, type EmployeeData, type EmployeeProfile } from "../src/lib/testingEmployeeData";
+import { unassignedTitle, validTitleUpdate } from "../src/lib/employeeTitles";
 import { emptyEmployee } from "./testingWorkspace";
 import { serverSupabase } from "./testingWorkspaceAuth";
 
@@ -17,7 +18,7 @@ export const profileUpdateSchema = z.object({
 }).refine(p => p.endTime > p.startTime, "End time must be after start time.");
 export const createEmployeeSchema = z.object({
   email: z.string().trim().email().max(320), password: z.string().min(8).max(128),
-  name: z.string().trim().min(1).max(100), title: z.string().trim().min(1).max(100),
+  name: z.string().trim().min(1).max(100), title: z.literal(unassignedTitle),
 });
 
 export function accountProfile(account: Account): EmployeeProfile {
@@ -79,6 +80,7 @@ export async function saveProfile(db: Db, account: Account, previousProfile: Emp
   const previous = await readMeta(db, key);
   const normalized = { ...accountProfile(account), ...(previous ?? {}), id: account.id, email: account.email ?? "" };
   if (!isDeepStrictEqual(normalized, previousProfile)) throw new Error("Employee data changed");
+  if (!validTitleUpdate(normalized.title, profile.title, profile.skills)) throw new Error("Approve all required skills before assigning this title.");
   await saveEmployeeMeta(db, key, previous, profile);
 }
 export async function saveAttendance(db: Db, account: Account, previous: EmployeeData, next: EmployeeData) {

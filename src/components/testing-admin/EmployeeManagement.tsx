@@ -5,6 +5,8 @@ import { makeId } from "@/lib/testingAdminData";
 import { defaultEmployeeProfile, loadEmployeeData, saveEmployeeData, skillOptions, weekDays, employeeDate, clockLabel, durationLabel, durationMinutes,
   type EmployeeData, type EmployeeProfile } from "@/lib/testingEmployeeData";
 import { control, Empty, Field, heading, Modal, panel, primary, secondary } from "./AdminUI";
+import { employeeTitles, hasApprovedSkill, missingTitleSkills, unassignedTitle, validTitleUpdate } from "@/lib/employeeTitles";
+import { LockKeyhole, Check } from "lucide-react";
 
 type Record = { profile: EmployeeProfile; employee: EmployeeData };
 type ManagementAction =
@@ -19,18 +21,18 @@ function ProfileEditor({ profile, onClose, onSave }: {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const patch = (value: Partial<EmployeeProfile>) => setDraft(p => ({ ...p, ...value }));
-  const skills = [...new Set([...skillOptions, ...draft.skills, ...draft.skillRequests])];
+  const skills = [...skillOptions, ...draft.skills, ...draft.skillRequests].filter((skill, i, all) =>
+    all.findIndex(s => s.trim().toLowerCase() === skill.trim().toLowerCase()) === i);
+  const legacyTitle = profile.title !== unassignedTitle && missingTitleSkills(profile.title, draft.skills) === null;
   return <Modal title="Manage employee" onClose={onClose}><form className="space-y-5" onSubmit={async e => {
     e.preventDefault();
     if (draft.endTime <= draft.startTime) { setError("End time must be after start time."); return; }
+    if (!validTitleUpdate(profile.title, draft.title, draft.skills)) { setError("Choose an unlocked title or Unassigned."); return; }
     setBusy(true); setError("");
     try { await onSave(draft); onClose(); } catch (e) { setError(e instanceof Error ? e.message : "Could not save employee."); }
     finally { setBusy(false); }
   }}>
-    <div className="grid gap-3 sm:grid-cols-2">
-      <Field label="Name"><input className={control} required maxLength={100} value={draft.name} onChange={e => patch({ name: e.target.value })} /></Field>
-      <Field label="Job title"><input className={control} required maxLength={100} value={draft.title} onChange={e => patch({ title: e.target.value })} /></Field>
-    </div>
+    <Field label="Name"><input className={control} required maxLength={100} value={draft.name} onChange={e => patch({ name: e.target.value })} /></Field>
     <p className="break-all text-sm text-[#aaa]">{profile.email}</p>
     <Field label="Account status"><select className={control} value={draft.status} onChange={e => patch({ status: e.target.value as EmployeeProfile["status"] })}>
       <option>Active</option><option>Inactive</option>
@@ -55,11 +57,39 @@ function ProfileEditor({ profile, onClose, onSave }: {
     </fieldset>}
     <fieldset><legend className="mb-2 font-semibold">Approved skills</legend>
       <div className="grid gap-2 sm:grid-cols-2">{skills.map(skill => <label key={skill} className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={draft.skills.includes(skill)} onChange={e => patch({
-          skills: e.target.checked ? [...draft.skills, skill] : draft.skills.filter(s => s !== skill),
+        <input type="checkbox" checked={hasApprovedSkill(draft.skills, skill)} onChange={e => patch({
+          skills: e.target.checked ? [...draft.skills, skill] : draft.skills.filter(s => s.trim().toLowerCase() !== skill.trim().toLowerCase()),
           skillRequests: e.target.checked ? draft.skillRequests.filter(s => s !== skill) : draft.skillRequests,
         })} />{skill}
       </label>)}</div>
+    </fieldset>
+    <fieldset className="space-y-2"><legend className="mb-2 font-semibold">Job title</legend>
+      <p className="text-sm text-[#aaa]">Approve the required skills to unlock each title.</p>
+      {!validTitleUpdate(profile.title, draft.title, draft.skills) && <p className="text-sm text-amber-400">
+        The selected title needs more approved skills. Approve them or choose another title.
+      </p>}
+      {[unassignedTitle, ...(legacyTitle ? [profile.title] : [])].map(title => <label key={title} className="flex items-center gap-2 text-sm">
+        <input type="radio" name="employee-title" checked={draft.title === title} onChange={() => patch({ title })} />
+        {title}{title === profile.title && legacyTitle ? " (existing title)" : ""}
+      </label>)}
+      {employeeTitles.map(({ title, skills: required }) => {
+        const missing = missingTitleSkills(title, draft.skills) ?? [];
+        const unlocked = missing.length === 0;
+        return <div key={title} className="rounded-md border border-[#393939] p-3">
+          <label className={"flex items-start gap-2 text-sm " + (unlocked ? "cursor-pointer text-white" : "text-[#999]")}>
+            <input type="radio" name="employee-title" className="mt-1" disabled={!unlocked}
+              checked={draft.title === title && unlocked} onChange={() => patch({ title })} />
+            <span className="flex-1 font-medium">{title}</span>
+            {unlocked ? <Check size={16} className="text-green-400" /> : <LockKeyhole size={16} />}
+          </label>
+          <details className="mt-2 text-xs text-[#aaa]">
+            <summary className="cursor-pointer">{required.length - missing.length}/{required.length} skills approved</summary>
+            <ul className="mt-2 space-y-1">{required.map(skill => <li key={skill} className={hasApprovedSkill(draft.skills, skill) ? "text-green-400" : "text-[#aaa]"}>
+              {hasApprovedSkill(draft.skills, skill) ? "✓ " : "○ "}{skill}
+            </li>)}</ul>
+          </details>
+        </div>;
+      })}
     </fieldset>
     {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
     <button className={primary} disabled={busy}>Save employee</button>
@@ -74,14 +104,14 @@ function CreateEmployee({ onClose, onCreate }: { onClose: () => void; onCreate: 
     const f = new FormData(e.currentTarget);
     setBusy(true); setError("");
     try {
-      await onCreate({ action: "create", name: String(f.get("name")).trim(), title: String(f.get("title")).trim(),
+      await onCreate({ action: "create", name: String(f.get("name")).trim(), title: unassignedTitle,
         email: String(f.get("email")).trim(), password: String(f.get("password")) });
       onClose();
     } catch (e) { setError(e instanceof Error ? e.message : "Could not create employee."); }
     finally { setBusy(false); }
   }}>
     <Field label="Name"><input name="name" required maxLength={100} className={control} /></Field>
-    <Field label="Job title"><input name="title" required maxLength={100} defaultValue="Detailing Technician" className={control} /></Field>
+    <p className="text-sm text-[#aaa]">The title can be assigned after approving the employee’s skills.</p>
     <Field label="Login email"><input name="email" type="email" required autoComplete="off" className={control} /></Field>
     <Field label="Initial password"><input name="password" type="password" minLength={8} maxLength={128} required autoComplete="new-password" className={control} /></Field>
     <p className="text-xs text-[#aaa]">Share the login securely with the employee. They can change the password in My Profile.</p>

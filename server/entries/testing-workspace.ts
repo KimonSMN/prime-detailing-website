@@ -328,6 +328,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (message.includes("Contact belongs to another client")) return res.status(409).json({ error: "This contact belongs to another client. Use Merge clients to combine their records." });
     if (message.includes("Visit coating")) return res.status(400).json({ error: "Choose a linked client and vehicle for the coating, and check the completed visit date." });
     if (message.includes("Employee not found")) return res.status(404).json({ error: "Employee not found." });
+    if (message.includes("Approve all required skills")) return res.status(400).json({ error: message });
     if (message.includes("Resolve the active or multiple shifts")) return res.status(409).json({ error: message });
     if (message.includes("Employee data changed")) return res.status(409).json({ error: "Attendance changed elsewhere. The workspace has been refreshed." });
     if (message.includes("no longer available") || message.includes("studio block")) return res.status(409).json({ error: "That appointment time is no longer available." });

@@ -1,6 +1,7 @@
 import { subDays } from "date-fns";
 import { formatInTimeZone } from "date-fns-tz";
 import { dateKey, makeId } from "./testingAdminData";
+import { hasApprovedSkill, titleSkills } from "./employeeTitles";
 
 export type AttendanceEntry = { id: string; clockIn: string; clockOut: string | null };
 export type CorrectionRequest = { id: string; date: string; clockIn: string; clockOut: string; reason: string; status?: "Approved" | "Rejected" };
@@ -16,7 +17,8 @@ export type EmployeeProfile = {
   startTime: string;
   endTime: string;
 };
-export const skillOptions = ["Maintenance wash", "Exterior detailing", "Interior detailing", "Paint correction", "Ceramic coating", "Glass coating", "Wheel coating", "Leather care"];
+const existingSkills = ["Maintenance wash", "Exterior detailing", "Interior detailing", "Paint correction", "Ceramic coating", "Glass coating", "Wheel coating", "Leather care"];
+export const skillOptions = [...existingSkills, ...titleSkills.filter(skill => !hasApprovedSkill(existingSkills, skill))];
 export const weekDays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 export function defaultEmployeeProfile(id: string, name: string, email: string): EmployeeProfile {
   return { id, name, email, title: "Detailing Technician", status: "Active", skills: [], skillRequests: [],

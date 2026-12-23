@@ -106,6 +106,7 @@ function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onC
   onChangePreset: ChangeCoatingPreset;
 }) {
   const [section, setSection] = useState<Section>("dashboard");
+  const [revenueVisible, setRevenueVisible] = useState(false);
   const today = useCoatingToday();
   const dueLimit = format(addDays(parseISO(today), 30), "yyyy-MM-dd");
   const coatingDue = coatedVehicles(data.coatings ?? [], today).filter(v => nextCoatingAction(v) && nextCoatingAction(v)! <= dueLimit).length;
@@ -135,7 +136,8 @@ function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onC
         </div>
       </aside>
       <main className="min-w-0 flex-1 px-4 py-6 sm:px-8 lg:px-12 lg:py-8 2xl:px-16">
-        {section === "dashboard" && <><Dashboard data={data} onBookings={() => navigate("bookings")} />
+        {section === "dashboard" && <><Dashboard data={data} onBookings={() => navigate("bookings")}
+          revenueVisible={revenueVisible} onToggleRevenue={() => setRevenueVisible(visible => !visible)} />
           {coatingDue > 0 && <button onClick={() => navigate("coatings")} className={panel + " mt-6 flex w-full max-w-xl items-center gap-3 p-4 text-left hover:bg-[#262626]"}>
             <ShieldCheck className="text-amber-300" size={22} /><span><span className="block font-semibold">Coating maintenance</span>
               <span className="text-sm text-[#bbb]">{coatingDue} vehicle{coatingDue === 1 ? "" : "s"} with maintenance or reapplication due within 30 days</span></span></button>}

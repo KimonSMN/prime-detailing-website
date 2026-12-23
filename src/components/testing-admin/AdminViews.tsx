@@ -1,6 +1,6 @@
 import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { addDays, format, parseISO } from "date-fns";
-import { ChevronDown, Download, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { ChevronDown, Download, Eye, EyeOff, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { type AdminData, type AdminBooking, type AdminClient, type CatalogItem, type QuickCompletedEntry, type BookingVisibilityAction, type ClientArchiveAction, type ChangeCoating, type BookingStatus, bookingVehicle, bookingClientName, clientVehicles, makeId, money } from "@/lib/testingAdminData";
 import { control, Empty, Field, heading, Modal, panel, primary, secondary } from "./AdminUI";
@@ -29,7 +29,9 @@ const displayTime = (time: string) => {
   return String(hours % 12 || 12).padStart(2, "0") + ":" + String(minutes).padStart(2, "0") + (hours >= 12 ? " PM" : " AM");
 };
 
-export function Dashboard({ data, onBookings }: { data: AdminData; onBookings: () => void }) {
+export function Dashboard({ data, onBookings, revenueVisible, onToggleRevenue }: {
+  data: AdminData; onBookings: () => void; revenueVisible: boolean; onToggleRevenue: () => void;
+}) {
   const [period, setPeriod] = useState<"Weeks" | "Months">("Weeks");
   const today = athensDateKey(new Date());
   const completed = data.bookings.filter((booking) => booking.status === "Completed" && !booking.hidden);
@@ -51,8 +53,17 @@ export function Dashboard({ data, onBookings }: { data: AdminData; onBookings: (
     <h1 className={heading}>Dashboard Overview</h1>
     <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
       {metrics.map((metric, i) => <div key={metric.label} className={panel + " p-5 " + (i === 3 ? "border-amber-500/60" : "")}>
-        <p className="text-sm text-[#999]">{metric.label}</p>
-        <p className="mt-2 text-3xl font-medium">{metric.value}</p>
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-sm text-[#999]">{metric.label}</p>
+          {i === 0 && <button type="button" onClick={onToggleRevenue} aria-pressed={revenueVisible}
+            aria-label={revenueVisible ? "Hide MTD revenue" : "Show MTD revenue"}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2 text-xs text-[#bbb] hover:bg-[#292929] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400">
+            {revenueVisible ? <EyeOff size={16} /> : <Eye size={16} />}{revenueVisible ? "Hide" : "Show"}
+          </button>}
+        </div>
+        {i === 0 && !revenueVisible
+          ? <p className="mt-2 text-3xl font-medium"><span aria-hidden="true" className="inline-block select-none blur-[6px]">€0,000</span><span className="sr-only">Revenue hidden</span></p>
+          : <p className="mt-2 text-3xl font-medium">{metric.value}</p>}
         <p className={"mt-2 text-xs " + metric.color}>{metric.note}</p>
       </div>)}
     </div>

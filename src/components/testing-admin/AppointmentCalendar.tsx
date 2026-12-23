@@ -3,11 +3,13 @@ import { addMonths, eachDayOfInterval, endOfMonth, format, parseISO, startOfMont
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { athensDateKey } from "@/lib/earningsProgression";
 import { bookingClientName, type AdminBooking, type AdminData } from "@/lib/testingAdminData";
+import { employeeCalendarDayState } from "@/lib/employeeSchedule";
 import { panel, secondary } from "./AdminUI";
 
-export function AppointmentCalendar({ bookings, data, selectedDate, onSelectDate, onOpenBooking, compactAgenda = false }: {
+export function AppointmentCalendar({ bookings, data, selectedDate, onSelectDate, onOpenBooking, compactAgenda = false, employeeBlockedDates }: {
   bookings: AdminBooking[]; data: AdminData; selectedDate: string | null;
   onSelectDate: (date: string | null) => void; onOpenBooking: (id: string) => void; compactAgenda?: boolean;
+  employeeBlockedDates?: string[];
 }) {
   const today = athensDateKey(new Date());
   const [month, setMonth] = useState(today.slice(0, 7));
@@ -49,17 +51,26 @@ export function AppointmentCalendar({ bookings, data, selectedDate, onSelectDate
         const key = format(day, "yyyy-MM-dd");
         const count = byDate.get(key)?.length ?? 0;
         const selected = selectedDate === key;
+        const state = employeeBlockedDates === undefined ? "available" : employeeCalendarDayState(key, today, employeeBlockedDates);
+        const stateLabel = state === "blocked" ? ", blocked" : state === "closed" ? ", closed Saturday" : state === "past" ? ", past date" : "";
+        const dayStyle = state === "blocked" ? "border-red-500/60 bg-red-500/20 text-red-300 hover:bg-red-500/30"
+          : state === "past" || state === "closed" ? "border-[#393939] bg-[#292929] text-[#999] hover:bg-[#333]"
+          : selected ? "border-white bg-white font-semibold text-[#111]" : key === today
+            ? "border-[#666] text-white hover:bg-[#292929]" : "border-transparent text-[#ddd] hover:bg-[#292929]";
         return <button key={key} type="button" aria-pressed={selected} aria-current={key === today ? "date" : undefined}
-          aria-label={format(day, "EEEE, d MMMM yyyy") + ", " + count + " appointment" + (count === 1 ? "" : "s")}
+          aria-label={format(day, "EEEE, d MMMM yyyy") + ", " + count + " appointment" + (count === 1 ? "" : "s") + stateLabel}
           onClick={() => onSelectDate(selected ? null : key)}
-          className={"flex min-h-9 flex-col items-center justify-center rounded-md border text-xs " + (selected
-            ? "border-white bg-white font-semibold text-[#111]" : key === today
-              ? "border-[#666] text-white hover:bg-[#292929]" : "border-transparent text-[#ddd] hover:bg-[#292929]")}>
+          className={"flex min-h-9 flex-col items-center justify-center rounded-md border text-xs " + dayStyle +
+            (selected && state !== "available" ? " ring-1 ring-[#aaa] ring-offset-1 ring-offset-[#1b1b1b]" : "")}>
           {day.getDate()}
-          <span className={"mt-0.5 h-1 w-1 rounded-full " + (count ? selected ? "bg-[#111]" : "bg-sky-400" : "bg-transparent")} />
+          <span className={"mt-0.5 h-1 w-1 rounded-full " + (count ? state === "blocked" ? "bg-red-400" : state !== "available" ? "bg-[#888]" : selected ? "bg-[#111]" : "bg-sky-400" : "bg-transparent")} />
         </button>;
       })}
     </div>
+    {employeeBlockedDates !== undefined && <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#aaa]">
+      <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-sm border border-red-500/60 bg-red-500/20" />Blocked</span>
+      <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-sm border border-[#444] bg-[#292929]" />Closed / past</span>
+    </div>}
     <div className="mt-3 flex flex-wrap gap-2">
       <button className={secondary + " px-2 py-1 text-xs"} onClick={() => { setMonth(today.slice(0, 7)); onSelectDate(today); }}>Today</button>
       {selectedDate && <button className={secondary + " px-2 py-1 text-xs"} onClick={() => onSelectDate(null)}>Show all dates</button>}

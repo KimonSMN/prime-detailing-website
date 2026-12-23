@@ -100,6 +100,7 @@ export type AdminData = {
   clients: AdminClient[];
   bookings: AdminBooking[];
   catalog: CatalogItem[];
+  employeeBlockedDates?: string[];
   coatings?: VehicleCoating[];
   coatingPresets?: CoatingPreset[];
   clientImportReviews?: { id: string; name: string; email: string; phone: string; vehicle: string; plate: string; candidateIds: string[] }[];

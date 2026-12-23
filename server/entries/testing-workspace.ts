@@ -42,7 +42,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(200).json({ bookings: await readLegacyBookings(db) });
       }
       const snapshot = await readWorkspace(db);
-      return res.status(200).json({ ...snapshot, ...(selfRecord ?? {}), data: identity.role === "admin" ? snapshot.data : employeeProjection(snapshot.data, identity.role === "employee" && identity.legacyHaris ? "Haris" : selfRecord?.profile.name), role: identity.role });
+      const data = identity.role === "admin" ? snapshot.data : {
+        ...employeeProjection(snapshot.data, identity.role === "employee" && identity.legacyHaris ? "Haris" : selfRecord?.profile.name),
+        employeeBlockedDates: await listDayBlocks(db),
+      };
+      return res.status(200).json({ ...snapshot, ...(selfRecord ?? {}), data, role: identity.role });
     }
     if (req.body?.employeeManagement !== undefined) {
       if (identity.role !== "admin") return res.status(403).json({ error: "Admin access required." });

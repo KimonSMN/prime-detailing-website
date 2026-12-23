@@ -1,4 +1,12 @@
 import type { AdminBooking } from "./testingAdminData";
+import { parseISO } from "date-fns";
+
+export function employeeCalendarDayState(date: string, today: string, blockedDates: string[]) {
+  if (date < today) return "past";
+  if (blockedDates.includes(date)) return "blocked";
+  if (parseISO(date).getDay() === 6) return "closed";
+  return "available";
+}
 
 export function activeAppointments(bookings: AdminBooking[]) {
   return bookings.filter(b => !b.hidden && (b.status === "Pending" || b.status === "Confirmed"));

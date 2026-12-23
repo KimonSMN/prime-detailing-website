@@ -7,7 +7,7 @@ import { type EmployeeData, type EmployeeProfile, defaultEmployeeProfile, employ
 import { control, Empty, Field, heading, Modal, panel, primary, secondary } from "./AdminUI";
 import { MobileNavigation } from "./MobileNavigation";
 import { AppointmentCalendar } from "./AppointmentCalendar";
-import { activeAppointments, appointmentDuration, layoutAppointments, scheduleBounds } from "@/lib/employeeSchedule";
+import { activeAppointments, appointmentDuration, employeeCalendarDayState, layoutAppointments, scheduleBounds } from "@/lib/employeeSchedule";
 
 type EmployeeSection = "dashboard" | "schedule" | "attendance" | "profile";
 const nav = [
@@ -36,15 +36,15 @@ function Metric({ label, value, note }: { label: string; value: string | number;
 function ShiftCard({ active, now, onToggle, compact = false }: { active: EmployeeData["attendance"][number] | undefined; now: number; onToggle: () => void; compact?: boolean }) {
   const seconds = active ? Math.max(0, Math.floor((now - new Date(active.clockIn).getTime()) / 1000)) : 0;
   const timer = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map((n) => String(n).padStart(2, "0")).join(":");
-  return <section className={panel + " flex flex-wrap items-center justify-between gap-4 p-5"}>
-    <div>
+  return <section className={panel + " grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-4 sm:p-5"}>
+    <div className="min-w-0">
       <h2 className={compact ? "text-sm uppercase text-[#aaa]" : "font-semibold"}>Current shift</h2>
-      <div className="mt-2 flex flex-wrap items-center gap-4">
+      <div className="mt-2 flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-4">
         {compact && <span className="text-3xl font-semibold tabular-nums">{timer}</span>}
         <p className={active ? "text-sm text-green-400" : "text-sm text-[#aaa]"}>{active ? "Clocked in at " + clockLabel(active.clockIn) + (compact ? "" : " · " + timer + " elapsed") : "Clocked out"}</p>
       </div>
     </div>
-    <button onClick={onToggle} className={primary}>{active ? "Clock out" : "Clock in"}</button>
+    <button onClick={onToggle} className={primary + " min-h-11 whitespace-nowrap"}>{active ? "Clock out" : "Clock in"}</button>
   </section>;
 }
 
@@ -71,7 +71,7 @@ function MobileDashboardCalendar({ data }: { data: AdminData }) {
     (b.status === "Completed" && b.date === today)));
   const selected = bookings.find(b => b.id === openId);
   return <div className="mt-5 sm:hidden">
-    <AppointmentCalendar compactAgenda bookings={bookings} data={data} selectedDate={selectedDate}
+    <AppointmentCalendar compactAgenda employeeBlockedDates={data.employeeBlockedDates ?? []} bookings={bookings} data={data} selectedDate={selectedDate}
       onSelectDate={setSelectedDate} onOpenBooking={setOpenId} />
     {selected && <Modal title="Appointment details" onClose={() => setOpenId(null)}>
       <h3 className="text-lg font-semibold">{clientName(data, selected)}</h3>
@@ -92,6 +92,13 @@ function WeeklySchedule({ data }: { data: AdminData }) {
   const [week, setWeek] = useState(() => startOfWeek(utcToZonedTime(new Date(), employeeZone), { weekStartsOn: 1 }));
   const [dayIndex, setDayIndex] = useState(() => (utcToZonedTime(new Date(), employeeZone).getDay() + 6) % 7);
   const days = Array.from({ length: 7 }, (_, i) => addDays(week, i));
+  const dayState = (day: Date) => employeeCalendarDayState(dateKey(day), employeeDate(new Date()), data.employeeBlockedDates ?? []);
+  const dayStyle = (day: Date, selected = false) => {
+    const state = dayState(day);
+    if (state === "blocked") return "border border-red-500/60 bg-red-500/20 text-red-300" + (selected ? " ring-1 ring-red-300" : "");
+    if (state === "past" || state === "closed") return "border border-[#393939] bg-[#292929] text-[#999]" + (selected ? " ring-1 ring-[#aaa]" : "");
+    return selected ? "bg-white text-black" : "bg-[#292929] text-[#ccc]";
+  };
   const weekBookings = activeAppointments(data.bookings).filter(b => days.some(d => dateKey(d) === b.date));
   const bounds = scheduleBounds(weekBookings);
   const scale = 0.8;
@@ -110,7 +117,7 @@ function WeeklySchedule({ data }: { data: AdminData }) {
       <h2 className="mb-4 font-semibold">Weekly schedule</h2>
       <div className="xl:hidden">
         <div className="grid grid-cols-7 gap-1">{days.map((day, i) => <button key={dateKey(day)} onClick={() => setDayIndex(i)}
-          aria-pressed={i === dayIndex} className={`rounded-md px-1 py-2 text-xs ${i === dayIndex ? "bg-white text-black" : "bg-[#292929] text-[#ccc]"}`}>
+          aria-pressed={i === dayIndex} className={"rounded-md px-1 py-2 text-xs " + dayStyle(day, i === dayIndex)}>
           <span className="block">{format(day, "EEE")}</span><span className="block">{format(day, "d")}</span>
         </button>)}</div>
         <div className="mt-4 divide-y divide-[#303030]">
@@ -125,7 +132,9 @@ function WeeklySchedule({ data }: { data: AdminData }) {
       <div className="hidden xl:block">
         <div>
           <div className="grid grid-cols-[52px_repeat(7,minmax(0,1fr))] gap-0">
-            <div />{days.map((day) => <div key={dateKey(day)} className={"px-2 pb-3 text-xs " + (dateKey(day) === employeeDate(new Date()) ? "text-green-400" : "text-[#ddd]")}>{format(day, "EEE d")}</div>)}
+            <div />{days.map((day) => <div key={dateKey(day)} className="px-1 pb-3 text-xs">
+              <span className={"inline-block rounded-md px-2 py-1 " + (dayState(day) === "available" ? "text-[#ddd]" : dayStyle(day))}>{format(day, "EEE d")}</span>
+            </div>)}
             <div className="relative" style={{ height }}>
               {ticks.map(minute => <span key={minute} className="absolute text-xs text-[#999]"
                 style={{ top: (minute - bounds.start) * scale - 7 }}>{String(Math.floor(minute / 60)).padStart(2, "0")}:00</span>)}

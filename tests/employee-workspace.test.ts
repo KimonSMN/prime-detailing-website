@@ -10,13 +10,15 @@ const booking = (id: string, time: string, status: AdminBooking["status"], extra
   id, clientId: "client", service: "Wash", addons: [], date: "2026-12-22", time, price: 30,
   duration: "1 hour", estimatedMinutes: 60, status, receipt: false, notes: "Private", ...extra,
 });
-test("employee calendar marks past dates, Saturdays and blocked days", () => {
+test("employee calendar marks past dates, Sundays and blocked days", () => {
   const today = "2026-12-23";
   const blocks = ["2026-12-22", "2026-12-25", "2026-12-26"];
   assert.equal(employeeCalendarDayState("2026-12-22", today, blocks), "past");
   assert.equal(employeeCalendarDayState("2026-12-25", today, blocks), "blocked");
   assert.equal(employeeCalendarDayState("2026-12-26", today, blocks), "blocked");
-  assert.equal(employeeCalendarDayState("2027-01-02", today, blocks), "closed");
+  assert.equal(employeeCalendarDayState("2027-01-02", today, blocks), "available");
+  assert.equal(employeeCalendarDayState("2027-01-03", today, blocks), "closed");
+  assert.equal(employeeCalendarDayState("2027-01-10", today, ["2027-01-10"]), "blocked");
   assert.equal(employeeCalendarDayState(today, today, blocks), "available");
 });
 test("employee schedule includes unassigned pending and confirmed appointments without customer details", () => {

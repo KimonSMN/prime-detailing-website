@@ -52,24 +52,24 @@ export function AppointmentCalendar({ bookings, data, selectedDate, onSelectDate
         const count = byDate.get(key)?.length ?? 0;
         const selected = selectedDate === key;
         const state = employeeBlockedDates === undefined ? "available" : employeeCalendarDayState(key, today, employeeBlockedDates);
-        const stateLabel = state === "blocked" ? ", blocked" : state === "closed" ? ", closed Saturday" : state === "past" ? ", past date" : "";
+        const stateLabel = state === "blocked" ? ", blocked" : state === "closed" ? ", closed Sunday" : state === "past" ? ", past date" : "";
+        const muted = state === "past" || state === "closed";
         const dayStyle = state === "blocked" ? "border-red-500/60 bg-red-500/20 text-red-300 hover:bg-red-500/30"
-          : state === "past" || state === "closed" ? "border-[#393939] bg-[#292929] text-[#999] hover:bg-[#333]"
           : selected ? "border-white bg-white font-semibold text-[#111]" : key === today
             ? "border-[#666] text-white hover:bg-[#292929]" : "border-transparent text-[#ddd] hover:bg-[#292929]";
         return <button key={key} type="button" aria-pressed={selected} aria-current={key === today ? "date" : undefined}
           aria-label={format(day, "EEEE, d MMMM yyyy") + ", " + count + " appointment" + (count === 1 ? "" : "s") + stateLabel}
           onClick={() => onSelectDate(selected ? null : key)}
           className={"flex min-h-9 flex-col items-center justify-center rounded-md border text-xs " + dayStyle +
-            (selected && state !== "available" ? " ring-1 ring-[#aaa] ring-offset-1 ring-offset-[#1b1b1b]" : "")}>
-          {day.getDate()}
-          <span className={"mt-0.5 h-1 w-1 rounded-full " + (count ? state === "blocked" ? "bg-red-400" : state !== "available" ? "bg-[#888]" : selected ? "bg-[#111]" : "bg-sky-400" : "bg-transparent")} />
+            (selected && state === "blocked" ? " ring-1 ring-[#aaa] ring-offset-1 ring-offset-[#1b1b1b]" : "")}>
+          <span className={muted ? selected ? "text-[#666]" : "text-[#888]" : undefined}>{day.getDate()}</span>
+          <span className={"mt-0.5 h-1 w-1 rounded-full " + (count ? state === "blocked" ? "bg-red-400" : selected ? "bg-[#111]" : "bg-sky-400" : "bg-transparent")} />
         </button>;
       })}
     </div>
     {employeeBlockedDates !== undefined && <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#aaa]">
       <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-sm border border-red-500/60 bg-red-500/20" />Blocked</span>
-      <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-sm border border-[#444] bg-[#292929]" />Closed / past</span>
+      <span className="flex items-center gap-1.5"><span className="text-[#888]">123</span>Sunday / past dates</span>
     </div>}
     <div className="mt-3 flex flex-wrap gap-2">
       <button className={secondary + " px-2 py-1 text-xs"} onClick={() => { setMonth(today.slice(0, 7)); onSelectDate(today); }}>Today</button>

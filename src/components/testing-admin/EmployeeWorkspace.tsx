@@ -96,8 +96,11 @@ function WeeklySchedule({ data }: { data: AdminData }) {
   const dayStyle = (day: Date, selected = false) => {
     const state = dayState(day);
     if (state === "blocked") return "border border-red-500/60 bg-red-500/20 text-red-300" + (selected ? " ring-1 ring-red-300" : "");
-    if (state === "past" || state === "closed") return "border border-[#393939] bg-[#292929] text-[#999]" + (selected ? " ring-1 ring-[#aaa]" : "");
     return selected ? "bg-white text-black" : "bg-[#292929] text-[#ccc]";
+  };
+  const numberStyle = (day: Date, selected = false) => {
+    const state = dayState(day);
+    return state === "past" || state === "closed" ? selected ? "text-[#666]" : "text-[#888]" : "";
   };
   const weekBookings = activeAppointments(data.bookings).filter(b => days.some(d => dateKey(d) === b.date));
   const bounds = scheduleBounds(weekBookings);
@@ -118,7 +121,7 @@ function WeeklySchedule({ data }: { data: AdminData }) {
       <div className="xl:hidden">
         <div className="grid grid-cols-7 gap-1">{days.map((day, i) => <button key={dateKey(day)} onClick={() => setDayIndex(i)}
           aria-pressed={i === dayIndex} className={"rounded-md px-1 py-2 text-xs " + dayStyle(day, i === dayIndex)}>
-          <span className="block">{format(day, "EEE")}</span><span className="block">{format(day, "d")}</span>
+          <span className="block">{format(day, "EEE")}</span><span className={"block " + numberStyle(day, i === dayIndex)}>{format(day, "d")}</span>
         </button>)}</div>
         <div className="mt-4 divide-y divide-[#303030]">
           {data.bookings.filter(b => b.date === dateKey(days[dayIndex]) && (b.status === "Pending" || b.status === "Confirmed"))
@@ -133,7 +136,9 @@ function WeeklySchedule({ data }: { data: AdminData }) {
         <div>
           <div className="grid grid-cols-[52px_repeat(7,minmax(0,1fr))] gap-0">
             <div />{days.map((day) => <div key={dateKey(day)} className="px-1 pb-3 text-xs">
-              <span className={"inline-block rounded-md px-2 py-1 " + (dayState(day) === "available" ? "text-[#ddd]" : dayStyle(day))}>{format(day, "EEE d")}</span>
+              <span className={"inline-block rounded-md px-2 py-1 " + (dayState(day) === "blocked" ? dayStyle(day) : "text-[#ddd]")}>
+                {format(day, "EEE")} <span className={numberStyle(day)}>{format(day, "d")}</span>
+              </span>
             </div>)}
             <div className="relative" style={{ height }}>
               {ticks.map(minute => <span key={minute} className="absolute text-xs text-[#999]"

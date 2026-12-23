@@ -4,7 +4,7 @@ import { parseISO } from "date-fns";
 export function employeeCalendarDayState(date: string, today: string, blockedDates: string[]) {
   if (date < today) return "past";
   if (blockedDates.includes(date)) return "blocked";
-  if (parseISO(date).getDay() === 6) return "closed";
+  if (parseISO(date).getDay() === 0) return "closed";
   return "available";
 }
 

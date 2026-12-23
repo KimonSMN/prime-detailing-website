@@ -6,6 +6,7 @@ import { type AdminData, type AdminBooking, type WorkStatus, dateKey, makeId } f
 import { type EmployeeData, type EmployeeProfile, defaultEmployeeProfile, employeeDate, employeeZone, skillOptions, weekDays, changeHarisPassword, clockLabel, durationLabel, durationMinutes, loadEmployeeData, saveEmployeeData } from "@/lib/testingEmployeeData";
 import { control, Empty, Field, heading, Modal, panel, primary, secondary } from "./AdminUI";
 import { MobileNavigation } from "./MobileNavigation";
+import { AppointmentCalendar } from "./AppointmentCalendar";
 import { activeAppointments, appointmentDuration, layoutAppointments, scheduleBounds } from "@/lib/employeeSchedule";
 
 type EmployeeSection = "dashboard" | "schedule" | "attendance" | "profile";
@@ -69,6 +70,31 @@ function ScheduleTable({ data }: { data: AdminData }) {
       </tr>)}</tbody>
     </table>{!jobs.length && <Empty>No appointments scheduled today.</Empty>}</div>
   </section>;
+}
+
+function MobileDashboardCalendar({ data }: { data: AdminData }) {
+  const today = employeeDate(new Date());
+  const [selectedDate, setSelectedDate] = useState<string | null>(today);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const bookings = data.bookings.filter(b => !b.hidden && (b.status === "Pending" || b.status === "Confirmed" ||
+    (b.status === "Completed" && b.date === today)));
+  const selected = bookings.find(b => b.id === openId);
+  return <div className="mt-5 sm:hidden">
+    <AppointmentCalendar bookings={bookings} data={data} selectedDate={selectedDate}
+      onSelectDate={setSelectedDate} onOpenBooking={setOpenId} />
+    {selected && <Modal title="Appointment details" onClose={() => setOpenId(null)}>
+      <h3 className="text-lg font-semibold">{clientName(data, selected)}</h3>
+      <dl className="mt-4 space-y-3 text-sm">
+        {[
+          ["Date", format(parseISO(selected.date), "EEEE, dd MMM yyyy")],
+          ["Time", selected.time], ["Vehicle", vehicle(data, selected)], ["Service", selected.service],
+          ["Add-ons", addonNames(data, selected)], ["Duration", appointmentDuration(selected)], ["Status", selected.status],
+        ].map(([label, value]) => <div key={label} className="flex justify-between gap-4">
+          <dt className="text-[#aaa]">{label}</dt><dd className="break-words text-right">{value}</dd>
+        </div>)}
+      </dl>
+    </Modal>}
+  </div>;
 }
 
 function WeeklySchedule({ data }: { data: AdminData }) {
@@ -311,7 +337,8 @@ export default function EmployeeWorkspace({ data, onLogout, employee: connectedE
           <Metric label="Jobs completed this month" value={monthJobs.length} />
         </div>
         <ShiftCard active={active} now={now} onToggle={toggleShift} compact />
-        <ScheduleTable data={data} />
+        <div className="hidden sm:block"><ScheduleTable data={data} /></div>
+        <MobileDashboardCalendar data={data} />
         <section className={panel + " mt-5 p-5"}><h2 className="font-semibold">Studio announcements</h2>
           <p className="mt-3 text-sm text-[#aaa]">Clean and organize polishing equipment before closing.</p>
         </section>

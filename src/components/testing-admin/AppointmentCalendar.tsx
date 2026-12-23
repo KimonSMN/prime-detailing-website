@@ -37,7 +37,6 @@ export function AppointmentCalendar({ bookings, data, selectedDate, onSelectDate
   </div>;
   return <aside aria-label="Appointment calendar" className={panel + " p-4"}>
     <h2 className="text-base font-semibold text-white">Appointment calendar</h2>
-    {compactAgenda && agendaList}
     <div className="mt-4 flex items-center justify-between gap-2">
       <button type="button" aria-label="Previous month" className={secondary + " p-1.5"} onClick={() => moveMonth(-1)}><ChevronLeft size={16} /></button>
       <span className="text-sm font-medium">{format(first, "MMMM yyyy")}</span>
@@ -65,6 +64,6 @@ export function AppointmentCalendar({ bookings, data, selectedDate, onSelectDate
       <button className={secondary + " px-2 py-1 text-xs"} onClick={() => { setMonth(today.slice(0, 7)); onSelectDate(today); }}>Today</button>
       {selectedDate && <button className={secondary + " px-2 py-1 text-xs"} onClick={() => onSelectDate(null)}>Show all dates</button>}
     </div>
-    {!compactAgenda && agendaList}
+    {agendaList}
   </aside>;
 }

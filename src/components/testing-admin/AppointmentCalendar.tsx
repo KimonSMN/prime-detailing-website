@@ -50,25 +50,30 @@ export function AppointmentCalendar({ bookings, data, selectedDate, onSelectDate
       {days.map(day => {
         const key = format(day, "yyyy-MM-dd");
         const count = byDate.get(key)?.length ?? 0;
-        const selected = selectedDate === key;
         const state = employeeBlockedDates === undefined ? "available" : employeeCalendarDayState(key, today, employeeBlockedDates);
         const stateLabel = state === "blocked" ? ", blocked" : state === "closed" ? ", closed Sunday" : state === "past" ? ", past date" : "";
         const muted = state === "past" || state === "closed";
+        const selected = selectedDate === key && !muted;
         const dayStyle = state === "blocked" ? "border-red-500/60 bg-red-500/20 text-red-300 hover:bg-red-500/30"
+          : muted ? "border-transparent text-[#888]"
           : selected ? "border-white bg-white font-semibold text-[#111]" : key === today
             ? "border-[#666] text-white hover:bg-[#292929]" : "border-transparent text-[#ddd] hover:bg-[#292929]";
-        return <button key={key} type="button" aria-pressed={selected} aria-current={key === today ? "date" : undefined}
+        return <button key={key} type="button" disabled={muted} aria-pressed={selected} aria-current={key === today ? "date" : undefined}
           aria-label={format(day, "EEEE, d MMMM yyyy") + ", " + count + " appointment" + (count === 1 ? "" : "s") + stateLabel}
           onClick={() => onSelectDate(employeeBlockedDates !== undefined ? key : selected ? null : key)}
-          className={"flex min-h-9 cursor-pointer flex-col items-center justify-center rounded-md border text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400 " + dayStyle +
+          className={"flex min-h-9 flex-col items-center justify-center rounded-md border text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400 " + dayStyle +
+            (muted ? " cursor-not-allowed" : " cursor-pointer") +
             (selected && state === "blocked" ? " ring-1 ring-[#aaa] ring-offset-1 ring-offset-[#1b1b1b]" : "")}>
-          <span className={muted ? selected ? "text-[#666]" : "text-[#888]" : undefined}>{day.getDate()}</span>
+          <span className={muted ? "text-[#888]" : undefined}>{day.getDate()}</span>
           <span className={"mt-0.5 h-1 w-1 rounded-full " + (count ? state === "blocked" ? "bg-red-400" : selected ? "bg-[#111]" : "bg-sky-400" : "bg-transparent")} />
         </button>;
       })}
     </div>
     <div className="mt-3 flex flex-wrap gap-2">
-      <button className={secondary + " px-2 py-1 text-xs"} onClick={() => { setMonth(today.slice(0, 7)); onSelectDate(today); }}>Today</button>
+      <button className={secondary + " px-2 py-1 text-xs"} onClick={() => {
+        setMonth(today.slice(0, 7));
+        onSelectDate(employeeBlockedDates !== undefined && employeeCalendarDayState(today, today, employeeBlockedDates) === "closed" ? null : today);
+      }}>Today</button>
       {selectedDate && <button className={secondary + " px-2 py-1 text-xs"} onClick={() => onSelectDate(null)}>Show all dates</button>}
     </div>
     {agendaList}

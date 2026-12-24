@@ -133,7 +133,7 @@ export default function TestingServicesPage() {
             ref={optionsRef}
             aria-labelledby="service-list-heading"
             tabIndex={-1}
-            className="bg-[#f5f6fa] text-[#22252a] outline-none"
+            className="bg-[#151616] outline-none"
           >
             <h2 id="service-list-heading" className="sr-only">{sections[activeSection].title}</h2>
             <div className="sticky top-[calc(100dvh-3.5rem)] z-[1] h-0">
@@ -146,9 +146,9 @@ export default function TestingServicesPage() {
                   if (lenisRef?.current) lenisRef.current.scrollTo(0, { duration: 0.8 });
                   else window.scrollTo({ top: 0 });
                 }}
-                className="ml-auto mr-2 grid size-11 place-items-center rounded-full focus-visible:outline-black"
+                className="ml-auto mr-2 grid size-11 place-items-center rounded-full focus-visible:outline-white"
               >
-                <span className="grid size-8 place-items-center rounded-full bg-black/25 text-white hover:bg-black/70">
+                <span className="grid size-8 place-items-center rounded-full border border-[#444] bg-[#181818] text-white hover:bg-[#303030]">
                   <ChevronUp size={16} aria-hidden="true" />
                 </span>
               </button>
@@ -188,7 +188,7 @@ function ServiceRow({ service, index }: { service: Service; index: number }) {
   const highlights = service.included.flatMap((group) => group.items).slice(0, terms ? 3 : 4);
 
   return (
-    <article className={imageOnLeft ? "bg-white" : "bg-[#f5f6fa]"}>
+    <article className={imageOnLeft ? "bg-[#0d0d0d]" : "bg-[#151616]"}>
       <div className={`mx-auto grid w-[90%] max-w-[1245px] items-center gap-7 pb-14 md:grid-cols-2 md:gap-[2%] md:pb-[min(10vw,150px)] ${
         index === 0 ? "pt-[82px] md:pt-[90px]" : "pt-14 md:pt-[min(10vw,150px)]"
       }`}>
@@ -200,16 +200,16 @@ function ServiceRow({ service, index }: { service: Service; index: number }) {
         />
         <div className="min-w-0 text-base font-light leading-[26px] [overflow-wrap:anywhere] lg:px-[6.15%]">
           <h3 className="text-[28px] font-bold leading-tight lg:text-[32px]">{service.title}</h3>
-          {service.description && <p className="mt-3">{service.description}</p>}
+          {service.description && <p className="mt-3 text-[#aaa]">{service.description}</p>}
           {(terms || highlights.length > 0) && (
-            <ul className="mt-6 list-disc pl-[18px]">
+            <ul className="mt-6 list-disc pl-[18px] text-[#bbb]">
               {highlights.map((item, i) => <li key={i}>{item}</li>)}
-              {terms && <li>{terms}</li>}
+              {terms && <li className="text-white">{terms}</li>}
             </ul>
           )}
           <Link
             to={serviceDetailPath(service)}
-            className="mt-8 inline-flex min-h-[54px] max-w-full items-center justify-center rounded-full bg-black px-7 py-3 text-center text-[15px] font-bold leading-5 text-white transition-colors hover:bg-neutral-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-black sm:mt-12 sm:px-10"
+            className="mt-8 inline-flex min-h-[54px] max-w-full items-center justify-center rounded-full bg-white px-7 py-3 text-center text-[15px] font-bold leading-5 text-black transition-colors hover:bg-neutral-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white sm:mt-12 sm:px-10"
           >
             More about {presentation?.topic ?? service.title}
           </Link>

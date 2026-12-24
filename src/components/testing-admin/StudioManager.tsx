@@ -1,7 +1,8 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
+import { ChevronDown, Plus, Search } from "lucide-react";
 import type { CatalogItem } from "@/lib/testingAdminData";
+import { studioImage } from "@/lib/useStudio";
 import { CatalogCards } from "./AdminViews";
 import { adminTestingRequest } from "@/lib/testingBackend";
 import { athensDateKey, getBookingStartTimes } from "@/lib/bookingDuration";
@@ -58,6 +59,35 @@ function replace<T extends Category>(list: T[], value: T) {
   return [...list.filter((x) => x.id !== value.id), value].sort((a, b) => a.order - b.order);
 }
 
+function EditorSection({
+  title,
+  description,
+  initialOpen,
+  children,
+}: {
+  title: string;
+  description: string;
+  initialOpen?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <details open={initialOpen} className="group rounded-xl border border-neutral-700 bg-neutral-900/70">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-xl px-5 py-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white [&::-webkit-details-marker]:hidden">
+        <span>
+          <span className="block font-semibold text-white">{title}</span>
+          <span className="mt-1 block text-sm text-neutral-400">{description}</span>
+        </span>
+        <ChevronDown
+          size={18}
+          aria-hidden="true"
+          className="shrink-0 text-neutral-400 group-open:rotate-180 motion-safe:transition-transform"
+        />
+      </summary>
+      <div className="space-y-4 border-t border-neutral-700 px-5 py-5">{children}</div>
+    </details>
+  );
+}
+
 function Editor({
   edit,
   data,
@@ -74,6 +104,8 @@ function Editor({
   const value = "category" in edit ? edit.category : edit.item;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [image, setImage] = useState(value.image);
+  const [upgradeSearch, setUpgradeSearch] = useState("");
   const [tiered, setTiered] = useState(!!item?.sizes);
   const [mode, setMode] = useState(item?.mode);
   async function save(e: FormEvent<HTMLFormElement>) {
@@ -132,154 +164,225 @@ function Editor({
     }
   }
   return (
-    <Modal title={item ? "Service & pricing" : "Service category"} onClose={close} size="wide">
-      <form className="space-y-5" onSubmit={save}>
-        <div className={grid}>
-          {(["name", "nameEl", "description", "descriptionEl"] as const).map((key, i) => (
-            <Field key={key} label={["Name", "Greek name", "Description", "Greek description"][i]}>
-              {i < 2 ? (
-                <input className={input} name={key} required defaultValue={value[key]} />
-              ) : (
-                <textarea className={input} name={key} required rows={3} defaultValue={value[key]} />
-              )}
+    <Modal
+      title={value.name ? "Edit " + value.name : item ? "New service" : "New category"}
+      onClose={close}
+      size="wide"
+    >
+      <form
+        className="space-y-4"
+        onSubmit={save}
+        onInvalidCapture={(event) => {
+          const section = (event.target as HTMLElement).closest("details");
+          if (section) section.open = true;
+        }}
+      >
+        <EditorSection title="Overview" description="Service names, descriptions and visibility." initialOpen>
+          <div className={grid}>
+            {(["name", "nameEl", "description", "descriptionEl"] as const).map((key, i) => (
+              <Field key={key} label={["Name", "Greek name", "Description", "Greek description"][i]}>
+                {i < 2 ? (
+                  <input className={input} name={key} required defaultValue={value[key]} />
+                ) : (
+                  <textarea className={input} name={key} required rows={3} defaultValue={value[key]} />
+                )}
+              </Field>
+            ))}
+            <Field label="Display order">
+              <input className={input} type="number" defaultValue={value.order} name="order" required />
             </Field>
-          ))}
-          <Field label="Image URL, site path or preset">
-            <input name="image" required className={input} defaultValue={value.image} list="studio-images" />
-            <datalist id="studio-images">
-              {["full", "hero", "wash", "paint", "ceramic"].map((k) => (
-                <option key={k}>{k}</option>
-              ))}
-            </datalist>
-          </Field>
-          <Field label="Display order">
-            <input className={input} type="number" defaultValue={value.order} name="order" required />
-          </Field>
-        </div>
-        <div className="flex flex-wrap gap-5 text-sm">
-          <label>
-            <input type="checkbox" name="active" defaultChecked={value.active} /> Active
-          </label>
-          <label>
-            <input type="checkbox" name="featured" defaultChecked={value.featured} /> Featured
-          </label>
-          {item && (
+          </div>
+          <div className="flex flex-wrap gap-5 text-sm">
             <label>
-              <input type="checkbox" name="surface" defaultChecked={item.surface} /> Surface treatment
+              <input type="checkbox" name="active" defaultChecked={value.active} /> Active
             </label>
-          )}
-        </div>
+            <label>
+              <input type="checkbox" name="featured" defaultChecked={value.featured} /> Featured
+            </label>
+            {item && (
+              <label>
+                <input type="checkbox" name="surface" defaultChecked={item.surface} /> Surface treatment
+              </label>
+            )}
+          </div>
+        </EditorSection>
+        <EditorSection title="Service image" description="Choose a site preset or paste the image URL.">
+          <div className={grid}>
+            <img
+              src={studioImage(image || "full")}
+              alt="Service image preview"
+              className="aspect-video w-full rounded-lg bg-neutral-800 object-cover"
+            />
+            <Field label="Image URL, site path or preset">
+              <input
+                name="image"
+                required
+                className={input}
+                value={image}
+                onChange={(event) => setImage(event.target.value)}
+                list="studio-images"
+              />
+              <datalist id="studio-images">
+                {["full", "hero", "wash", "paint", "ceramic"].map((k) => (
+                  <option key={k}>{k}</option>
+                ))}
+              </datalist>
+            </Field>
+          </div>
+        </EditorSection>
         {item && (
           <>
-            <div className={grid}>
-              <Field label="Category">
-                <select required className={input} name="category" defaultValue={item.category}>
-                  {catalog.categories.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.name}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field label="Availability">
-                <select className={input} value={mode} onChange={(e) => setMode(e.target.value as Treatment["mode"])}>
-                  <option value="quote">Quotation request</option>
-                  <option value="consultation">Consultation</option>
-                  <option value="appointment">Appointment request</option>
-                  <option value="upgrade">Upgrade only</option>
-                </select>
-              </Field>
-              <Field label="Pricing">
-                <select
-                  className={input}
-                  value={tiered ? "size" : "base"}
-                  onChange={(e) => setTiered(e.target.value === "size")}
-                >
-                  <option value="base">Starting price</option>
-                  <option value="size">By vehicle size</option>
-                </select>
-              </Field>
-              {!tiered ? (
-                <Field label="Price in € · blank for quotation">
-                  <input className={input} {...amount} name="price" defaultValue={item.price ?? ""} />
+            <EditorSection
+              title="Pricing & booking"
+              description="Set vehicle prices, booking availability and working time."
+              initialOpen
+            >
+              <div className={grid}>
+                <Field label="Category">
+                  <select required className={input} name="category" defaultValue={item.category}>
+                    {catalog.categories.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.name}
+                      </option>
+                    ))}
+                  </select>
                 </Field>
-              ) : (
-                ["small", "medium", "large"].map((size, i) => (
-                  <Field key={size} label={size + " (€)"}>
-                    <input {...amount} required className={input} name={size} defaultValue={item.sizes?.[i]} />
+                <Field label="Availability">
+                  <select className={input} value={mode} onChange={(e) => setMode(e.target.value as Treatment["mode"])}>
+                    <option value="quote">Quotation request</option>
+                    <option value="consultation">Consultation</option>
+                    <option value="appointment">Appointment request</option>
+                    <option value="upgrade">Upgrade only</option>
+                  </select>
+                </Field>
+                <Field label="Pricing">
+                  <select
+                    className={input}
+                    value={tiered ? "size" : "base"}
+                    onChange={(e) => setTiered(e.target.value === "size")}
+                  >
+                    <option value="base">Starting price</option>
+                    <option value="size">By vehicle size</option>
+                  </select>
+                </Field>
+                {!tiered ? (
+                  <Field label="Price in € · blank for quotation">
+                    <input className={input} {...amount} name="price" defaultValue={item.price ?? ""} />
                   </Field>
-                ))
-              )}
-              <Field label="Labour hours · e.g. 4–6">
-                <input className={input} name="labour" defaultValue={item.labour} />
-              </Field>
-              <Field label="Multi-day estimate · e.g. 2–3">
-                <input className={input} name="days" defaultValue={item.days} />
-              </Field>
-              <Field label="Scheduled working minutes">
-                <input
-                  type="number"
-                  min={mode === "appointment" ? 1 : 0}
-                  required={mode === "appointment"}
-                  className={input}
-                  name="minutes"
-                  defaultValue={item.minutes ?? ""}
-                />
-              </Field>
-              <Field label="Coating durability in years">
-                <input className={input} name="years" defaultValue={item.years} />
-              </Field>
-              <Field label="Service or package inclusions · one per line">
-                <textarea rows={7} className={input} name="included" defaultValue={item.included} />
-              </Field>
-              <Field label="Greek inclusions · # for section headings">
-                <textarea rows={7} className={input} name="includedEl" defaultValue={item.includedEl} />
-              </Field>
-              <Field label="Upgrade group · blank for a base service">
-                <input
-                  className={input}
-                  name="group"
-                  defaultValue={item.group}
-                  placeholder="e.g. glass"
-                  required={mode === "upgrade"}
-                />
-              </Field>
-              <Field label="Already included groups · comma separated">
-                <input className={input} name="covers" defaultValue={item.covers.join(", ")} />
-              </Field>
-            </div>
-            <p className="text-sm text-neutral-400">
-              Use the same group for mutually exclusive upgrades. Missing minutes, multi-day estimates and work over one
-              day require manual scheduling. Enter 0 only for upgrades that add no time.
-            </p>
-            <fieldset>
-              <legend className="mb-3">Compatible upgrades</legend>
-              <div className="grid gap-2 text-sm sm:grid-cols-2">
-                {catalog.items
-                  .filter((a) => a.id !== item.id && a.group)
-                  .map((a) => (
-                    <label key={a.id}>
-                      <input
-                        type="checkbox"
-                        name="upgrades"
-                        value={a.id}
-                        defaultChecked={item.upgrades.includes(a.id)}
-                      />{" "}
-                      {a.name} · {a.group}
-                    </label>
-                  ))}
+                ) : (
+                  ["small", "medium", "large"].map((size, i) => (
+                    <Field key={size} label={size + " (€)"}>
+                      <input {...amount} required className={input} name={size} defaultValue={item.sizes?.[i]} />
+                    </Field>
+                  ))
+                )}
+                <Field label="Labour hours · e.g. 4–6">
+                  <input className={input} name="labour" defaultValue={item.labour} />
+                </Field>
+                <Field label="Multi-day estimate · e.g. 2–3">
+                  <input className={input} name="days" defaultValue={item.days} />
+                </Field>
+                <Field label="Scheduled working minutes">
+                  <input
+                    type="number"
+                    min={mode === "appointment" ? 1 : 0}
+                    required={mode === "appointment"}
+                    className={input}
+                    name="minutes"
+                    defaultValue={item.minutes ?? ""}
+                  />
+                </Field>
+                <Field label="Coating durability in years">
+                  <input className={input} name="years" defaultValue={item.years} />
+                </Field>
               </div>
-            </fieldset>
+            </EditorSection>
+            <EditorSection
+              title="What’s included"
+              description="Edit the English and Greek lists shown on the service page."
+            >
+              <div className={grid}>
+                <Field label="Service or package inclusions · one per line">
+                  <textarea rows={7} className={input} name="included" defaultValue={item.included} />
+                </Field>
+                <Field label="Greek inclusions · # for section headings">
+                  <textarea rows={7} className={input} name="includedEl" defaultValue={item.includedEl} />
+                </Field>
+              </div>
+            </EditorSection>
+            <EditorSection
+              title="Compatible upgrades"
+              description="Choose add-ons and control which options can be combined."
+            >
+              <div className={grid}>
+                <Field label="Upgrade group · blank for a base service">
+                  <input
+                    className={input}
+                    name="group"
+                    defaultValue={item.group}
+                    placeholder="e.g. glass"
+                    required={mode === "upgrade"}
+                  />
+                </Field>
+                <Field label="Already included groups · comma separated">
+                  <input className={input} name="covers" defaultValue={item.covers.join(", ")} />
+                </Field>
+              </div>
+              <p className="text-sm text-neutral-400">
+                Use the same group for mutually exclusive upgrades. Missing minutes, multi-day estimates and work over
+                one day require manual scheduling. Enter 0 only for upgrades that add no time.
+              </p>
+              <fieldset>
+                <legend className="mb-3 text-sm font-medium">Available upgrades</legend>
+                <label className="relative mb-3 block">
+                  <Search size={16} className="pointer-events-none absolute left-3 top-3 text-neutral-400" />
+                  <input
+                    type="search"
+                    aria-label="Search upgrades"
+                    placeholder="Search by name or group"
+                    className={input + " pl-9"}
+                    value={upgradeSearch}
+                    onChange={(event) => setUpgradeSearch(event.target.value)}
+                  />
+                </label>
+                <div className="grid max-h-72 gap-2 overflow-auto text-sm sm:grid-cols-2">
+                  {catalog.items
+                    .filter((a) => a.id !== item.id && a.group)
+                    .map((a) => (
+                      <label
+                        key={a.id}
+                        hidden={!(a.name + " " + a.group).toLowerCase().includes(upgradeSearch.trim().toLowerCase())}
+                        className="rounded-lg border border-neutral-700 px-3 py-2 hover:bg-neutral-800 has-[:checked]:border-emerald-500/60"
+                      >
+                        <input
+                          type="checkbox"
+                          name="upgrades"
+                          value={a.id}
+                          defaultChecked={item.upgrades.includes(a.id)}
+                        />{" "}
+                        {a.name} · {a.group}
+                      </label>
+                    ))}
+                </div>
+              </fieldset>
+            </EditorSection>
           </>
         )}
-        {error && (
-          <p role="alert" className="text-red-300">
-            {error}
-          </p>
-        )}
-        <button className={primary} disabled={busy}>
-          Save changes
-        </button>
+        <div className="sticky bottom-0 z-10 space-y-3 border-t border-neutral-700 bg-[#1a1b1b] py-3">
+          {error && (
+            <p role="alert" className="text-red-300">
+              {error}
+            </p>
+          )}
+          <div className="flex flex-wrap justify-end gap-3">
+            <button type="button" className={secondary} disabled={busy} onClick={close}>
+              Cancel
+            </button>
+            <button className={primary} disabled={busy}>
+              {busy ? "Saving…" : "Save changes"}
+            </button>
+          </div>
+        </div>
       </form>
     </Modal>
   );

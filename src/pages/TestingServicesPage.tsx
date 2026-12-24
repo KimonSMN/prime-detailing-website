@@ -68,7 +68,7 @@ export default function TestingServicesPage() {
       <SiteNavigation />
       <main>
         {catalogError && <p role="alert" className="p-5 text-red-400">{catalogError}</p>}
-        {!catalog && !catalogError && <p role="status" className="p-5">Loading services…</p>}
+        {!catalog && !catalogError && <p role="status" className="sr-only">Loading services…</p>}
         <section
           id="category-selection"
           className="mx-auto flex min-h-[calc(100svh-65px)] w-[min(1500px,90%)] flex-col justify-center py-12 sm:py-16 md:min-h-[calc(100svh-73px)]"

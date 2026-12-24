@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
-import { ArrowLeft, ArrowRight, Check } from "lucide-react";
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import { Helmet } from "react-helmet-async";
 import {
   format,
@@ -38,7 +38,7 @@ const labelClass =
 type CalendarDay = { status: "open" | "limited" | "full"; times: { time: string; until: string }[] };
 
 export default function TestingBookingPage() {
-  const { catalog, revision, isError, t, name, cost, money, timing, description, lines } = useStudio();
+  const { catalog, revision, isError, t, name, cost, money, timing, description } = useStudio();
   const { i18n } = useTranslation();
   const locale = i18n.resolvedLanguage === "el" ? el : enGB;
   const [params] = useSearchParams();
@@ -68,27 +68,35 @@ export default function TestingBookingPage() {
   const [requestId] = useState(() => crypto.randomUUID());
   const title = useRef<HTMLHeadingElement>(null);
   const options = catalog && selected ? availableUpgrades(catalog, selected) : [];
-  const result = selected && catalog && size ? estimate(catalog, id, size, ids) : null;
+  const result = selected && catalog ? estimate(catalog, id, size ?? "small", ids) : null;
   const vehicle = [details.brand.trim(), details.model.trim()].filter(Boolean).join(" ");
   const query = new URLSearchParams({
     serviceId: id,
-    size: size ?? "",
+    size: size ?? "small",
     addonIds: ids.join(","),
     month: format(month, "yyyy-MM"),
   });
   const calendar = useQuery({
     queryKey: ["studio-month", query.toString(), revision],
-    enabled: !!result?.bookable && step === 2,
+    enabled: !!result?.bookable && step >= 1,
     queryFn: () => adminTestingRequest<{ days: Record<string, CalendarDay> }>("/api/testing-booking?" + query),
     retry: 1,
   });
-  const calendarDays = calendar.data?.days;
+  const calendarDays = result?.bookable
+    ? calendar.data?.days
+    : Object.fromEntries(
+        eachDayOfInterval({ start: startOfMonth(month), end: endOfMonth(month) }).map((day) => {
+          const key = format(day, "yyyy-MM-dd");
+          return [key, { status: "preference", times: getBookingStartTimes(key).map((time) => ({ time, until: "" })) }];
+        }),
+      );
   const slot = calendarDays?.[date]?.times.find((s) => s.time === time);
   const action = result?.bookable ? "submit" : selected?.mode === "consultation" ? "consultation" : "quote";
-  const showAppointment = !selected || (result ? result.bookable : selected.mode === "appointment");
-  const starting = result && (!result.service.sizes || result.addons.some((a) => !a.sizes && a.mode !== "upgrade"));
+  const showAppointment = true;
+  const starting =
+    result && (!size || !result.service.sizes || result.addons.some((a) => !a.sizes && a.mode !== "upgrade"));
   const total =
-    !size && ids.length
+    !size && selected?.sizes
       ? t("chooseSize")
       : result
         ? (starting && result.price != null ? t("from") + " " : "") + money(result.price)
@@ -97,22 +105,18 @@ export default function TestingBookingPage() {
           : "";
   const canContinue = [
     !!selected,
-    !!result && !!details.brand.trim() && !!details.model.trim(),
-    !!result && (!result.bookable || !!slot),
-    !!details.first.trim() && !!details.last.trim() && !!details.email.trim() && !!details.phone.trim(),
+    !!result && !!slot,
+    !!result,
+    !!size &&
+      !!details.brand.trim() &&
+      !!details.model.trim() &&
+      !!details.first.trim() &&
+      !!details.last.trim() &&
+      !!details.email.trim() &&
+      !!details.phone.trim(),
   ][step];
-  const steps = [
-    "serviceLabel",
-    options.length ? "enhancements" : "vehicle",
-    result?.bookable ? "schedule" : "summary",
-    "contact",
-  ];
-  const headings = [
-    "service",
-    options.length ? "finishing" : "vehicle",
-    result?.bookable ? "when" : "review",
-    "finalize",
-  ];
+  const steps = ["serviceLabel", "schedule", "enhancements", "contact"];
+  const headings = ["service", "when", "finishing", "finalize"];
   function go(next: number) {
     setFailed(false);
     setStep(next);
@@ -146,7 +150,12 @@ export default function TestingBookingPage() {
           name: details.first.trim() + " " + details.last.trim(),
           email: details.email,
           phone: details.phone,
-          notes: details.notes,
+          notes: [
+            !result.bookable && date && time ? "Preferred arrival (subject to confirmation): " + date + " " + time : "",
+            details.notes,
+          ]
+            .filter(Boolean)
+            .join("\n"),
           ...(result.bookable ? { date, time } : {}),
         }),
       });
@@ -229,9 +238,7 @@ export default function TestingBookingPage() {
                   else void submit();
                 }}
               >
-                <p className="mb-3 font-mono text-sm uppercase text-[#aaa]">
-                  0{step + 1} — {t(steps[step])}
-                </p>
+                <p className="mb-3 font-mono text-sm uppercase text-[#aaa]">{t(steps[step])}</p>
                 <h2 className="mb-6 text-3xl font-medium md:text-4xl">{t(headings[step])}</h2>
                 {step === 0 &&
                   (!category ? (
@@ -284,32 +291,8 @@ export default function TestingBookingPage() {
                         ))}
                     </div>
                   ))}
-                {step === 1 && selected && (
+                {step === 2 && selected && (
                   <>
-                    <div className="grid gap-x-5 gap-y-7 sm:grid-cols-2">
-                      {input("brand")}
-                      {input("model")}
-                    </div>
-                    <fieldset className="my-7">
-                      <legend className="mb-3 text-xs uppercase text-[#aaa]">{t("size")}</legend>
-                      <div className="grid grid-cols-3 gap-2">
-                        {sizes.map((s) => (
-                          <button
-                            type="button"
-                            key={s}
-                            onClick={() => {
-                              setSize(s);
-                              setTime("");
-                            }}
-                            aria-pressed={size === s}
-                            className={card(size === s) + " !px-2 !py-4 !text-center text-sm sm:text-base"}
-                          >
-                            {t(s)}
-                            {selected.sizes && <span className="mt-1 block opacity-70">{cost(selected, s)}</span>}
-                          </button>
-                        ))}
-                      </div>
-                    </fieldset>
                     {!!options.length && (
                       <fieldset className="space-y-2">
                         <legend className="mb-3 text-xs uppercase text-[#aaa]">{t("upgrades")}</legend>
@@ -324,7 +307,6 @@ export default function TestingBookingPage() {
                               disabled={disabled}
                               onClick={() => {
                                 setIds(checked ? ids.filter((x) => x !== a.id) : [...ids, a.id]);
-                                setTime("");
                               }}
                               className={card(checked) + " disabled:cursor-not-allowed disabled:opacity-50"}
                             >
@@ -334,11 +316,7 @@ export default function TestingBookingPage() {
                                   <span className="mt-2 block opacity-70">
                                     {disabled
                                       ? t("unavailable")
-                                      : a.years
-                                        ? timing(a)
-                                        : a.surface
-                                          ? null
-                                          : description(a)}
+                                      : t("enhancementHelp." + a.id, { defaultValue: description(a) })}
                                   </span>
                                 </span>
                                 <span className="shrink-0 text-base">{cost(a, size)}</span>
@@ -350,156 +328,155 @@ export default function TestingBookingPage() {
                     )}
                   </>
                 )}
-                {step === 2 &&
-                  result &&
-                  (result.bookable ? (
-                    <div className="max-w-[720px]">
-                      <div className="mb-2 flex items-center justify-between">
-                        {[-1, 0, 1].map((n) =>
-                          n === 0 ? (
-                            <span key={n} className="text-lg font-medium">
-                              {format(month, "MMMM yyyy", { locale })}
-                            </span>
-                          ) : (
+                {step === 1 && result && (
+                  <div className="max-w-[720px]">
+                    {!result.bookable && <p className="mb-5 text-sm text-neutral-400">{t("preferred")}</p>}
+                    <div className="mb-2 flex items-center justify-between">
+                      {[-1, 0, 1].map((n) =>
+                        n === 0 ? (
+                          <span key={n} className="text-lg font-medium">
+                            {format(month, "MMMM yyyy", { locale })}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            key={n}
+                            aria-label={t(n < 0 ? "prevMonth" : "nextMonth")}
+                            disabled={n < 0 && month <= startOfMonth(today)}
+                            onClick={() => {
+                              setMonth(addMonths(month, n));
+                              setDate("");
+                              setTime("");
+                            }}
+                            className="p-2 disabled:opacity-30"
+                          >
+                            {n < 0 ? <ArrowLeft size={20} /> : <ArrowRight size={20} />}
+                          </button>
+                        ),
+                      )}
+                    </div>
+                    <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
+                      {eachDayOfInterval({ start: startOfWeek(month), end: endOfWeek(month) }).map((d) => (
+                        <span key={d.getDay()} className="pb-2 text-center text-xs text-[#aaa]">
+                          {format(d, "EEE", { locale })}
+                        </span>
+                      ))}
+                      {eachDayOfInterval({ start: startOfWeek(month), end: endOfWeek(endOfMonth(month)) }).map(
+                        (day) => {
+                          const key = format(day, "yyyy-MM-dd");
+                          const outside = day.getMonth() !== month.getMonth();
+                          const closed = day.getDay() === 0 || day < today;
+                          const status = calendarDays?.[key]?.status;
+                          const full = status === "full";
+                          return (
                             <button
+                              key={key}
                               type="button"
-                              key={n}
-                              aria-label={t(n < 0 ? "prevMonth" : "nextMonth")}
-                              disabled={n < 0 && month <= startOfMonth(today)}
+                              disabled={outside || closed || full || !status}
+                              aria-pressed={date === key}
+                              aria-label={format(day, "PPPP", { locale })}
                               onClick={() => {
-                                setMonth(addMonths(month, n));
-                                setDate("");
+                                setDate(key);
                                 setTime("");
                               }}
-                              className="p-2 disabled:opacity-30"
-                            >
-                              {n < 0 ? <ArrowLeft size={20} /> : <ArrowRight size={20} />}
-                            </button>
-                          ),
-                        )}
-                      </div>
-                      <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
-                        {eachDayOfInterval({ start: startOfWeek(month), end: endOfWeek(month) }).map((d) => (
-                          <span key={d.getDay()} className="pb-2 text-center text-xs text-[#aaa]">
-                            {format(d, "EEE", { locale })}
-                          </span>
-                        ))}
-                        {eachDayOfInterval({ start: startOfWeek(month), end: endOfWeek(endOfMonth(month)) }).map(
-                          (day) => {
-                            const key = format(day, "yyyy-MM-dd");
-                            const outside = day.getMonth() !== month.getMonth();
-                            const closed = day.getDay() === 0 || day < today;
-                            const status = calendarDays?.[key]?.status;
-                            const full = status === "full";
-                            return (
-                              <button
-                                key={key}
-                                type="button"
-                                disabled={outside || closed || full || !status}
-                                aria-pressed={date === key}
-                                aria-label={format(day, "PPPP", { locale })}
-                                onClick={() => {
-                                  setDate(key);
-                                  setTime("");
-                                }}
-                                className={
-                                  "flex aspect-square min-w-0 items-center justify-center rounded-lg border text-base transition-colors disabled:cursor-not-allowed " +
-                                  (outside
-                                    ? "invisible"
-                                    : closed
-                                      ? "border-[#191a1a] bg-[#191a1a] text-[#555]"
-                                      : full
-                                        ? "border-[#191a1a] bg-[#191a1a] text-[#b63d3d]"
-                                        : date === key
-                                          ? "border-white bg-white text-black"
-                                          : !status
-                                            ? "border-[#333] bg-[#191a1a] text-[#666]"
+                              className={
+                                "flex aspect-square min-w-0 items-center justify-center rounded-lg border text-base transition-colors disabled:cursor-not-allowed " +
+                                (outside
+                                  ? "invisible"
+                                  : closed
+                                    ? "border-[#191a1a] bg-[#191a1a] text-[#555]"
+                                    : full
+                                      ? "border-[#191a1a] bg-[#191a1a] text-[#b63d3d]"
+                                      : date === key
+                                        ? "border-white bg-white text-black"
+                                        : !status
+                                          ? "border-[#333] bg-[#191a1a] text-[#666]"
+                                          : status === "preference"
+                                            ? "border-[#666] text-white hover:border-white"
                                             : status === "limited"
                                               ? "border-[#d9ae24] bg-[#202121] text-[#e2bd35] hover:bg-[#292820]"
                                               : "border-[#319751] bg-[#202121] text-[#48bd69] hover:bg-[#202b23]")
-                                }
-                              >
-                                {format(day, "d")}
-                              </button>
-                            );
-                          },
-                        )}
-                      </div>
-                      <p className="mb-3 mt-5 text-xs uppercase text-[#aaa]" role="status">
-                        {t(
-                          calendar.isError
-                            ? "failed"
-                            : !calendarDays
-                              ? "loading"
-                              : !date
-                                ? "chooseDay"
-                                : calendarDays[date]?.times.length
-                                  ? "times"
-                                  : "empty",
-                        )}
-                      </p>
-                      {date && (
-                        <div className="grid grid-cols-3 gap-2 sm:gap-3">
-                          {getBookingStartTimes(date).map((start) => {
-                            const available = calendarDays?.[date]?.times.some((s) => s.time === start);
-                            return (
-                              <button
-                                type="button"
-                                key={start}
-                                disabled={!available}
-                                aria-pressed={time === start}
-                                onClick={() => setTime(start)}
-                                className={
-                                  "min-h-11 border px-2 text-sm sm:text-base " +
-                                  (time === start
-                                    ? "border-white bg-white text-black"
-                                    : available
-                                      ? "border-[#666] hover:border-white"
-                                      : "border-[#333] text-[#777]")
-                                }
-                              >
-                                {start}
-                              </button>
-                            );
-                          })}
-                        </div>
+                              }
+                            >
+                              {format(day, "d")}
+                            </button>
+                          );
+                        },
                       )}
                     </div>
-                  ) : (
-                    <div className="space-y-5 leading-relaxed">
-                      <h3 className="text-xl font-medium">{name(result.service)}</h3>
-                      <p>{description(result.service)}</p>
-                      <ul className="space-y-2 text-neutral-300">
-                        {lines(result.service).map((line, i) => (
-                          <li className="flex gap-2" key={i}>
-                            {line.startsWith("# ") ? (
-                              <strong>{line.slice(2)}</strong>
-                            ) : (
-                              <>
-                                <Check size={17} className="mt-1 shrink-0" />
-                                {line}
-                              </>
-                            )}
-                          </li>
-                        ))}
-                      </ul>
-                      {result.addons.map((a) => (
-                        <p key={a.id}>
-                          + {name(a)} · {cost(a, size)}
-                        </p>
-                      ))}
-                      <p className="border-t border-neutral-700 pt-4 text-xl">
-                        {t("estimate")} · {total}
-                      </p>
-                      <p>{t("manual")}</p>
-                    </div>
-                  ))}
+                    <p className="mb-3 mt-5 text-xs uppercase text-[#aaa]" role="status">
+                      {t(
+                        calendar.isError
+                          ? "failed"
+                          : !calendarDays
+                            ? "loading"
+                            : !date
+                              ? "chooseDay"
+                              : calendarDays[date]?.times.length
+                                ? "times"
+                                : "empty",
+                      )}
+                    </p>
+                    {date && (
+                      <div className="grid grid-cols-3 gap-2 sm:gap-3">
+                        {getBookingStartTimes(date).map((start) => {
+                          const available = calendarDays?.[date]?.times.some((s) => s.time === start);
+                          return (
+                            <button
+                              type="button"
+                              key={start}
+                              disabled={!available}
+                              aria-pressed={time === start}
+                              onClick={() => setTime(start)}
+                              className={
+                                "min-h-11 border px-2 text-sm sm:text-base " +
+                                (time === start
+                                  ? "border-white bg-white text-black"
+                                  : available
+                                    ? "border-[#666] hover:border-white"
+                                    : "border-[#333] text-[#777]")
+                              }
+                            >
+                              {start}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
                 {step === 3 && (
                   <div className="grid gap-x-5 gap-y-7 sm:grid-cols-2">
                     {input("first")}
                     {input("last")}
                     {input("email")}
                     {input("phone")}
+                    <div className="sm:col-span-2">
+                      {" "}
+                      <div className="grid gap-x-5 gap-y-7 sm:grid-cols-2">
+                        {input("brand")}
+                        {input("model")}
+                      </div>
+                      <fieldset className="my-7">
+                        <legend className="mb-3 text-xs uppercase text-[#aaa]">{t("size")}</legend>
+                        <div className="grid grid-cols-3 gap-2">
+                          {sizes.map((s) => (
+                            <button
+                              type="button"
+                              key={s}
+                              onClick={() => {
+                                setSize(s);
+                              }}
+                              aria-pressed={size === s}
+                              className={card(size === s) + " !px-2 !py-4 !text-center text-sm sm:text-base"}
+                            >
+                              {t(s)}
+                              {selected.sizes && <span className="mt-1 block opacity-70">{cost(selected, s)}</span>}
+                            </button>
+                          ))}
+                        </div>
+                      </fieldset>
+                    </div>
                     <label className="relative block sm:col-span-2">
                       <textarea
                         placeholder=" "
@@ -514,6 +491,7 @@ export default function TestingBookingPage() {
                     </label>
                   </div>
                 )}
+                {step === 2 && !options.length && <p>{t("none")}</p>}
                 {step > 0 && <p className="mt-5 text-sm leading-relaxed text-neutral-400">{t("inspection")}</p>}
                 {failed && (
                   <p role="alert" className="mt-4 text-sm text-red-400">
@@ -578,7 +556,7 @@ export default function TestingBookingPage() {
                     <SummaryRow label={t("time")} value={time || t("notSelected")} />
                   </>
                 )}
-                {slot && <SummaryRow label={t("until")} value={slot.until} />}
+                {result?.bookable && slot && <SummaryRow label={t("until")} value={slot.until} />}
                 <SummaryRow
                   label={t("vehicle")}
                   value={[vehicle, size && t(size)].filter(Boolean).join(" · ") || t("notSelected")}
@@ -586,6 +564,19 @@ export default function TestingBookingPage() {
                 {selected && timing(selected) && <p>{timing(selected)}</p>}
                 {!!result?.minutes && <SummaryRow label={t("duration")} value={result.minutes + " " + t("minutes")} />}
                 {selected && <SummaryRow label={t("estimate")} value={total} />}
+                {result?.price != null && (
+                  <>
+                    <SummaryRow
+                      label={t("vat")}
+                      value={(starting ? t("from") + " " : "") + money(Math.round(result.price * 24) / 100)}
+                    />
+                    <SummaryRow
+                      label={t("totalVat")}
+                      value={(starting ? t("from") + " " : "") + money(Math.round(result.price * 124) / 100)}
+                    />
+                  </>
+                )}
+                <p>{t("vatNote")}</p>
               </div>
               <div className="my-6 w-24 border-t border-dashed border-[#777]" />
               <p className="text-center font-mono text-[10px] font-bold leading-relaxed tracking-wider">

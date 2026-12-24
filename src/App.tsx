@@ -20,6 +20,7 @@ import CoolServices from "./pages/CoolServices";
 // Route-split everything else
 const TestingHomePage = React.lazy(() => import("./pages/TestingHomePage"));
 const TestingServicesPage = React.lazy(() => import("./pages/TestingServicesPage"));
+const TestingServiceDetailPage = React.lazy(() => import("./pages/TestingServiceDetailPage"));
 const TestingBookingPage = React.lazy(() => import("./pages/TestingBookingPage"));
 const TestingAdminPage = React.lazy(() => import("./pages/TestingAdminPage"));
 const AdminBookings = React.lazy(() => import("./pages/AdminBookings"));
@@ -40,7 +41,7 @@ const queryClient = new QueryClient();
 
 function LegacyNavigation() {
   const { pathname } = useLocation();
-  return /^\/testing-(?:admin|home-page|services|booking|collection)\/*$/i.test(pathname) ? null : <TopNavbar />;
+  return /^\/testing-(?:admin|home-page|services(?:\/.*)?|booking|collection)\/*$/i.test(pathname) ? null : <TopNavbar />;
 }
 
 const App = () => {
@@ -63,6 +64,7 @@ const App = () => {
               <Route element={<AdminTestingGate />}>
                 <Route path="/testing-home-page" element={<TestingHomePage />} />
                 <Route path="/testing-services" element={<TestingServicesPage />} />
+                <Route path="/testing-services/:serviceId" element={<TestingServiceDetailPage />} />
                 <Route path="/testing-booking" element={<TestingBookingPage />} />
                 <Route path="/testing-collection" element={<div className="min-h-screen bg-[#0d0d0d] text-white"><SiteNavigation /><Gallery /></div>} />
               </Route>

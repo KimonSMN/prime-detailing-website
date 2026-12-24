@@ -22,6 +22,53 @@ export type ServiceSection = {
   services: Service[];
 };
 
+export type LiveTestingService = {
+  id: string;
+  name: string;
+  description: string;
+  base_price: number | null;
+  quote: boolean;
+  duration?: string;
+  detailDescription?: string;
+  included?: { title: string; items: string[] }[];
+  category?: "detailing" | "paint";
+};
+
+export function liveServiceCategory(service: LiveTestingService): "detailing" | "paint" {
+  return service.category ?? (sections[1].services.some((item) => item.title === service.name)
+    ? "paint" : "detailing");
+}
+
+export function serviceDetailPath(service: Pick<Service, "slug">) {
+  return "/testing-services/" + encodeURIComponent(service.slug);
+}
+
+export function serviceFromCatalog(service: LiveTestingService): Service {
+  const category = liveServiceCategory(service);
+  const section = sections[category === "paint" ? 1 : 0];
+  const template = sections.flatMap((item) => item.services).find((item) => item.title === service.name);
+  return {
+    slug: service.id,
+    tabTitle: service.name,
+    title: service.name,
+    image: template?.image ?? section.services[0].image,
+    description: service.detailDescription ?? template?.description ?? service.description,
+    included: service.included ?? template?.included ?? [],
+    price: service.quote ? "Quote" : service.base_price == null ? undefined : service.base_price + "€",
+    priceFrom: !service.quote && service.base_price != null,
+    duration: service.duration,
+    action: { label: "Reserve appointment slot", to: "/testing-booking?serviceId=" + encodeURIComponent(service.id) },
+  };
+}
+
+export function serviceSectionsFromCatalog(catalog: LiveTestingService[]): ServiceSection[] {
+  return sections.map((section, index) => ({
+    ...section,
+    services: catalog.filter((service) => liveServiceCategory(service) === (index === 0 ? "detailing" : "paint"))
+      .map(serviceFromCatalog),
+  }));
+}
+
 const reserve = { label: "Reserve appointment slot", to: "/testing-booking" };
 
 export const sections: ServiceSection[] = [

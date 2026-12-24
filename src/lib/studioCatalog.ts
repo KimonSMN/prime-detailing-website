@@ -78,6 +78,20 @@ export function published(c: StudioCatalog) {
     items,
   };
 }
+export function isInspectionEnquiry(item: Treatment) {
+  return item.category === "correction" || item.category === "ceramic";
+}
+
+// The website groups the live catalogue without changing the CRM categories or service IDs.
+export function testingServiceGroups(catalog: StudioCatalog | undefined) {
+  if (!catalog) return [];
+  const { items } = published(catalog);
+  const services = items.filter((item) => item.mode !== "upgrade");
+  return [
+    { id: "auto", items: services.filter((item) => item.category === "auto") },
+    { id: "correction", items: services.filter(isInspectionEnquiry) },
+  ].filter((group) => group.items.length > 0);
+}
 export function availableUpgrades(c: StudioCatalog, service: Treatment) {
   return c.items.filter((t) => t.active && t.group && service.upgrades.includes(t.id) && !conflicts(service, t));
 }
@@ -101,7 +115,12 @@ export function estimate(catalog: StudioCatalog, serviceId: string, size: Size, 
     : lines.reduce((sum, t) => sum + Math.round(priceFor(t, size)! * 100), 0) / 100;
   const minutes = lines.some((t) => t.minutes == null) ? null : lines.reduce((sum, t) => sum + t.minutes!, 0);
   const bookable =
-    service.mode === "appointment" && price != null && !!minutes && minutes <= 600 && !lines.some((t) => t.days);
+    !isInspectionEnquiry(service) &&
+    service.mode === "appointment" &&
+    price != null &&
+    !!minutes &&
+    minutes <= 600 &&
+    !lines.some((t) => t.days);
   return { service, addons, price, minutes, bookable };
 }
 // When the vehicle size is unknown, quote the lowest complete estimate.

@@ -3,25 +3,24 @@ import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, Check } from "lucide-react";
 import { StudioPage } from "@/components/Studio";
 import { useStudio, studioImage, pill } from "@/lib/useStudio";
-import { availableUpgrades, includedTreatments, sizes, type Size } from "@/lib/studioCatalog";
+import { availableUpgrades, isInspectionEnquiry, testingServiceGroups, sizes, type Size } from "@/lib/studioCatalog";
 
 export default function TestingServiceDetailPage() {
   const { serviceId } = useParams();
   const { catalog, isError, t, name, description, cost, timing, lines } = useStudio();
   const [size, setSize] = useState<Size>();
-  const item = catalog?.items.find((s) => s.id === serviceId && s.mode !== "upgrade");
-  const category = catalog?.categories.find((g) => g.id === item?.category);
+  const group = testingServiceGroups(catalog).find((g) => g.items.some((service) => service.id === serviceId));
+  const item = group?.items.find((service) => service.id === serviceId);
   const options = item && catalog ? availableUpgrades(catalog, item) : [];
-  const treatments = item && catalog ? includedTreatments(catalog, item) : [];
   return (
     <StudioPage title={item ? name(item) : t("services")} error={isError} loading={!catalog}>
       <div className="mx-auto w-[90%] max-w-[1245px] py-10 lg:py-16">
         <Link
-          to={"/testing-services" + (category ? "?category=" + category.id : "")}
+          to={"/testing-services" + (group ? "?category=" + group.id : "")}
           className="inline-flex items-center gap-2 text-sm text-neutral-300"
         >
           <ArrowLeft size={16} />
-          {category ? name(category) : t("back")}
+          {group ? t("groups." + group.id + ".name") : t("back")}
         </Link>
         {catalog && !item && <p className="mt-12">{t("missing")}</p>}
         {item && (
@@ -54,7 +53,7 @@ export default function TestingServiceDetailPage() {
                 <span>{timing(item)}</span>
               </div>
               <Link className={pill} to={"/testing-booking?service=" + item.id + (size ? "&size=" + size : "")}>
-                {t(item.mode === "consultation" ? "consultation" : item.mode === "appointment" ? "book" : "quote")}
+                {t(isInspectionEnquiry(item) ? "sendEnquiry" : item.mode === "appointment" ? "book" : "quote")}
               </Link>
               <p className="text-sm leading-relaxed text-neutral-400">{t("inspection")}</p>
             </div>
@@ -78,20 +77,6 @@ export default function TestingServiceDetailPage() {
                   </ul>
                 </section>
               )}
-              {treatments.map((part) => (
-                <section key={part.id} className="border-t border-neutral-700 pt-7">
-                  <h2 className="text-2xl font-semibold">{name(part)}</h2>
-                  <p className="mt-3 leading-relaxed text-neutral-300">{description(part)}</p>
-                  <ul className="mt-4 space-y-3 text-neutral-300">
-                    {lines(part).map((line, i) => (
-                      <li key={i} className="flex items-start gap-3">
-                        <Check size={16} className="mt-1 shrink-0 text-neutral-400" />
-                        {line}
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              ))}
               {options.length > 0 && (
                 <section>
                   <h2 className="mb-4 text-2xl font-semibold">{t("upgrades")}</h2>
@@ -111,23 +96,6 @@ export default function TestingServiceDetailPage() {
                     </div>
                   ))}
                 </section>
-              )}
-              {item.category === "signature" && (
-                <section className="border-t border-neutral-700 pt-7">
-                  <h2 className="text-2xl font-semibold">{t("planning")}</h2>
-                  <p className="mt-3 leading-relaxed text-neutral-300">
-                    {item.days ? t("stay", { days: item.days }) : t("consultTime")}
-                  </p>
-                  <p className="mt-2 leading-relaxed text-neutral-300">{t("manual")}</p>
-                  <Link className={pill + " mt-6"} to={"/testing-booking?service=" + item.id}>
-                    {t(item.mode === "consultation" ? "consultation" : "quote")}
-                  </Link>
-                </section>
-              )}
-              {category && item.category !== "signature" && (
-                <p className="border-t border-neutral-700 pt-6 leading-relaxed text-neutral-400">
-                  {description(category)}
-                </p>
               )}
               {!item.years && (options.some((a) => a.years) || item.covers.includes("paint")) && (
                 <p className="text-sm text-neutral-400">{t("coating")}</p>

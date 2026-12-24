@@ -149,6 +149,9 @@ function published(c) {
     items
   };
 }
+function isInspectionEnquiry(item) {
+  return item.category === "correction" || item.category === "ceramic";
+}
 function availableUpgrades(c, service) {
   return c.items.filter((t) => t.active && t.group && service.upgrades.includes(t.id) && !conflicts(service, t));
 }
@@ -169,7 +172,7 @@ function estimate(catalog, serviceId, size, ids) {
   const lines = [service, ...addons];
   const price = lines.some((t) => priceFor(t, size) == null) ? null : lines.reduce((sum, t) => sum + Math.round(priceFor(t, size) * 100), 0) / 100;
   const minutes = lines.some((t) => t.minutes == null) ? null : lines.reduce((sum, t) => sum + t.minutes, 0);
-  const bookable = service.mode === "appointment" && price != null && !!minutes && minutes <= 600 && !lines.some((t) => t.days);
+  const bookable = !isInspectionEnquiry(service) && service.mode === "appointment" && price != null && !!minutes && minutes <= 600 && !lines.some((t) => t.days);
   return { service, addons, price, minutes, bookable };
 }
 function bookingEstimate(catalog, serviceId, size, ids) {

@@ -106,5 +106,18 @@
     "engine": "Protective treatment for plastic surfaces in the engine bay.",
     "gloss-black": "Protective coating for glossy black interior trim, with easier cleaning.",
     "jambs": "Protects painted door openings and makes these areas easier to clean."
-  }
+  },
+  "groups": {
+    "auto": {
+      "name": "Detailing & Cleaning",
+      "description": "Interior and exterior detailing for your vehicle."
+    },
+    "correction": {
+      "name": "Paint Correction & Ceramic Coatings",
+      "description": "Paint polishing, correction and ceramic protection."
+    }
+  },
+  "sendEnquiry": "Send enquiry",
+  "serviceEnquiry": "Service enquiry",
+  "inspectionEnquiry": "We’ll contact you to arrange a visit to inspect your vehicle, then schedule the appointment with you."
 }

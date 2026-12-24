@@ -3,7 +3,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { formatInTimeZone } from "date-fns-tz";
 import { initialStudio as catalog } from "../server/studioSeed";
-import { estimate, includedTreatments, published, sizes, studioSchema } from "../src/lib/studioCatalog";
+import {
+  estimate,
+  includedTreatments,
+  published,
+  sizes,
+  studioSchema,
+  testingServiceGroups,
+} from "../src/lib/studioCatalog";
 import { studioWindows, fitsCalendar, studioMonth } from "../server/studioBooking";
 import { serverSupabase } from "../server/testingWorkspaceAuth";
 import booking from "../server/entries/testing-booking";
@@ -22,6 +29,23 @@ test("four bilingual categories, all services and standalone surface enquiries",
   );
   assert.deepEqual(Object.keys(translations[0]).sort(), Object.keys(translations[1]).sort());
   assert.notEqual(translations[0].quote, translations[1].quote);
+});
+
+test("testing services and booking share two public categories and keep paint services enquiry-only", () => {
+  const groups = testingServiceGroups(catalog);
+  assert.deepEqual(
+    groups.map((group) => group.id),
+    ["auto", "correction"],
+  );
+  assert.deepEqual([...new Set(groups[0].items.map((item) => item.category))], ["auto"]);
+  assert.deepEqual([...new Set(groups[1].items.map((item) => item.category))], ["correction", "ceramic"]);
+  assert.ok(groups[0].items.some((item) => item.id === "signature-detail"));
+  assert.ok(groups[1].items.some((item) => item.id === "elite"));
+  const edited = structuredClone(catalog);
+  for (const id of ["single", "elite"]) {
+    Object.assign(edited.items.find((item) => item.id === id)!, { mode: "appointment", minutes: 120 });
+    assert.equal(estimate(studioSchema.parse(edited), id, "small", []).bookable, false);
+  }
 });
 
 test("vehicle prices, upgrade totals and labour estimates are independent from reserved time", () => {

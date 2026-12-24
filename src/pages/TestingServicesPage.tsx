@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowDown, ArrowUp, ArrowUpRight } from "lucide-react";
 import { useSmoothScroll } from "@/components/SmoothScrollProvider";
-import { availableUpgrades } from "@/lib/studioCatalog";
+import { testingServiceGroups } from "@/lib/studioCatalog";
 import { StudioPage } from "@/components/Studio";
 import { useStudio, studioImage, pill, eyebrow } from "@/lib/useStudio";
 
@@ -12,8 +12,10 @@ export default function TestingServicesPage() {
   const [request, setRequest] = useState(0);
   const target = useRef<HTMLElement>(null);
   const lenis = useSmoothScroll();
-  const group = catalog?.categories.find((g) => g.id === params.get("category"));
-  const items = catalog?.items.filter((t) => t.category === group?.id && t.mode !== "upgrade") ?? [];
+  const groups = testingServiceGroups(catalog);
+  const requested = params.get("category");
+  const group = groups.find((g) => g.id === (requested === "ceramic" ? "correction" : requested));
+  const items = group?.items ?? [];
   const surfaces = items.filter((t) => t.surface);
 
   useEffect(() => {
@@ -28,7 +30,7 @@ export default function TestingServicesPage() {
       } else node.scrollIntoView();
     });
     return () => cancelAnimationFrame(frame);
-  }, [group, request, lenis]);
+  }, [group?.id, request, lenis]);
 
   return (
     <StudioPage title={t("services")} error={isError} loading={!catalog}>
@@ -41,8 +43,8 @@ export default function TestingServicesPage() {
           {t("choose")}
         </h1>
         <div className="grid gap-x-9 gap-y-7 md:grid-cols-2">
-          {!catalog && [1, 2, 3, 4].map((n) => <div key={n} className="min-h-44 border-t border-neutral-700" />)}
-          {catalog?.categories.map((g, i) => (
+          {!catalog && [1, 2].map((n) => <div key={n} className="min-h-44 border-t border-neutral-700" />)}
+          {groups.map((g, i) => (
             <button
               key={g.id}
               aria-pressed={group?.id === g.id}
@@ -56,14 +58,23 @@ export default function TestingServicesPage() {
                 0{i + 1} / {t("category")}
                 <ArrowDown size={18} className="transition-transform group-hover:translate-y-1" />
               </span>
-              <span className="mt-6 block text-3xl font-medium leading-tight sm:text-4xl xl:text-5xl">{name(g)}</span>
-              <span className="mt-3 block max-w-xl leading-relaxed text-neutral-400">{description(g)}</span>
+              <span className="mt-6 block text-3xl font-medium leading-tight sm:text-4xl xl:text-5xl">
+                {t("groups." + g.id + ".name")}
+              </span>
+              <span className="mt-3 block max-w-xl leading-relaxed text-neutral-400">
+                {t("groups." + g.id + ".description")}
+              </span>
             </button>
           ))}
         </div>
       </section>
       {group && (
-        <section ref={target} tabIndex={-1} aria-label={name(group)} className="scroll-mt-[73px] outline-none">
+        <section
+          ref={target}
+          tabIndex={-1}
+          aria-label={t("groups." + group.id + ".name")}
+          className="scroll-mt-[73px] outline-none"
+        >
           {items
             .filter((item) => !item.surface)
             .map((item, i) => (
@@ -88,17 +99,11 @@ export default function TestingServicesPage() {
                     <ul className="mt-4 list-disc pl-5 leading-relaxed text-neutral-300">
                       {lines(item)
                         .filter((line) => !line.startsWith("# "))
-                        .slice(0, item.category === "signature" ? undefined : 4)
+                        .slice(0, 4)
                         .map((line, j) => (
                           <li key={j}>{line}</li>
                         ))}
                     </ul>
-                    {item.category === "signature" &&
-                      availableUpgrades(catalog, item).map((upgrade) => (
-                        <p className="mt-4 text-sm leading-relaxed text-neutral-300" key={upgrade.id}>
-                          {t("optional")} · {name(upgrade)} (+{cost(upgrade)})
-                        </p>
-                      ))}
                     <Link to={"/testing-services/" + item.id} className={pill + " mt-8"}>
                       {t("more", { name: name(item) })}
                     </Link>

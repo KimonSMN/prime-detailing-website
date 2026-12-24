@@ -16,7 +16,7 @@ export default function SectionStatement({
     <Tag
       id={id}
       className={cn(
-        "text-balance font-[family-name:'Inter_Variable',Arial,sans-serif] text-7xl max-[700px]:text-5xl font-normal leading-[1.06] tracking-[-.045em]",
+        "text-balance font-[family-name:'Inter_Variable',Arial,sans-serif] text-7xl max-[700px]:text-[clamp(2rem,9vw,2.75rem)] font-normal leading-[1.06] tracking-[-.045em]",
         className,
       )}
     >

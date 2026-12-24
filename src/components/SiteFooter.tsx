@@ -3,7 +3,7 @@ import { email, emailLink } from "../lib/contact";
 export default function SiteFooter() {
   return (
     <footer className="mx-auto w-[86%] max-w-[1650px] pt-[max(30px,3.7vw)] pb-[max(22px,3.4vw)] max-[700px]:w-[90%] [&_a:hover]:text-white [&_a:hover]:underline">
-      <div className="grid grid-cols-[1.3fr_1.2fr_1fr_1fr] gap-x-[3%] text-sm text-[#9f9f9f] max-[700px]:grid-cols-2 max-[700px]:gap-x-3 max-[700px]:gap-y-6 [&_h2]:mb-[.35em] [&_h2]:text-white [&_h2]:text-xl [&_li]:leading-[2.5] [&_p]:[overflow-wrap:anywhere] [&_p+h2]:mt-[2em]">
+      <div className="grid grid-cols-[1.3fr_1.2fr_1fr_1fr] gap-x-[3%] text-sm text-[#9f9f9f] max-[700px]:grid-cols-1 min-[430px]:max-[700px]:grid-cols-2 max-[700px]:gap-x-3 max-[700px]:gap-y-6 [&_h2]:mb-[.35em] [&_h2]:text-white [&_h2]:text-xl [&_li]:leading-[2.5] [&_p]:[overflow-wrap:anywhere] [&_p+h2]:mt-[2em]">
         <div>
           <h2>PRIME DETAILING</h2>
           <p className="leading-[2.5]">

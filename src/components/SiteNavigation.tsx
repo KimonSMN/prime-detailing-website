@@ -15,7 +15,7 @@ export default function SiteNavigation() {
   return (
     <nav
       aria-label="Main navigation"
-      className="relative z-10 flex h-[65px] shrink-0 items-center justify-between gap-4 border-b border-white/[.31] bg-gradient-to-r from-transparent to-[#0d0d0d]/80 px-8 font-[family-name:'Inter_Variable',Arial,sans-serif] font-normal text-white backdrop-blur-sm md:h-[73px]"
+      className="relative z-10 flex h-[65px] shrink-0 items-center justify-between gap-4 border-b border-white/[.31] bg-gradient-to-r from-transparent to-[#0d0d0d]/80 px-4 font-[family-name:'Inter_Variable',Arial,sans-serif] font-normal text-white backdrop-blur-sm sm:px-8 md:h-[73px]"
       onKeyDown={(event) => {
         if (event.key === "Escape" && menuOpen) {
           closeMenu();
@@ -33,7 +33,7 @@ export default function SiteNavigation() {
       </Link>
       <button
         type="button"
-        className="grid size-10 shrink-0 place-items-center rounded-md hover:bg-white/10 md:hidden"
+        className="grid size-11 shrink-0 place-items-center rounded-md hover:bg-white/10 md:hidden"
         aria-label={menuOpen ? "Close menu" : "Open menu"}
         aria-expanded={menuOpen}
         aria-controls="home-navigation-links"
@@ -44,7 +44,7 @@ export default function SiteNavigation() {
       <div
         id="home-navigation-links"
         className={cn(
-          "max-md:absolute max-md:right-4 max-md:top-full max-md:w-[min(224px,calc(100%_-_32px))] max-md:flex-col max-md:gap-1 max-md:rounded-[9px] max-md:border max-md:border-white/[.31] max-md:bg-[#0d0d0d] max-md:p-2 max-md:[&_a]:px-3 max-md:[&_a]:py-2 md:flex md:items-center md:gap-8",
+          "max-md:absolute max-md:right-4 max-md:top-full max-md:w-[min(224px,calc(100%_-_32px))] max-md:flex-col max-md:gap-1 max-md:rounded-[9px] max-md:border max-md:border-white/[.31] max-md:bg-[#0d0d0d] max-md:p-2 max-md:[&_a]:px-3 max-md:[&_a]:py-2.5 md:flex md:items-center md:gap-8",
           menuOpen ? "flex" : "hidden",
         )}
       >

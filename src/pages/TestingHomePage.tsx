@@ -71,7 +71,7 @@ export default function HomePage({
         />
         <SiteNavigation />
         <div className={cn(contentWidth, "self-center py-1.5")}>
-          <h1 className="text-9xl font-bold leading-[1.05] max-[700px]:text-8xl">
+          <h1 className="text-9xl font-bold leading-[1.05] max-[700px]:text-[clamp(3rem,15.5vw,5.75rem)]">
             <span className="block">Protect.</span>
             <span className="ml-[.33em] block">Restore.</span>
             <span className="block">Perfect.</span>
@@ -123,16 +123,16 @@ export default function HomePage({
                   className="grid gap-3 min-[701px]:grid-cols-2 min-[701px]:gap-5"
                   key={title}
                 >
-                  <div className="flex flex-col items-start justify-center bg-[#181818] px-7 py-8 md:px-10 lg:px-14 lg:py-12">
+                  <div className="flex flex-col items-start justify-center bg-[#181818] px-5 py-6 sm:px-7 sm:py-8 md:px-10 lg:px-14 lg:py-12">
                     <span className="font-mono text-xs font-medium tracking-widest text-[#a3a3a3]">
                       {String(index + 1).padStart(2, "0")}
                     </span>
-                    <h3 className="mt-3 text-4xl font-bold">{title}</h3>
-                    <p className="mt-4 max-w-[34em] text-lg leading-relaxed text-[#b7b7b7]">
+                    <h3 className="mt-3 text-3xl font-bold sm:text-4xl">{title}</h3>
+                    <p className="mt-4 max-w-[34em] text-base leading-relaxed text-[#b7b7b7] sm:text-lg">
                       {portfolioLayout ? previewDescription : description}
                     </p>
                     <a
-                      className="group mt-6 inline-flex items-center gap-2 text-lg font-semibold"
+                      className="group mt-6 inline-flex min-h-11 items-center gap-2 text-sm font-semibold sm:text-lg"
                       href={emailLink(`Enquiry about ${title}`)}
                     >
                       <span className="relative inline-block after:absolute after:-bottom-2 after:left-0 after:h-px after:w-full after:origin-left after:scale-x-0 after:bg-current after:content-[''] after:transition-transform after:duration-300 after:ease-out group-hover:after:scale-x-100 group-focus-visible:after:scale-x-100 motion-reduce:after:transition-none">
@@ -198,7 +198,7 @@ function SectionAction({ href, children }: { href: string; children: string }) {
   return (
     <a
       className={cn(
-        "relative isolate inline-flex overflow-hidden min-h-14 items-center gap-[.75em] bg-white px-8 py-3 font-mono text-base font-medium tracking-[.08em] text-[#0d0d0d] uppercase ",
+        "relative isolate inline-flex min-h-14 max-w-full items-center gap-[.75em] overflow-hidden bg-white px-5 py-3 font-mono text-sm font-medium tracking-[.08em] text-[#0d0d0d] uppercase sm:px-8 sm:text-base",
         "before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:-z-10 before:w-1/2 before:-translate-x-full before:bg-gradient-to-br before:from-transparent before:via-neutral-300/70 before:to-transparent before:content-['']",
         "motion-safe:before:transition-transform motion-safe:before:duration-500 motion-safe:before:ease-out motion-safe:hover:before:translate-x-[220%] motion-safe:focus-visible:before:translate-x-[220%]",
       )}

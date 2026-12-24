@@ -107,11 +107,13 @@ function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onC
 }) {
   const [section, setSection] = useState<Section>("dashboard");
   const [revenueVisible, setRevenueVisible] = useState(false);
+  const [bookingsInitialFilter, setBookingsInitialFilter] = useState<"All" | "Pending">("All");
   const today = useCoatingToday();
   const dueLimit = format(addDays(parseISO(today), 30), "yyyy-MM-dd");
   const coatingDue = coatedVehicles(data.coatings ?? [], today).filter(v => nextCoatingAction(v) && nextCoatingAction(v)! <= dueLimit).length;
   const changeCoating: ChangeCoating = onChangeCoating ?? (async (action) => setData(d => localCoatingChange(d, action)));
-  function navigate(next: Section) {
+  function navigate(next: Section, filter: "All" | "Pending" = "All") {
+    if (next === "bookings") setBookingsInitialFilter(filter);
     setSection(next);
     window.scrollTo({ top: 0, behavior: "instant" });
   }
@@ -137,12 +139,13 @@ function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onC
       </aside>
       <main className="min-w-0 flex-1 px-4 py-6 sm:px-8 lg:px-12 lg:py-8 2xl:px-16">
         {section === "dashboard" && <><Dashboard data={data} onBookings={() => navigate("bookings")}
+          onPendingBookings={() => navigate("bookings", "Pending")}
           revenueVisible={revenueVisible} onToggleRevenue={() => setRevenueVisible(visible => !visible)} />
           {coatingDue > 0 && <button onClick={() => navigate("coatings")} className={panel + " mt-6 flex w-full max-w-xl items-center gap-3 p-4 text-left hover:bg-[#262626]"}>
             <ShieldCheck className="text-amber-300" size={22} /><span><span className="block font-semibold">Coating maintenance</span>
               <span className="text-sm text-[#bbb]">{coatingDue} vehicle{coatingDue === 1 ? "" : "s"} with maintenance or reapplication due within 30 days</span></span></button>}
           <button onClick={() => navigate("employees")} className={panel + " mt-5 p-4 text-left text-sm hover:bg-[#262626]"}>Manage employees and time corrections</button></>}
-        {section === "bookings" && <BookingsView data={data} setData={setData} onNew={() => navigate("new")} onQuickEntry={onQuickEntry} onVisibility={onVisibility} onDeleteCompleted={onDeleteCompleted} />}
+        {section === "bookings" && <BookingsView data={data} setData={setData} onNew={() => navigate("new")} onQuickEntry={onQuickEntry} onVisibility={onVisibility} onDeleteCompleted={onDeleteCompleted} initialFilter={bookingsInitialFilter} />}
         {section === "employees" && <EmployeeManagement connected={Boolean(employee)} legacyEmployee={employee} setLegacyEmployee={setEmployee} />}
         {section === "clients" && <ClientsView data={data} setData={setData} onClientArchive={onClientArchive} onDeleteCompleted={onDeleteCompleted} onMergeClients={onMergeClients} onMergeVehicles={onMergeVehicles} onDeleteVehicle={onDeleteVehicle} onChangeCoating={changeCoating} />}
         {section === "coatings" && <CoatingsView data={data} onChange={changeCoating} onChangePreset={onChangePreset} />}

@@ -1,6 +1,6 @@
 import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { addDays, format, parseISO } from "date-fns";
-import { ChevronDown, Download, Eye, EyeOff, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowRight, ChevronDown, Download, Eye, EyeOff, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { type AdminData, type AdminBooking, type AdminClient, type CatalogItem, type QuickCompletedEntry, type BookingVisibilityAction, type ClientArchiveAction, type ChangeCoating, type BookingStatus, bookingVehicle, bookingClientName, clientVehicles, makeId, money } from "@/lib/testingAdminData";
 import { control, Empty, Field, heading, Modal, panel, primary, secondary } from "./AdminUI";
@@ -29,8 +29,8 @@ const displayTime = (time: string) => {
   return String(hours % 12 || 12).padStart(2, "0") + ":" + String(minutes).padStart(2, "0") + (hours >= 12 ? " PM" : " AM");
 };
 
-export function Dashboard({ data, onBookings, revenueVisible, onToggleRevenue }: {
-  data: AdminData; onBookings: () => void; revenueVisible: boolean; onToggleRevenue: () => void;
+export function Dashboard({ data, onBookings, onPendingBookings, revenueVisible, onToggleRevenue }: {
+  data: AdminData; onBookings: () => void; onPendingBookings: () => void; revenueVisible: boolean; onToggleRevenue: () => void;
 }) {
   const [period, setPeriod] = useState<"Weeks" | "Months">("Weeks");
   const today = athensDateKey(new Date());
@@ -47,25 +47,37 @@ export function Dashboard({ data, onBookings, revenueVisible, onToggleRevenue }:
     { label: "MTD Revenue", value: money(revenue), note: "Completed bookings this month", color: "text-green-400" },
     { label: "Upcoming Appointments", value: upcoming.length, note: "From today onward", color: "text-green-400" },
     { label: "Average Ticket Size", value: money(monthBookings.length ? revenue / monthBookings.length : 0), note: "This month", color: "text-green-400" },
-    { label: "Pending Requests", value: pending.length, note: "Action required: confirm or reschedule", color: "text-amber-400" },
+    { label: "Pending Requests", value: pending.length,
+      note: pending.length ? "Action required: confirm or reschedule" : "No action required",
+      color: pending.length ? "text-amber-400" : "text-green-400" },
   ];
   return <>
     <h1 className={heading}>Dashboard Overview</h1>
     <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-      {metrics.map((metric, i) => <div key={metric.label} className={panel + " p-5 " + (i === 3 ? "border-amber-500/60" : "")}>
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-sm text-[#999]">{metric.label}</p>
-          {i === 0 && <button type="button" onClick={onToggleRevenue} aria-pressed={revenueVisible}
-            aria-label={revenueVisible ? "Hide MTD revenue" : "Show MTD revenue"}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2 text-xs text-[#bbb] hover:bg-[#292929] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400">
-            {revenueVisible ? <EyeOff size={16} /> : <Eye size={16} />}{revenueVisible ? "Hide" : "Show"}
-          </button>}
-        </div>
-        {i === 0 && !revenueVisible
-          ? <p className="mt-2 text-3xl font-medium"><span aria-hidden="true" className="inline-block select-none blur-[6px]">€0,000</span><span className="sr-only">Revenue hidden</span></p>
-          : <p className="mt-2 text-3xl font-medium">{metric.value}</p>}
-        <p className={"mt-2 text-xs " + metric.color}>{metric.note}</p>
-      </div>)}
+      {metrics.map((metric, i) => {
+        const content = <>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm text-[#999]">{metric.label}</p>
+            {i === 0 && <button type="button" onClick={onToggleRevenue} aria-pressed={revenueVisible}
+              aria-label={revenueVisible ? "Hide MTD revenue" : "Show MTD revenue"}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2 text-xs text-[#bbb] hover:bg-[#292929] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400">
+              {revenueVisible ? <EyeOff size={16} /> : <Eye size={16} />}{revenueVisible ? "Hide" : "Show"}
+            </button>}
+            {i === 3 && pending.length > 0 && <ArrowRight size={16} className="text-amber-400" aria-hidden="true" />}
+          </div>
+          {i === 0 && !revenueVisible
+            ? <p className="mt-2 text-3xl font-medium"><span aria-hidden="true" className="inline-block select-none blur-[6px]">€0,000</span><span className="sr-only">Revenue hidden</span></p>
+            : <p className="mt-2 text-3xl font-medium">{metric.value}</p>}
+          <p className={"mt-2 text-xs " + metric.color}>{metric.note}</p>
+        </>;
+        const className = panel + " w-full p-5 text-left " + (i === 3 && pending.length > 0
+          ? "border-amber-500/60 hover:bg-[#222] focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400"
+          : "border-[#303030]");
+        return i === 3 && pending.length > 0
+          ? <button key={metric.label} type="button" aria-label={"View " + pending.length + " pending booking" + (pending.length === 1 ? "" : "s")}
+              onClick={onPendingBookings} className={className}>{content}</button>
+          : <div key={metric.label} className={className + (i === 3 ? " cursor-default" : "")}>{content}</div>;
+      })}
     </div>
     <section className={panel + " mt-10 p-4 sm:p-6"}>
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -111,14 +123,15 @@ function exportArchive(data: AdminData) {
   URL.revokeObjectURL(url);
 }
 
-export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility, onDeleteCompleted }: ViewProps & {
+export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility, onDeleteCompleted, initialFilter = "All" }: ViewProps & {
   onNew: () => void; onQuickEntry?: (entry: QuickCompletedEntry) => Promise<void>;
   onVisibility?: (action: BookingVisibilityAction) => Promise<void>;
   onDeleteCompleted?: (id: string) => Promise<void>;
+  initialFilter?: "All" | "Pending";
 }) {
   const [tab, setTab] = useState<"active" | "archive">("active");
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState("All");
+  const [filter, setFilter] = useState<string>(initialFilter);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<AdminBooking | null>(null);
   const [selectedBooking, setSelectedBooking] = useState<string | null>(null);

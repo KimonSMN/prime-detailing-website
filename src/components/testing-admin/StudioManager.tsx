@@ -307,7 +307,7 @@ function Enquiry({ quote, done }: { quote: StudioQuote; done: () => void }) {
   return (
     <details className={panel + " p-4 text-sm [overflow-wrap:anywhere]"}>
       <summary className="cursor-pointer">
-        {quote.name} · {quote.service} · {quote.vehicle} ({quote.size}) · {quote.created.slice(0, 10)}
+        {quote.name} · {quote.service} · {quote.vehicle}{quote.size && " (" + quote.size + ")"} · {quote.created.slice(0, 10)}
       </summary>
       <p className="mt-4">
         {quote.email} · {quote.phone}

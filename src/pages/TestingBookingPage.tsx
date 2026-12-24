@@ -20,7 +20,7 @@ import { useStudio } from "@/lib/useStudio";
 import { adminTestingRequest } from "@/lib/testingBackend";
 import { athensDateKey, getBookingStartTimes } from "@/lib/bookingDuration";
 import { formatPhone, phoneKey } from "@/lib/clientContact";
-import { availableUpgrades, conflicts, estimate, sizes, type Size } from "@/lib/studioCatalog";
+import { availableUpgrades, conflicts, bookingEstimate, sizes } from "@/lib/studioCatalog";
 import "@fontsource-variable/inter";
 
 const receiptEdge =
@@ -35,7 +35,7 @@ const card = (pressed: boolean) =>
   cardStyle + (pressed ? " border-white bg-white text-black" : " border-[#4b4b4b] hover:border-white");
 const labelClass =
   "pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs uppercase text-[#aaa] transition-all peer-focus:top-0 peer-focus:bg-[#111212] peer-focus:px-1 peer-[:not(:placeholder-shown)]:top-0 peer-[:not(:placeholder-shown)]:bg-[#111212] peer-[:not(:placeholder-shown)]:px-1";
-type CalendarDay = { status: "open" | "limited" | "full"; times: { time: string; until: string }[] };
+type CalendarDay = { status: "open" | "limited" | "full" | "closed"; times: { time: string; until: string }[] };
 
 export default function TestingBookingPage() {
   const { catalog, revision, isError, t, name, cost, money, timing, description } = useStudio();
@@ -47,7 +47,7 @@ export default function TestingBookingPage() {
   const [group, setGroup] = useState("");
   const category = selected?.category ?? group;
   const [step, setStep] = useState(0);
-  const [size, setSize] = useState<Size | undefined>(sizes.find((s) => s === params.get("size")));
+  const size = sizes.find((s) => s === params.get("size"));
   const [ids, setIds] = useState<string[]>([]);
   const today = parseISO(athensDateKey(new Date()));
   const [month, setMonth] = useState(() => startOfMonth(today));
@@ -68,46 +68,35 @@ export default function TestingBookingPage() {
   const [requestId] = useState(() => crypto.randomUUID());
   const title = useRef<HTMLHeadingElement>(null);
   const options = catalog && selected ? availableUpgrades(catalog, selected) : [];
-  const result = selected && catalog ? estimate(catalog, id, size ?? "small", ids) : null;
+  const result = selected && catalog ? bookingEstimate(catalog, id, size, ids) : null;
   const vehicle = [details.brand.trim(), details.model.trim()].filter(Boolean).join(" ");
   const query = new URLSearchParams({
     serviceId: id,
-    size: size ?? "small",
+    ...(size ? { size } : {}),
     addonIds: ids.join(","),
     month: format(month, "yyyy-MM"),
   });
   const calendar = useQuery({
     queryKey: ["studio-month", query.toString(), revision],
-    enabled: !!result?.bookable && step >= 1,
+    enabled: !!result && step >= 1,
     queryFn: () => adminTestingRequest<{ days: Record<string, CalendarDay> }>("/api/testing-booking?" + query),
     retry: 1,
   });
-  const calendarDays = result?.bookable
-    ? calendar.data?.days
-    : Object.fromEntries(
-        eachDayOfInterval({ start: startOfMonth(month), end: endOfMonth(month) }).map((day) => {
-          const key = format(day, "yyyy-MM-dd");
-          return [key, { status: "preference", times: getBookingStartTimes(key).map((time) => ({ time, until: "" })) }];
-        }),
-      );
+  const calendarDays = calendar.data?.days;
   const slot = calendarDays?.[date]?.times.find((s) => s.time === time);
   const action = result?.bookable ? "submit" : selected?.mode === "consultation" ? "consultation" : "quote";
   const showAppointment = true;
   const starting =
-    result && (!size || !result.service.sizes || result.addons.some((a) => !a.sizes && a.mode !== "upgrade"));
-  const total =
-    !size && selected?.sizes
-      ? t("chooseSize")
-      : result
-        ? (starting && result.price != null ? t("from") + " " : "") + money(result.price)
-        : selected
-          ? cost(selected)
-          : "";
+    result &&
+    ((!size && !!result.service.sizes) ||
+      !result.service.sizes ||
+      result.addons.some((a) => !a.sizes && a.mode !== "upgrade"));
+  const total = result ? (starting && result.price != null ? t("from") + " " : "") + money(result.price) : "";
   const canContinue = [
     !!selected,
     !!result && !!slot,
     !!result,
-    !!size &&
+    !!slot &&
       !!details.brand.trim() &&
       !!details.model.trim() &&
       !!details.first.trim() &&
@@ -133,7 +122,7 @@ export default function TestingBookingPage() {
     setDate("");
   }
   async function submit() {
-    if (!result || busy || (result.bookable && !slot)) return;
+    if (!result || busy || !slot) return;
     setBusy(true);
     setFailed(false);
     try {
@@ -365,7 +354,7 @@ export default function TestingBookingPage() {
                         (day) => {
                           const key = format(day, "yyyy-MM-dd");
                           const outside = day.getMonth() !== month.getMonth();
-                          const closed = day.getDay() === 0 || day < today;
+                          const closed = day.getDay() === 0 || day < today || calendarDays?.[key]?.status === "closed";
                           const status = calendarDays?.[key]?.status;
                           const full = status === "full";
                           return (
@@ -391,11 +380,9 @@ export default function TestingBookingPage() {
                                         ? "border-white bg-white text-black"
                                         : !status
                                           ? "border-[#333] bg-[#191a1a] text-[#666]"
-                                          : status === "preference"
-                                            ? "border-[#666] text-white hover:border-white"
-                                            : status === "limited"
-                                              ? "border-[#d9ae24] bg-[#202121] text-[#e2bd35] hover:bg-[#292820]"
-                                              : "border-[#319751] bg-[#202121] text-[#48bd69] hover:bg-[#202b23]")
+                                          : status === "limited"
+                                            ? "border-[#d9ae24] bg-[#202121] text-[#e2bd35] hover:bg-[#292820]"
+                                            : "border-[#319751] bg-[#202121] text-[#48bd69] hover:bg-[#202b23]")
                               }
                             >
                               {format(day, "d")}
@@ -424,7 +411,9 @@ export default function TestingBookingPage() {
                           return (
                             <button
                               type="button"
-                              key={start}
+                              key={format(parseISO(date + "T" + start), locale === el ? "HH:mm" : "hh:mm a", {
+                                locale,
+                              })}
                               disabled={!available}
                               aria-pressed={time === start}
                               onClick={() => setTime(start)}
@@ -437,7 +426,7 @@ export default function TestingBookingPage() {
                                     : "border-[#333] text-[#777]")
                               }
                             >
-                              {start}
+                              {format(parseISO(date + "T" + start), locale === el ? "HH:mm" : "hh:mm a", { locale })}
                             </button>
                           );
                         })}
@@ -452,30 +441,10 @@ export default function TestingBookingPage() {
                     {input("email")}
                     {input("phone")}
                     <div className="sm:col-span-2">
-                      {" "}
                       <div className="grid gap-x-5 gap-y-7 sm:grid-cols-2">
                         {input("brand")}
                         {input("model")}
                       </div>
-                      <fieldset className="my-7">
-                        <legend className="mb-3 text-xs uppercase text-[#aaa]">{t("size")}</legend>
-                        <div className="grid grid-cols-3 gap-2">
-                          {sizes.map((s) => (
-                            <button
-                              type="button"
-                              key={s}
-                              onClick={() => {
-                                setSize(s);
-                              }}
-                              aria-pressed={size === s}
-                              className={card(size === s) + " !px-2 !py-4 !text-center text-sm sm:text-base"}
-                            >
-                              {t(s)}
-                              {selected.sizes && <span className="mt-1 block opacity-70">{cost(selected, s)}</span>}
-                            </button>
-                          ))}
-                        </div>
-                      </fieldset>
                     </div>
                     <label className="relative block sm:col-span-2">
                       <textarea
@@ -557,10 +526,7 @@ export default function TestingBookingPage() {
                   </>
                 )}
                 {result?.bookable && slot && <SummaryRow label={t("until")} value={slot.until} />}
-                <SummaryRow
-                  label={t("vehicle")}
-                  value={[vehicle, size && t(size)].filter(Boolean).join(" · ") || t("notSelected")}
-                />
+                <SummaryRow label={t("vehicle")} value={vehicle || t("notSelected")} />
                 {selected && timing(selected) && <p>{timing(selected)}</p>}
                 {!!result?.minutes && <SummaryRow label={t("duration")} value={result.minutes + " " + t("minutes")} />}
                 {selected && <SummaryRow label={t("estimate")} value={total} />}

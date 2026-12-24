@@ -1,7 +1,14 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { z } from "zod";
 import { isAdminBookingEmail } from "../../src/lib/bookingContact";
-import { estimate, priceFor, published, sizes, studioSchema, type StudioQuote } from "../../src/lib/studioCatalog";
+import {
+  bookingEstimate,
+  priceFor,
+  published,
+  sizes,
+  studioSchema,
+  type StudioQuote,
+} from "../../src/lib/studioCatalog";
 import { makeInternalBookingEmail } from "../internalBookingEmail";
 import { notifyBooking } from "../testingNotifications";
 import { serverSupabase, workspaceIdentity } from "../testingWorkspaceAuth";
@@ -38,19 +45,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(200).json({ catalog, revision, quotes: data.map((q) => q.payload) });
       }
       if (!req.query.date && !req.query.month) return res.status(200).json({ catalog: published(catalog), revision });
-      const selection = estimate(
+      const selection = bookingEstimate(
         catalog,
         String(req.query.serviceId),
-        z.enum(sizes).parse(req.query.size),
+        z.enum(sizes).optional().parse(req.query.size),
         String(req.query.addonIds ?? "")
           .split(",")
           .filter(Boolean),
       );
-      if (!selection.bookable) throw new Error("Invalid appointment");
       if (req.query.month) {
-        const days = await studioMonth(db, String(req.query.month), selection.minutes!);
+        const days = await studioMonth(db, String(req.query.month), selection.bookable ? selection.minutes : null);
         return res.status(200).json({ days });
       }
+      if (!selection.bookable) throw new Error("Invalid appointment");
       const slots = await studioTimes(db, String(req.query.date), selection.minutes!);
       return res.status(200).json({ slots: slots.map(({ time, until }) => ({ time, until })) });
     }
@@ -99,7 +106,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       input = requestSchema.parse(body);
       if (input.revision !== revision) return stale();
     }
-    const selection = estimate(catalog, input.serviceId, input.size, input.addonIds);
+    const selection = bookingEstimate(catalog, input.serviceId, input.size, input.addonIds);
     const { service, addons } = selection;
     if (input.action === "quote") {
       const payload = createQuote(input, selection);
@@ -116,7 +123,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       throw new Error("Invalid appointment");
     const slot = (await studioTimes(db, input.date, minutes, manual)).find((s) => s.time === input.time);
     if (!slot) return res.status(409).json({ error: "That time is no longer available. Please choose another." });
-    const details = addons.map((a) => ({ id: a.id, name: a.name, price: priceFor(a, input.size) ?? 0 }));
+    const details = addons.map((a) => ({
+      id: a.id,
+      name: a.name,
+      price: (input.size ? priceFor(a, input.size) : a.sizes ? Math.min(...a.sizes) : a.price) ?? 0,
+    }));
     const internal = isAdminBookingEmail(input.email);
     const customer = {
       name: input.name,
@@ -140,7 +151,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       duration: minutes + " minutes",
       status: "Pending",
       vehicleName: input.vehicle,
-      notes: ["Vehicle size " + input.size, input.notes].filter(Boolean).join("\n"),
+      notes: [input.size && "Vehicle size " + input.size, input.notes].filter(Boolean).join("\n"),
       receipt: false,
     };
     const { data: result, error } = await db.rpc("testing_workspace_public_book", {

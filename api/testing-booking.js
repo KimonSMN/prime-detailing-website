@@ -96,6 +96,13 @@ function estimate(catalog, serviceId, size, ids) {
   const bookable = service.mode === "appointment" && price != null && !!minutes && minutes <= 600 && !lines.some((t) => t.days);
   return { service, addons, price, minutes, bookable };
 }
+function bookingEstimate(catalog, serviceId, size, ids) {
+  if (size) return estimate(catalog, serviceId, size, ids);
+  const estimates = sizes.map((candidate) => estimate(catalog, serviceId, candidate, ids));
+  return estimates.reduce(
+    (lowest, candidate) => (candidate.price ?? Infinity) < (lowest.price ?? Infinity) ? candidate : lowest
+  );
+}
 
 // server/internalBookingEmail.ts
 import { randomBytes } from "node:crypto";
@@ -584,7 +591,7 @@ async function readStudio(db) {
   return { catalog: studioSchema.parse(data.payload), revision: String(data.updated_at) };
 }
 var requestSchema = publicRequest.omit({ date: true, time: true }).extend({
-  size: z3.enum(sizes),
+  size: z3.enum(sizes).optional(),
   revision: z3.string().min(1),
   action: z3.enum(["quote", "book"]),
   date: publicRequest.shape.date.optional(),
@@ -651,13 +658,19 @@ async function studioMonth(db, month, minutes) {
   const start = parseISO3(month + "-01");
   if (!/^\d{4}-\d{2}$/.test(month) || !isValid(start)) throw new Error("Invalid month");
   const dates = eachDayOfInterval({ start, end: endOfMonth(start) }).map((day) => format2(day, "yyyy-MM-dd"));
-  const days = dates.map((date) => ({ date, slots: studioWindows(date, minutes, false) }));
+  const days = dates.map((date) => ({ date, slots: studioWindows(date, minutes ?? 1, false) }));
   const last = days.flatMap((day) => day.slots).at(-1);
   const available = last ? await loadCalendar(db, last.occupiedUntil) : () => false;
   return Object.fromEntries(
     days.map(({ date, slots }) => {
       const times = slots.filter(available).map((slot) => ({ time: slot.time, until: displaySlot(slot).until }));
-      return [date, { status: !times.length ? "full" : times.length < slots.length ? "limited" : "open", times }];
+      return [
+        date,
+        {
+          status: !slots.length ? "closed" : !times.length ? "full" : times.length < slots.length ? "limited" : "open",
+          times
+        }
+      ];
     })
   );
 }
@@ -680,17 +693,17 @@ async function handler(req, res) {
         return res.status(200).json({ catalog, revision, quotes: data.map((q) => q.payload) });
       }
       if (!req.query.date && !req.query.month) return res.status(200).json({ catalog: published(catalog), revision });
-      const selection2 = estimate(
+      const selection2 = bookingEstimate(
         catalog,
         String(req.query.serviceId),
-        z4.enum(sizes).parse(req.query.size),
+        z4.enum(sizes).optional().parse(req.query.size),
         String(req.query.addonIds ?? "").split(",").filter(Boolean)
       );
-      if (!selection2.bookable) throw new Error("Invalid appointment");
       if (req.query.month) {
-        const days = await studioMonth(db, String(req.query.month), selection2.minutes);
+        const days = await studioMonth(db, String(req.query.month), selection2.bookable ? selection2.minutes : null);
         return res.status(200).json({ days });
       }
+      if (!selection2.bookable) throw new Error("Invalid appointment");
       const slots = await studioTimes(db, String(req.query.date), selection2.minutes);
       return res.status(200).json({ slots: slots.map(({ time, until }) => ({ time, until })) });
     }
@@ -724,7 +737,7 @@ async function handler(req, res) {
       input = requestSchema.parse(body);
       if (input.revision !== revision) return stale();
     }
-    const selection = estimate(catalog, input.serviceId, input.size, input.addonIds);
+    const selection = bookingEstimate(catalog, input.serviceId, input.size, input.addonIds);
     const { service, addons } = selection;
     if (input.action === "quote") {
       const payload = createQuote(input, selection);
@@ -741,7 +754,11 @@ async function handler(req, res) {
       throw new Error("Invalid appointment");
     const slot = (await studioTimes(db, input.date, minutes, manual)).find((s) => s.time === input.time);
     if (!slot) return res.status(409).json({ error: "That time is no longer available. Please choose another." });
-    const details = addons.map((a) => ({ id: a.id, name: a.name, price: priceFor(a, input.size) ?? 0 }));
+    const details = addons.map((a) => ({
+      id: a.id,
+      name: a.name,
+      price: (input.size ? priceFor(a, input.size) : a.sizes ? Math.min(...a.sizes) : a.price) ?? 0
+    }));
     const internal = isAdminBookingEmail(input.email);
     const customer = {
       name: input.name,
@@ -764,7 +781,7 @@ async function handler(req, res) {
       duration: minutes + " minutes",
       status: "Pending",
       vehicleName: input.vehicle,
-      notes: ["Vehicle size " + input.size, input.notes].filter(Boolean).join("\n"),
+      notes: [input.size && "Vehicle size " + input.size, input.notes].filter(Boolean).join("\n"),
       receipt: false
     };
     const { data: result, error } = await db.rpc("testing_workspace_public_book", {

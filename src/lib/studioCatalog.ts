@@ -104,6 +104,14 @@ export function estimate(catalog: StudioCatalog, serviceId: string, size: Size, 
     service.mode === "appointment" && price != null && !!minutes && minutes <= 600 && !lines.some((t) => t.days);
   return { service, addons, price, minutes, bookable };
 }
+// When the vehicle size is unknown, quote the lowest complete estimate.
+export function bookingEstimate(catalog: StudioCatalog, serviceId: string, size: Size | undefined, ids: string[]) {
+  if (size) return estimate(catalog, serviceId, size, ids);
+  const estimates = sizes.map((candidate) => estimate(catalog, serviceId, candidate, ids));
+  return estimates.reduce((lowest, candidate) =>
+    (candidate.price ?? Infinity) < (lowest.price ?? Infinity) ? candidate : lowest,
+  );
+}
 export type StudioQuote = {
   requestId: string;
   created: string;
@@ -111,7 +119,7 @@ export type StudioQuote = {
   email: string;
   phone: string;
   vehicle: string;
-  size: Size;
+  size?: Size;
   notes: string;
   serviceId: string;
   addonIds: string[];

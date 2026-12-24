@@ -116,6 +116,7 @@ test("testing API enforces revision, catalogue prices, quotation routing and pen
   let saved = structuredClone(catalog);
   let quote: Record<string, unknown> | undefined;
   const bookings: Record<string, unknown>[] = [];
+  let blocks: { start_at: string; minutes: number }[] = [];
   globalThis.fetch = async (url, init) => {
     const u = new URL(String(url));
     const data = init?.body ? JSON.parse(String(init.body)) : {};
@@ -144,7 +145,8 @@ test("testing API enforces revision, catalogue prices, quotation routing and pen
       }
       return Response.json({ payload: saved, updated_at: revision });
     }
-    if (/\/(booking|service|addon|admin_block)$/.test(u.pathname)) return Response.json([]);
+    if (u.pathname.endsWith("/admin_block")) return Response.json(blocks);
+    if (/\/(booking|service|addon)$/.test(u.pathname)) return Response.json([]);
     throw new Error("Unexpected request " + u.pathname);
   };
   async function send(body: unknown) {
@@ -169,6 +171,14 @@ test("testing API enforces revision, catalogue prices, quotation routing and pen
   assert.equal(month["2090-01-09"].times.find((s) => s.time === "14:00")?.until, "2090-01-09 19:00");
   assert.ok(!month["2090-01-09"].times.some((s) => s.time === "16:00" || s.time === "18:00"));
   await assert.rejects(studioMonth(serverSupabase(), "2090-13", 180), /Invalid month/);
+  blocks = [{ start_at: "2090-01-09T06:00:00Z", minutes: 720 }];
+  const preferred = await studioMonth(serverSupabase(), "2090-01", null);
+  assert.equal(preferred["2090-01-08"].status, "closed");
+  assert.equal(preferred["2090-01-09"].status, "full");
+  assert.deepEqual(preferred["2090-01-09"].times, []);
+  const past = await studioMonth(serverSupabase(), "2000-01", null);
+  assert.equal(past["2000-01-03"].status, "closed");
+  blocks = [];
   const base = {
     requestId: crypto.randomUUID(),
     revision,
@@ -211,6 +221,20 @@ test("testing API enforces revision, catalogue prices, quotation routing and pen
   );
   assert.equal(bookings[1].price, 152);
   assert.equal(bookings[1].estimatedMinutes, 160);
+  assert.equal(
+    await send({
+      ...base,
+      ...appointment,
+      revision,
+      size: undefined,
+      requestId: crypto.randomUUID(),
+      serviceId: "signature-detail",
+      addonIds: [],
+    }),
+    201,
+  );
+  assert.equal(bookings[2].price, 130);
+  assert.equal(bookings[2].vehicleSize, undefined);
 });
 
 test("package details expand the included work without adding it to the estimate", () => {

@@ -5,9 +5,7 @@ import { ArrowRight, CornerDownRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import hero from "../assets/home/hero.png";
-import paint from "../assets/home/paint.png";
-import ceramic from "../assets/home/ceramic.png";
-import full from "../assets/home/full.png";
+import { studioImage, useStudio } from "@/lib/useStudio";
 import SiteNavigation from "../components/SiteNavigation";
 import SiteFooter from "../components/SiteFooter";
 import { emailLink } from "../lib/contact";
@@ -16,38 +14,13 @@ import "@fontsource-variable/inter";
 const contentWidth = "mx-auto w-[86%] max-w-[1650px] max-[700px]:w-[90%]";
 const sectionFrame = cn(contentWidth, "border-b-2 border-[#727272]");
 
-const services = [
-  {
-    title: "Paint Correction",
-    image: paint,
-    previewDescription:
-      "Sharper reflections and clearer paint. Multi-stage polishing reduces swirl marks, scratches, and oxidation.",
-    description:
-      "Eliminate swirl marks, deep scratches and oxidation. Multi-stage machine polishing restores mirror clarity and depth to your vehicle's clear coat.",
-  },
-  {
-    title: "Ceramic Coating",
-    image: ceramic,
-    previewDescription:
-      "Water beads and rolls off a glossier finish. A ceramic coating helps shield the paint from UV exposure, chemicals, and road grime.",
-    description:
-      "Ultra-durable, nano-ceramic protection engineered to guard against UV rays, chemicals, and environmental contaminants with intense hydrophobic shine.",
-  },
-  {
-    title: "Full Detail",
-    image: full,
-    previewDescription:
-      "A deep clean inside and out. We lift grime from the paint and clean the cabin, including the surfaces you touch every day.",
-    description:
-      "An exhaustive reconditioning program. Complete exterior decontamination combined with deep interior sanitization to reset your vehicle to showroom standard.",
-  },
-];
-
 export default function HomePage({
   selectedWork,
 }: {
   selectedWork?: ReactNode;
 }) {
+  const {catalog,name,description,t} = useStudio();
+  const services = catalog?.categories.map(g => ({id:g.id,title:name(g),description:description(g),image:studioImage(g.image)})) ?? [];
   const portfolioLayout = Boolean(selectedWork);
 
   return (
@@ -112,16 +85,16 @@ export default function HomePage({
           id="services"
         >
           <SectionLabel as="h2" className="mb-[max(24px,3.3vw)]">
-            Services Collection
+            {t("services")}
           </SectionLabel>
           <div
             className={portfolioLayout ? "space-y-6 md:space-y-8" : "space-y-4"}
           >
             {services.map(
-              ({ title, image, description, previewDescription }, index) => (
+              ({ id, title, image, description }, index) => (
                 <article
                   className="grid gap-3 min-[701px]:grid-cols-2 min-[701px]:gap-5"
-                  key={title}
+                  key={id}
                 >
                   <div className="flex flex-col items-start justify-center bg-[#181818] px-5 py-6 sm:px-7 sm:py-8 md:px-10 lg:px-14 lg:py-12">
                     <span className="font-mono text-xs font-medium tracking-widest text-[#a3a3a3]">
@@ -129,14 +102,14 @@ export default function HomePage({
                     </span>
                     <h3 className="mt-3 text-3xl font-bold sm:text-4xl">{title}</h3>
                     <p className="mt-4 max-w-[34em] text-base leading-relaxed text-[#b7b7b7] sm:text-lg">
-                      {portfolioLayout ? previewDescription : description}
+                      {description}
                     </p>
                     <a
                       className="group mt-6 inline-flex min-h-11 items-center gap-2 text-sm font-semibold sm:text-lg"
-                      href={emailLink(`Enquiry about ${title}`)}
+                      href={"/testing-services?category="+id}
                     >
                       <span className="relative inline-block after:absolute after:-bottom-2 after:left-0 after:h-px after:w-full after:origin-left after:scale-x-0 after:bg-current after:content-[''] after:transition-transform after:duration-300 after:ease-out group-hover:after:scale-x-100 group-focus-visible:after:scale-x-100 motion-reduce:after:transition-none">
-                        INQUIRE ABOUT SERVICE
+                        {t("browse").toUpperCase()}
                       </span>
                       <ArrowRight
                         className="size-[1.1em] shrink-0 transition-transform duration-300 ease-out group-hover:translate-x-1 group-focus-visible:translate-x-1 motion-reduce:transition-none"

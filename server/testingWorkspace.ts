@@ -4,6 +4,7 @@ import type { AdminBooking, AdminData, CatalogItem, VehicleCoating } from "../sr
 import type { EmployeeData, EmployeeProfile } from "../src/lib/testingEmployeeData";
 import { appointmentWindow } from "./testingSchedule";
 import { serverSupabase } from "./testingWorkspaceAuth";
+import { getBookingStartTimes } from "../src/lib/bookingDuration";
 import { bookingWorkMinutes } from "../src/lib/bookingSchedule";
 import { customBookingMinutes } from "../src/lib/customBookingDuration";
 import { normalizeVehicles } from "../src/lib/vehicleNames";
@@ -133,7 +134,7 @@ export async function readWorkspace(db: Db) {
     const workMinutes = service ? bookingWorkMinutes(date, Number(service.duration_min ?? 0),
       addonLinks.map((l) => { const a = addons.find((row) => row.id === l.addon_id);
         return { duration_min: Number(a?.duration_min ?? 0), slug: a?.slug?.replace(/^testing_/, "") }; })) : customBookingMinutes(extra.duration ?? "") ?? 120;
-    return { id: b.id, clientId: b.customer_id ?? "", clientName: extra.clientName ?? undefined, serviceId: service?.id, service: (service && metadata.get("catalog:" + service.id)?.name) ?? service?.name ?? extra.service ?? "Custom service",
+    return { id: b.id, clientId: b.customer_id ?? "", clientName: extra.clientName ?? undefined, studioServiceId: extra.studioServiceId, vehicleSize: extra.vehicleSize, serviceId: service?.id, service: (service && metadata.get("catalog:" + service.id)?.name) ?? service?.name ?? extra.service ?? "Custom service",
       addons: addonDetails.map((a) => a.id), addonDetails: extra.addonDetails ?? addonDetails,
       date, time: formatInTimeZone(b.preferred_at, studioZone, "HH:mm"),
       price: extra.price ?? servicePrice + addonDetails.reduce((sum, a) => sum + a.price, 0),
@@ -203,7 +204,7 @@ const longevityMonths = z.number().int().min(1).max(1200).nullable();
 const coatingLongevitySchema = z.object({ longevityMinMonths: longevityMonths, longevityMaxMonths: longevityMonths,
   productName: z.string().trim().min(1).max(100).nullable().optional() })
   .refine(v => v.longevityMaxMonths === null || (v.longevityMinMonths !== null && v.longevityMaxMonths >= v.longevityMinMonths));
-export const bookingSchema = z.object({ id: z.string().min(1), clientId: z.string(), clientName: z.string().trim().min(1).max(200).nullish().transform(v => v ?? undefined), serviceId: z.string().optional(), service: z.string().min(1).max(200),
+export const bookingSchema = z.object({ studioServiceId:z.string().optional(), vehicleSize:z.string().optional(), id: z.string().min(1), clientId: z.string(), clientName: z.string().trim().min(1).max(200).nullish().transform(v => v ?? undefined), serviceId: z.string().optional(), service: z.string().min(1).max(200),
   addons: z.array(z.string()).max(100), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
   price: z.number().nonnegative().finite(), duration: z.string().max(100), status: z.enum(["Pending", "Confirmed", "Completed"]),
   receipt: z.boolean(), notes: z.string().max(10000), suppressEmail: z.boolean().optional(), assignedTo: z.enum(["Haris", "John"]).optional(),
@@ -275,7 +276,11 @@ export async function normalizeChanges(raw: unknown, db: Db) {
     v.notes = cleanImportedTechnicianNotes(v.notes);
     const preferredAt = zonedTimeToUtc(v.date + "T" + v.time + ":00", studioZone);
     if (Number.isNaN(preferredAt.getTime()) || formatInTimeZone(preferredAt, studioZone, "yyyy-MM-dd HH:mm") !== v.date + " " + v.time) throw new Error("Invalid appointment date");
-    const service = serviceRows.find((s) => s.id === v.serviceId) ?? serviceRows.find((s) => s.name === v.service);
+    if (v.studioServiceId && v.status !== "Completed" &&
+        (formatInTimeZone(preferredAt, studioZone, "i") === "7" || !getBookingStartTimes(v.date).includes(v.time))) {
+      throw new Error("Invalid studio appointment time");
+    }
+    const service = v.studioServiceId ? undefined : serviceRows.find((s) => s.id === v.serviceId) ?? serviceRows.find((s) => s.name === v.service);
     const details = v.addonDetails ?? v.addons.map((id) => {
       const a = addonRows.find((row) => row.id === id);
       return a ? { id, name: a.name, price: Number(a.base_price ?? 0) } : null;
@@ -283,7 +288,7 @@ export async function normalizeChanges(raw: unknown, db: Db) {
     const linked = details.filter((a) => addonRows.some((row) => row.id === a.id));
     const window = appointmentWindow(v.date, v.time, Number(service?.duration_min ?? customBookingMinutes(v.duration) ?? durationFromLabel(v.duration)),
       linked.map((a) => { const row = addonRows.find((r) => r.id === a.id)!; return { duration_min: Number(row.duration_min ?? 0), slug: row.slug?.replace(/^testing_/, "") }; }), v.estimatedMinutes);
-    return { ...change, value: { ...v, clientId: v.clientId || null, serviceId: service?.id, ...window, durationMinutes: Math.max(1, window.durationMinutes), allowOverlap: true, addonDetails: details, linkedAddonDetails: linked,
+    return { ...change, value: { ...v, clientId: v.clientId || null, serviceId: service?.id, ...window, capacity: v.studioServiceId ? 1 : window.capacity, durationMinutes: Math.max(1, window.durationMinutes), allowOverlap: !v.studioServiceId, addonDetails: details, linkedAddonDetails: linked,
       servicePrice: Math.max(0, v.price - details.reduce((sum, a) => sum + a.price, 0)) } };
   });
 }

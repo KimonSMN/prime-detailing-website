@@ -1,3 +1,5 @@
+import { useTranslation } from "react-i18next";
+import { LanguageSwitcher } from "./ui/language-switcher";
 import { Link } from "react-router-dom";
 import { Menu, X } from "lucide-react";
 import { useState } from "react";
@@ -9,6 +11,7 @@ const bookingClass =
   "inline-flex min-h-10 items-center justify-center whitespace-nowrap rounded-[9px] border border-white bg-white/10 px-[19px] text-base font-bold leading-6 hover:bg-white/20";
 
 export default function SiteNavigation() {
+  const { t } = useTranslation("studio");
   const [menuOpen, setMenuOpen] = useState(false);
   const closeMenu = () => setMenuOpen(false);
 
@@ -33,7 +36,7 @@ export default function SiteNavigation() {
       </Link>
       <button
         type="button"
-        className="grid size-11 shrink-0 place-items-center rounded-md hover:bg-white/10 md:hidden"
+        className="grid size-11 shrink-0 place-items-center rounded-md hover:bg-white/10 lg:hidden"
         aria-label={menuOpen ? "Close menu" : "Open menu"}
         aria-expanded={menuOpen}
         aria-controls="home-navigation-links"
@@ -44,22 +47,23 @@ export default function SiteNavigation() {
       <div
         id="home-navigation-links"
         className={cn(
-          "max-md:absolute max-md:right-4 max-md:top-full max-md:w-[min(224px,calc(100%_-_32px))] max-md:flex-col max-md:gap-1 max-md:rounded-[9px] max-md:border max-md:border-white/[.31] max-md:bg-[#0d0d0d] max-md:p-2 max-md:[&_a]:px-3 max-md:[&_a]:py-2.5 md:flex md:items-center md:gap-8",
+          "max-lg:absolute max-lg:right-4 max-lg:top-full max-lg:w-[min(224px,calc(100%_-_32px))] max-lg:flex-col max-lg:gap-1 max-lg:rounded-[9px] max-lg:border max-lg:border-white/[.31] max-lg:bg-[#0d0d0d] max-lg:p-2 max-lg:[&_a]:px-3 max-lg:[&_a]:py-2.5 lg:flex lg:items-center md:gap-4 lg:gap-8",
           menuOpen ? "flex" : "hidden",
         )}
       >
         <Link to="/testing-home-page" className={linkClass} onClick={closeMenu}>
-          HOME
+          {t("home").toUpperCase()}
         </Link>
         <Link to="/testing-services" className={linkClass} onClick={closeMenu}>
-          SERVICES
+          {t("services").toUpperCase()}
         </Link>
         <Link to="/testing-collection" className={linkClass} onClick={closeMenu}>
-          COLLECTION
+          {t("collection").toUpperCase()}
         </Link>
         <Link to="/testing-booking" className={bookingClass} onClick={closeMenu}>
-          Book An Appointment
+          {t("book")}
         </Link>
+        <LanguageSwitcher />
       </div>
     </nav>
   );

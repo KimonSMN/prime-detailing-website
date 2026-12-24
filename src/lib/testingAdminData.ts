@@ -63,6 +63,8 @@ export type AdminClient = {
   vehicles?: AdminVehicle[];
 };
 export type AdminBooking = {
+  studioServiceId?: string;
+  vehicleSize?: string;
   id: string;
   clientId: string;
   clientName?: string;

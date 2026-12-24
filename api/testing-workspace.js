@@ -37,6 +37,21 @@ function scheduledServiceMinutes(minutes, _extraStaff) {
 function scheduledAddonMinutes(minutes, extraStaff, _slug) {
   return scheduledServiceMinutes(minutes, extraStaff);
 }
+var bookingStartTimes = [
+  "08:00",
+  "09:00",
+  "10:00",
+  "11:00",
+  "12:00",
+  "13:00",
+  "14:00",
+  "17:00",
+  "18:00",
+  "19:00"
+];
+function getBookingStartTimes(_date, _maintenance = false) {
+  return bookingStartTimes;
+}
 
 // src/lib/bookingSchedule.ts
 import { formatInTimeZone, zonedTimeToUtc } from "date-fns-tz";
@@ -384,6 +399,8 @@ async function readWorkspace(db) {
       id: b.id,
       clientId: b.customer_id ?? "",
       clientName: extra.clientName ?? void 0,
+      studioServiceId: extra.studioServiceId,
+      vehicleSize: extra.vehicleSize,
       serviceId: service?.id,
       service: (service && metadata.get("catalog:" + service.id)?.name) ?? service?.name ?? extra.service ?? "Custom service",
       addons: addonDetails.map((a) => a.id),
@@ -514,6 +531,8 @@ var coatingLongevitySchema = z.object({
   productName: z.string().trim().min(1).max(100).nullable().optional()
 }).refine((v) => v.longevityMaxMonths === null || v.longevityMinMonths !== null && v.longevityMaxMonths >= v.longevityMinMonths);
 var bookingSchema = z.object({
+  studioServiceId: z.string().optional(),
+  vehicleSize: z.string().optional(),
   id: z.string().min(1),
   clientId: z.string(),
   clientName: z.string().trim().min(1).max(200).nullish().transform((v) => v ?? void 0),
@@ -606,7 +625,10 @@ async function normalizeChanges(raw, db) {
     v.notes = cleanImportedTechnicianNotes(v.notes);
     const preferredAt = zonedTimeToUtc3(v.date + "T" + v.time + ":00", studioZone);
     if (Number.isNaN(preferredAt.getTime()) || formatInTimeZone2(preferredAt, studioZone, "yyyy-MM-dd HH:mm") !== v.date + " " + v.time) throw new Error("Invalid appointment date");
-    const service = serviceRows.find((s) => s.id === v.serviceId) ?? serviceRows.find((s) => s.name === v.service);
+    if (v.studioServiceId && v.status !== "Completed" && (formatInTimeZone2(preferredAt, studioZone, "i") === "7" || !getBookingStartTimes(v.date).includes(v.time))) {
+      throw new Error("Invalid studio appointment time");
+    }
+    const service = v.studioServiceId ? void 0 : serviceRows.find((s) => s.id === v.serviceId) ?? serviceRows.find((s) => s.name === v.service);
     const details = v.addonDetails ?? v.addons.map((id) => {
       const a = addonRows.find((row) => row.id === id);
       return a ? { id, name: a.name, price: Number(a.base_price ?? 0) } : null;
@@ -627,8 +649,9 @@ async function normalizeChanges(raw, db) {
       clientId: v.clientId || null,
       serviceId: service?.id,
       ...window,
+      capacity: v.studioServiceId ? 1 : window.capacity,
       durationMinutes: Math.max(1, window.durationMinutes),
-      allowOverlap: true,
+      allowOverlap: !v.studioServiceId,
       addonDetails: details,
       linkedAddonDetails: linked,
       servicePrice: Math.max(0, v.price - details.reduce((sum, a) => sum + a.price, 0))

@@ -77,6 +77,7 @@ export function BookingDetailsModal({ booking, data, setData, onClose, onDeleteC
   }
   function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (booking.studioServiceId && overlaps) { setError("Choose a time without overlapping bookings."); return; }
     if (!validMinutes || price === "" || tip === "" || !Number.isFinite(Number(price)) || !Number.isFinite(Number(tip)) || Number(price) < 0 || Number(tip) < 0) {
       setError("Enter a valid duration, price and tip."); return;
     }
@@ -169,7 +170,7 @@ export function BookingDetailsModal({ booking, data, setData, onClose, onDeleteC
         </div>
         <p className="text-xs text-[#999]">Estimated hours set the total working time blocked on the calendar, including enhancements.</p>
         {!!overlaps && <p role="status" className="rounded border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-300">
-          This time overlaps {overlaps} other booking{overlaps === 1 ? "" : "s"}. You can still save it.
+          This time overlaps {overlaps} other booking{overlaps === 1 ? "" : "s"}. {booking.studioServiceId ? "Choose another time." : "You can still save it."}
         </p>}
       </section>
       {annual && <section className={card + " space-y-4"}>
@@ -226,7 +227,7 @@ export function BookingDetailsModal({ booking, data, setData, onClose, onDeleteC
           <button type="button" aria-label={"Remove " + addon.name} onClick={() => changeAddons(addons.filter((a) => a.id !== addon.id))} className="p-2 text-red-400 hover:text-red-300"><Trash2 size={16} /></button>
         </div>)}
         {!addons.length && <p className="text-sm text-[#999]">No enhancements attached.</p>}
-        <div className="flex gap-2">
+        {!booking.studioServiceId && <div className="flex gap-2">
           <select aria-label="Select enhancement" value={newAddon} onChange={(e) => setNewAddon(e.target.value)} className={control + " min-w-0 flex-1"}>
             <option value="">Select an enhancement</option>{available.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
@@ -235,7 +236,7 @@ export function BookingDetailsModal({ booking, data, setData, onClose, onDeleteC
             if (a) changeAddons([...addons, { id: a.id, name: a.name, price: a.price }]);
             setNewAddon("");
           }}><Plus size={15} /> Add</button>
-        </div>
+        </div>}
       </section>
       <section className={card + " space-y-4"}>
         <div className="grid gap-3 sm:grid-cols-2">

@@ -1,0 +1,207 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { formatInTimeZone } from "date-fns-tz";
+import { initialStudio as catalog } from "../server/studioSeed";
+import { estimate, published, sizes, studioSchema } from "../src/lib/studioCatalog";
+import { studioWindows, fitsCalendar } from "../server/studioBooking";
+import booking from "../server/entries/testing-booking";
+
+test("four bilingual categories, all services and standalone surface enquiries", () => {
+  assert.equal(catalog.categories.length, 4);
+  assert.equal(catalog.items.filter((t) => t.surface && t.mode === "quote").length, 14);
+  assert.equal(catalog.items.filter((t) => !t.surface && t.mode !== "upgrade").length, 16);
+  for (const t of catalog.items) {
+    assert.ok(t.nameEl && t.descriptionEl);
+    assert.equal(t.included.split("\n").length, t.includedEl.split("\n").length);
+    assert.equal(t.minutes, null);
+  }
+  const translations = ["en", "el"].map((l) =>
+    JSON.parse(readFileSync("src/i18n/locales/" + l + "/studio.json", "utf8")),
+  );
+  assert.deepEqual(Object.keys(translations[0]).sort(), Object.keys(translations[1]).sort());
+  assert.notEqual(translations[0].quote, translations[1].quote);
+});
+
+test("vehicle prices, upgrade totals and labour estimates are independent from reserved time", () => {
+  for (const [id, prices] of Object.entries({
+    "signature-detail": [130, 150, 170],
+    "exterior-premium": [200, 230, 260],
+    "interior-premium": [220, 260, 300],
+    complete: [380, 450, 520],
+  }))
+    assert.deepEqual(
+      sizes.map((size) => estimate(catalog, id, size, []).price),
+      prices,
+    );
+  const selection = estimate(catalog, "signature-detail", "medium", ["windscreen", "fabric"]);
+  assert.equal(selection.price, 310);
+  assert.equal(selection.minutes, null);
+  assert.equal(selection.bookable, false);
+  assert.equal(selection.service.labour, "3");
+  assert.equal(estimate(catalog, "enhancement", "large", ["elite-upgrade"]).price, 1550);
+  assert.equal(estimate(catalog, "ultimate", "small", []).price, 2250);
+  assert.equal(estimate(catalog, "bespoke", "large", []).service.mode, "consultation");
+  assert.equal(estimate(catalog, "restoration", "large", ["elite", "glass", "wheels"]).price, 2350);
+});
+
+test("reject duplicates, overlapping scopes, unavailable upgrades and included components", () => {
+  for (const ids of [
+    ["glass", "windscreen"],
+    ["wheels", "wheel-faces"],
+    ["front-leather", "leather"],
+    ["elite", "essential"],
+    ["trim", "trim"],
+  ])
+    assert.throws(() => estimate(catalog, "single", "medium", ids), /Invalid upgrade/);
+  assert.throws(() => estimate(catalog, "ultimate", "large", ["glass"]));
+  assert.throws(() => estimate(catalog, "interior-premium", "large", ["wheels"]));
+  assert.throws(() => estimate(catalog, "elite-upgrade", "small", []));
+  const changed = structuredClone(catalog);
+  changed.items.find((t) => t.id === "ultimate")!.upgrades.push("glass");
+  assert.equal(studioSchema.safeParse(changed).success, false);
+  changed.categories.find((c) => c.id === "ceramic")!.active = false;
+  assert.throws(() => estimate(changed, "gloss", "large", ["essential"]));
+  assert.equal(published(changed).categories.length, 3);
+});
+
+test("admin price and time edits take effect without mutating saved estimates", () => {
+  const changed = structuredClone(catalog);
+  const service = changed.items.find((t) => t.id === "signature-detail")!;
+  const old = estimate(catalog, service.id, "small", []);
+  service.mode = "appointment";
+  assert.equal(studioSchema.safeParse(changed).success, false);
+  service.minutes = 180;
+  service.sizes![0] = 142.25;
+  const parsed = studioSchema.parse(changed);
+  const current = estimate(parsed, service.id, "small", []);
+  assert.equal(old.price, 130);
+  assert.equal(current.price, 142.25);
+  assert.equal(current.bookable, true);
+  assert.equal(estimate(parsed, service.id, "small", ["glass"]).bookable, false);
+  parsed.items.find((t) => t.id === "glass")!.minutes = 0;
+  assert.equal(estimate(parsed, service.id, "small", ["glass"]).bookable, true);
+  service.minutes = 601;
+  assert.equal(estimate(changed, service.id, "small", []).bookable, false);
+});
+
+test("manual work spans quiet hours, night and Sunday and rejects intervening blocks or bookings", () => {
+  const saturday = "2090-01-07"; // Saturday in Athens
+  assert.equal(new Date(saturday).getUTCDay(), 6);
+  assert.equal(studioWindows("2090-01-08", 60, true).length, 0);
+  assert.equal(studioWindows(saturday, 720, false).length, 0);
+  const choices = studioWindows(saturday, 720, true);
+  assert.ok(!choices.some((w) => ["15:00", "16:00", "20:00"].includes(w.time)));
+  const slot = choices.find((w) => w.time === "14:00")!;
+  assert.equal(formatInTimeZone(slot.occupiedUntil, "Europe/Athens", "yyyy-MM-dd HH:mm"), "2090-01-09 18:00");
+  const block = { start: Date.parse("2090-01-09T08:00:00Z"), end: Date.parse("2090-01-09T09:00:00Z") };
+  assert.equal(fitsCalendar(slot, [], [block]), false);
+  assert.equal(fitsCalendar(slot, [block], []), false);
+  assert.equal(fitsCalendar(slot, [], []), true);
+  assert.throws(() => studioWindows("2090-02-31", 60, true));
+});
+
+test("testing API enforces revision, catalogue prices, quotation routing and pending reservations", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const env = { ...process.env };
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    process.env = env;
+  });
+  process.env.SUPABASE_URL = "https://example.supabase.co";
+  process.env.SUPABASE_SERVICE_ROLE_KEY = "test-key";
+  delete process.env.RESEND_API_KEY;
+  let revision = "first";
+  let saved = structuredClone(catalog);
+  let quote: Record<string, unknown> | undefined;
+  const bookings: Record<string, unknown>[] = [];
+  globalThis.fetch = async (url, init) => {
+    const u = new URL(String(url));
+    const data = init?.body ? JSON.parse(String(init.body)) : {};
+    if (u.pathname.endsWith("/auth/v1/user"))
+      return Response.json({ id: "test", app_metadata: { workspace_role: "admin" } });
+    if (u.pathname.endsWith("/testing_workspace_public_book")) {
+      bookings.push(data.p_booking);
+      return Response.json({ id: data.p_booking.requestId, created: true });
+    }
+    if (u.pathname.endsWith("/testing_workspace_meta")) {
+      if (init?.method === "POST") {
+        quote = data.payload;
+        return Response.json([]);
+      }
+      if (u.searchParams.get("entity_id")?.startsWith("eq.quote:")) {
+        if (init?.method === "PATCH") {
+          quote = data.payload;
+          return Response.json([]);
+        }
+        return Response.json([{ payload: quote }]);
+      }
+      if (init?.method === "PATCH") {
+        saved = data.payload;
+        revision = data.updated_at;
+        return Response.json([{ updated_at: revision }]);
+      }
+      return Response.json({ payload: saved, updated_at: revision });
+    }
+    if (/\/(booking|service|addon|admin_block)$/.test(u.pathname)) return Response.json([]);
+    throw new Error("Unexpected request " + u.pathname);
+  };
+  async function send(body: unknown) {
+    let code = 0;
+    const res = {
+      setHeader() {},
+      status(value: number) {
+        code = value;
+        return this;
+      },
+      json() {},
+    };
+    await booking(
+      { headers: { authorization: "Bearer demo" }, method: "POST", body, query: {} } as Parameters<typeof booking>[0],
+      res as unknown as Parameters<typeof booking>[1],
+    );
+    return code;
+  }
+  const base = {
+    requestId: crypto.randomUUID(),
+    revision,
+    serviceId: "enhancement",
+    addonIds: ["elite-upgrade"],
+    name: "Preview",
+    phone: "000",
+    email: "test@example.org",
+    vehicle: "Example",
+    size: "medium",
+    price: 1,
+  };
+  const appointment = { date: "2090-01-09", time: "08:00", action: "book" };
+  assert.equal(await send({ ...base, ...appointment }), 400);
+  assert.equal(await send({ ...base, action: "quote", addonIds: ["trim"] }), 400);
+  assert.equal(await send({ ...base, action: "quote" }), 201);
+  assert.equal(quote?.price, 1550);
+  assert.equal(bookings.length, 0);
+  assert.equal(
+    await send({ ...appointment, requestId: base.requestId, action: "schedule", minutes: 960, price: 1550 }),
+    201,
+  );
+  assert.equal(quote?.status, "scheduled");
+  assert.equal(bookings[0].status, "Pending");
+  assert.ok(Number(bookings[0].durationMinutes) > 960);
+  const edited = structuredClone(catalog);
+  Object.assign(edited.items[0], { mode: "appointment", minutes: 160, sizes: [130, 152, 170] });
+  assert.equal(await send({ action: "save", catalog: edited, revision }), 200);
+  assert.equal(await send({ ...base, action: "quote" }), 409);
+  assert.equal(
+    await send({
+      ...base,
+      ...appointment,
+      revision,
+      requestId: crypto.randomUUID(),
+      serviceId: "signature-detail",
+      addonIds: [],
+    }),
+    201,
+  );
+  assert.equal(bookings[1].price, 152);
+  assert.equal(bookings[1].estimatedMinutes, 160);
+});

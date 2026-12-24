@@ -1,130 +1,112 @@
-import { adminTestingRequest } from "@/lib/testingBackend";
-import {
-  liveServiceCategory,
-  serviceFromCatalog,
-  type LiveTestingService,
-} from "@/lib/testingServiceContent";
-import { ArrowDown, ArrowLeft, ArrowRight, Check } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
-import { Helmet } from "react-helmet-async";
+import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import SiteNavigation from "@/components/SiteNavigation";
-import "@fontsource-variable/inter";
+import { ArrowLeft, Check } from "lucide-react";
+import { StudioPage } from "@/components/Studio";
+import { useStudio, studioImage, pill, eyebrow } from "@/lib/useStudio";
+import { availableUpgrades, sizes, type Size } from "@/lib/studioCatalog";
 
 export default function TestingServiceDetailPage() {
-  const { serviceId } = useParams<{ serviceId: string }>();
-  const [catalog, setCatalog] = useState<LiveTestingService[] | null>(null);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    let active = true;
-    adminTestingRequest<{ catalog: { services: LiveTestingService[] } }>("/api/testing-booking")
-      .then(({ catalog: loaded }) => { if (active) setCatalog(loaded.services); })
-      .catch((reason) => { if (active) setError(reason.message); });
-    return () => { active = false; };
-  }, []);
-
-  const catalogEntry = catalog?.find((item) => item.id === serviceId);
-  const service = useMemo(() => catalogEntry ? serviceFromCatalog(catalogEntry) : null, [catalogEntry]);
-  const category = catalogEntry ? (liveServiceCategory(catalogEntry) === "paint" ? "Paint Enhancement & Correction" : "Detailing & Cleaning") : "Services";
-
+  const { serviceId } = useParams();
+  const { catalog, isError, t, name, description, cost, timing, lines } = useStudio();
+  const [size, setSize] = useState<Size>();
+  const item = catalog?.items.find((s) => s.id === serviceId && s.mode !== "upgrade");
+  const category = catalog?.categories.find((g) => g.id === item?.category);
+  const options = item && catalog ? availableUpgrades(catalog, item) : [];
   return (
-    <div className="min-h-screen bg-[#0d0d0d] font-[family-name:'Inter_Variable',Arial,sans-serif] text-white">
-      <Helmet>
-        <title>{service ? `${service.title} | Prime Detailing` : "Service Details | Prime Detailing"}</title>
-        <meta name="robots" content="noindex,nofollow" />
-      </Helmet>
-      <SiteNavigation />
-      <main className="mx-auto w-[min(1500px,90%)] pb-16 sm:pb-24">
-        <div className="py-5 sm:py-7">
-          <Link to="/testing-services" className="inline-flex min-h-11 items-center gap-2 text-sm text-[#aaa] hover:text-white">
-            <ArrowLeft aria-hidden="true" className="size-4" /> All services
-          </Link>
-        </div>
-
-        {!catalog && !error && <p role="status" className="py-8 text-[#aaa]">Loading service details…</p>}
-        {error && <p role="alert" className="py-8 text-red-400">{error}</p>}
-        {catalog && !service && !error && <div className="py-8">
-          <h1 className="text-3xl font-semibold">Service not found</h1>
-          <p className="mt-3 text-[#aaa]">This service may have been removed from the catalogue.</p>
-          <Link to="/testing-services" className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-md bg-white px-5 text-sm font-bold text-black">
-            Browse services <ArrowRight aria-hidden="true" className="size-4" />
-          </Link>
-        </div>}
-
-        {service && (
-          <>
-            <section className="grid items-center gap-7 border-b border-[#333] pb-10 sm:gap-10 sm:pb-14 md:grid-cols-2 md:gap-12 md:pb-20">
-              <div className="relative order-1 aspect-[4/3] overflow-hidden rounded-lg border border-[#303030] bg-[#181818]">
-                <img src={service.image} alt="" className="absolute inset-0 size-full object-cover" fetchPriority="high" />
+    <StudioPage title={item ? name(item) : t("services")} error={isError} loading={!catalog}>
+      <div className="mx-auto w-[90%] max-w-[1245px] py-10 lg:py-16">
+        <Link
+          to={"/testing-services" + (category ? "?category=" + category.id : "")}
+          className="inline-flex items-center gap-2 text-sm text-neutral-300"
+        >
+          <ArrowLeft size={16} />
+          {category ? name(category) : t("back")}
+        </Link>
+        {catalog && !item && <p className="mt-12">{t("missing")}</p>}
+        {item && (
+          <div className="mt-10 grid items-start gap-12 lg:grid-cols-2 lg:gap-16">
+            <div className="space-y-6 lg:sticky lg:top-28">
+              <img className="aspect-video w-full rounded-[20px] object-cover" src={studioImage(item.image)} alt="" />
+              {item.featured && <p className={eyebrow}>{t("featured")}</p>}
+              <h1 className="text-[clamp(2rem,4vw,4rem)] font-bold leading-[1.05]">{name(item)}</h1>
+              <p className="leading-relaxed text-neutral-300">{description(item)}</p>
+              {item.sizes && (
+                <fieldset>
+                  <legend className="mb-3 text-sm text-neutral-300">{t("size")}</legend>
+                  <div className="inline-flex flex-wrap gap-1 rounded-3xl bg-white/10 p-1">
+                    {sizes.map((s) => (
+                      <button
+                        key={s}
+                        onClick={() => setSize(s)}
+                        aria-pressed={size === s}
+                        className={
+                          "rounded-full px-4 py-3 text-sm " + (size === s ? "bg-white text-black" : "hover:bg-white/10")
+                        }
+                      >
+                        {t(s)}
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+              )}
+              <div className="flex flex-wrap items-center gap-3">
+                <strong className="text-3xl">{cost(item, size)}</strong>
+                <span>{timing(item)}</span>
               </div>
-              <div className="order-2 min-w-0 md:py-5">
-                <p className="font-mono text-xs uppercase tracking-[.16em] text-[#999]">{category}</p>
-                <h1 className="mt-3 text-balance text-[clamp(2.5rem,8vw,4.5rem)] font-semibold leading-[1.05]">{service.title}</h1>
-                <p className="mt-5 max-w-2xl text-base leading-relaxed text-[#aaa] sm:text-lg">{service.description}</p>
-                <div className="mt-6 flex flex-wrap gap-x-7 gap-y-3">
-                  {service.price && <div>
-                    <p className="text-xs uppercase tracking-wider text-[#999]">{service.priceFrom ? "Starting price" : "Price"}</p>
-                    <p className="mt-1 text-2xl font-semibold">{service.price}</p>
-                  </div>}
-                  {service.duration && <div>
-                    <p className="text-xs uppercase tracking-wider text-[#999]">Estimated duration</p>
-                    <p className="mt-1 text-2xl font-semibold">{service.duration}</p>
-                  </div>}
-                </div>
-                <div className="mt-7 flex flex-wrap gap-3">
-                  <Link
-                    to={service.action.to}
-                    className="inline-flex min-h-12 items-center justify-center gap-2 rounded-md bg-white px-5 text-sm font-bold text-black hover:bg-neutral-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-                  >
-                    Reserve appointment slot <ArrowRight aria-hidden="true" className="size-4" />
-                  </Link>
-                  {!!service.included.length && <a
-                    href="#packages"
-                    className="inline-flex min-h-12 items-center justify-center gap-2 rounded-md border border-[#444] px-5 text-sm font-semibold text-white hover:bg-white/[.05]"
-                  >
-                    View package details <ArrowDown aria-hidden="true" className="size-4" />
-                  </a>}
-                </div>
-              </div>
-            </section>
-
-            {!!service.included.length && <section id="packages" className="scroll-mt-5 py-10 sm:py-14">
-              <div className="max-w-3xl">
-                <p className="font-mono text-xs uppercase tracking-[.16em] text-[#999]">Service information</p>
-                <h2 className="mt-3 text-balance text-3xl font-semibold sm:text-5xl">Package details</h2>
-                <p className="mt-4 text-sm leading-relaxed text-[#aaa] sm:text-base">
-                  Review the work included with this service before booking.
+              <Link className={pill} to={"/testing-booking?service=" + item.id + (size ? "&size=" + size : "")}>
+                {t(item.mode === "consultation" ? "consultation" : item.mode === "appointment" ? "book" : "quote")}
+              </Link>
+              <p className="text-sm leading-relaxed text-neutral-400">{t("inspection")}</p>
+            </div>
+            <div className="space-y-9">
+              {lines(item).length > 0 && (
+                <section>
+                  <h2 className="mb-4 text-2xl font-semibold">{t("included")}</h2>
+                  <ul>
+                    {lines(item).map((line, i) => (
+                      <li className="flex gap-3 py-2" key={i}>
+                        {line.startsWith("# ") ? (
+                          <strong className="mt-3">{line.slice(2)}</strong>
+                        ) : (
+                          <>
+                            <Check size={17} className="mt-1 shrink-0 text-neutral-400" />
+                            {line}
+                          </>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+              {options.length > 0 && (
+                <section>
+                  <h2 className="mb-4 text-2xl font-semibold">{t("upgrades")}</h2>
+                  {options.map((a) => (
+                    <div
+                      key={a.id}
+                      className="flex justify-between gap-5 border-t border-neutral-800 py-3 text-neutral-300"
+                    >
+                      <span>
+                        {name(a)}
+                        {a.years && <small className="block">{timing(a)}</small>}
+                      </span>
+                      <span className="shrink-0">{cost(a, size)}</span>
+                    </div>
+                  ))}
+                </section>
+              )}
+              {category && (
+                <p className="border-t border-neutral-700 pt-6 leading-relaxed text-neutral-400">
+                  {description(category)}
                 </p>
-              </div>
-              <div className="mt-7 grid gap-4 md:grid-cols-2">
-                {service.included.map(({ title, items }, index) => (
-                  <article key={`${index}-${title}`} className="rounded-lg border border-[#303030] bg-[#151616] p-5 sm:p-6">
-                    <h3 className="border-b border-[#303030] pb-3 text-base font-semibold uppercase tracking-wide sm:text-lg">{title}</h3>
-                    <ul className="mt-4 space-y-3 text-sm leading-relaxed text-[#bbb] sm:text-base">
-                      {items.map((item, itemIndex) => (
-                        <li key={`${itemIndex}-${item}`} className="flex items-start gap-3">
-                          <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-sky-400" />
-                          <span>{item}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </article>
-                ))}
-              </div>
-              <div className="mt-7 flex flex-col gap-4 rounded-lg border border-[#303030] bg-[#151616] p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
-                <div>
-                  <h3 className="font-semibold">Ready to book this service?</h3>
-                  <p className="mt-1 text-sm text-[#aaa]">Choose an appointment time and tell us about your vehicle.</p>
-                </div>
-                <Link to={service.action.to} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-md bg-white px-5 text-sm font-bold text-black hover:bg-neutral-200">
-                  Reserve appointment slot <ArrowRight aria-hidden="true" className="size-4" />
-                </Link>
-              </div>
-            </section>}
-          </>
+              )}
+              {!item.years && (options.some((a) => a.years) || item.featured) && (
+                <p className="text-sm text-neutral-400">{t("coating")}</p>
+              )}
+            </div>
+          </div>
         )}
-      </main>
-    </div>
+      </div>
+    </StudioPage>
   );
 }

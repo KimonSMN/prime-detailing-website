@@ -1,3 +1,4 @@
+import StudioManager from "@/components/testing-admin/StudioManager";
 import { useEffect, useRef, useState } from "react";
 import { testingAuth, workspaceRequest } from "@/lib/testingBackend";
 import { type AdminData, type ChangeCoating, type ChangeCoatingPreset, type QuickCompletedEntry, type BookingVisibilityAction, type ClientArchiveAction } from "@/lib/testingAdminData";
@@ -28,7 +29,7 @@ const navigation = [
   { id: "clients", label: "Clients", icon: Users },
   { id: "employees", label: "Employees", icon: UserRoundCog },
   { id: "coatings", label: "Coating Maintenance", icon: ShieldCheck },
-  { id: "catalog", label: "Catalog & Services", icon: Layers },
+  { id: "catalog", label: "Services & Pricing", icon: Layers },
   { id: "blocks", label: "Blocked Dates", icon: CalendarDays },
   { id: "new", label: "New Admin Booking", icon: PlusCircle },
 ] as const;
@@ -90,8 +91,8 @@ function DemoWorkspace() {
 
 type DataSetter = React.Dispatch<React.SetStateAction<AdminData>>;
 type EmployeeSetter = React.Dispatch<React.SetStateAction<EmployeeData>>;
-function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onChangePassword, profile, onReview, onQuickEntry, onVisibility, onClientArchive, onDeleteCompleted, onMergeClients, onMergeVehicles, onDeleteVehicle, onChangeCoating, onChangePreset }: {
-  role: Role; data: AdminData; setData: DataSetter; logout: () => void;
+function WorkspaceView({ refresh, role, data, setData, logout, employee, setEmployee, onChangePassword, profile, onReview, onQuickEntry, onVisibility, onClientArchive, onDeleteCompleted, onMergeClients, onMergeVehicles, onDeleteVehicle, onChangeCoating, onChangePreset }: {
+  refresh?: () => void; role: Role; data: AdminData; setData: DataSetter; logout: () => void;
   employee?: EmployeeData; setEmployee?: EmployeeSetter; onChangePassword?: (current: string, next: string) => Promise<boolean>;
   profile?: EmployeeProfile;
   onReview?: (action: ClientReviewAction, source: string, target: string) => Promise<void>;
@@ -154,7 +155,8 @@ function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onC
         {section === "clients" && <ClientsView data={data} setData={setData} onClientArchive={onClientArchive} onDeleteCompleted={onDeleteCompleted} onMergeClients={onMergeClients} onMergeVehicles={onMergeVehicles} onDeleteVehicle={onDeleteVehicle} onChangeCoating={changeCoating} />}
         {section === "coatings" && <CoatingsView data={data} onChange={changeCoating} onChangePreset={onChangePreset} />}
         {section === "blocks" && <DayBlocksView />}
-        {section === "catalog" && <CatalogView data={data} setData={setData} onReview={onReview} />}
+        {section === "catalog" && (refresh ? <StudioManager refresh={refresh}><CatalogView data={data} setData={setData} onReview={onReview} /></StudioManager> : <CatalogView data={data} setData={setData} onReview={onReview} />)}
+        {section === "new" && refresh && <a className="mb-5 inline-block rounded-md border border-neutral-600 px-4 py-2 text-sm" href="/testing-booking">New studio service or quotation request →</a>}
         {section === "new" && <AdminBookingFlow data={data} setData={setData} connected={Boolean(employee)} onDone={() => navigate("bookings")} />}
       </main>
     </div>;
@@ -306,7 +308,7 @@ function ConnectedWorkspace() {
     {snapshot ? <>
       {error && <div role="alert" className="flex items-center justify-between bg-red-950 px-5 py-3 text-sm text-red-200">{error}<button onClick={() => setError("")}>Dismiss</button></div>}
       {saving && <div role="status" className="fixed right-4 top-4 z-[100] bg-[#333] px-4 py-2 text-sm">Saving…</div>}
-      <div aria-busy={saving} className={saving ? "pointer-events-none select-none" : ""}><WorkspaceView role={snapshot.role} data={snapshot.data} setData={setData} logout={logout} onReview={reviewClient}
+      <div aria-busy={saving} className={saving ? "pointer-events-none select-none" : ""}><WorkspaceView refresh={() => {void load().catch(e => setError(e.message));}} role={snapshot.role} data={snapshot.data} setData={setData} logout={logout} onReview={reviewClient}
         onQuickEntry={(quickEntry) => archiveRequest({ quickEntry })} onVisibility={(visibility) => archiveRequest({ visibility })}
         onClientArchive={(clientArchive) => archiveRequest({ clientArchive })} onDeleteCompleted={(deleteCompleted) => archiveRequest({ deleteCompleted })}
         onMergeClients={(mergeClients) => archiveRequest({ mergeClients })}

@@ -1,15 +1,19 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+import { z } from "zod";
 import { isAdminBookingEmail } from "../../src/lib/bookingContact";
+import { estimate, priceFor, published, sizes, studioSchema, type StudioQuote } from "../../src/lib/studioCatalog";
 import { makeInternalBookingEmail } from "../internalBookingEmail";
 import { notifyBooking } from "../testingNotifications";
-import { z } from "zod";
 import { serverSupabase, workspaceIdentity } from "../testingWorkspaceAuth";
-import { publicCatalog, publicRequest, selection } from "../testingPublicBooking";
-import { testingSlots, testingWindow } from "../testingAvailability";
-import { readBookedWindows } from "../bookedWindows";
-import { addDays, format, parseISO, endOfMonth } from "date-fns";
-import { zonedTimeToUtc } from "date-fns-tz";
-import { getBookingStartTimes } from "../../src/lib/bookingDuration.js";
+import {
+  catalogKey,
+  createQuote,
+  decisionSchema,
+  metadata,
+  readStudio,
+  requestSchema,
+  studioTimes,
+} from "../studioBooking";
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader("Cache-Control", "no-store");
@@ -19,68 +23,152 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!identity) return res.status(401).json({ error: "Please sign in as an admin." });
     if (identity.role !== "admin") return res.status(403).json({ error: "Admin access is required." });
     const db = serverSupabase();
-    const catalog = await publicCatalog(db);
+    const { catalog, revision } = await readStudio(db);
+    const stale = () => res.status(409).json({ error: "The catalogue changed. Reload to review the latest prices." });
     if (req.method === "GET") {
-      if (!req.query.date && !req.query.month) return res.status(200).json({ catalog });
-      const month = String(req.query.month ?? "");
-      const date = String(req.query.date ?? "");
-      if ((month && !/^\d{4}-\d{2}$/.test(month)) || (!month && !/^\d{4}-\d{2}-\d{2}$/.test(date)))
-        return res.status(400).json({ error: "Invalid date." });
-      const first = month ? month + "-01" : date;
-      const parsed = parseISO(first);
-      if (!Number.isFinite(parsed.getTime()) || format(parsed, "yyyy-MM-dd") !== first) return res.status(400).json({ error: "Invalid date." });
-      const { service, addons } = selection(catalog, String(req.query.serviceId ?? ""), String(req.query.addonIds ?? "").split(",").filter(Boolean));
-      const minutes = Number(service.duration_min ?? 0) + addons.reduce((sum, a) => sum + Number(a.duration_min ?? 0), 0);
-      const last = month ? endOfMonth(parsed) : parsed;
-      const before = zonedTimeToUtc(format(addDays(last, Math.ceil(minutes / 720) * 2 + 2), "yyyy-MM-dd") + "T00:00:00", "Europe/Athens");
-      const [windows, blocksResult] = await Promise.all([
-        readBookedWindows(db, before.toISOString()),
-        db.from("admin_block").select("start_at,minutes").lt("start_at", before.toISOString()),
-      ]);
-      if (blocksResult.error) throw blocksResult.error;
-      const blocks = (blocksResult.data ?? []).map(b => ({ start: Date.parse(b.start_at), end: Date.parse(b.start_at) + Number(b.minutes) * 60000 }));
-      if (month) {
-        const days: Record<string, string> = {};
-        for (let d = parsed; d <= last; d = addDays(d, 1)) {
-          const key = format(d, "yyyy-MM-dd");
-          const slots = testingSlots(key, minutes, windows, blocks);
-          const available = slots.filter(s => s.status === "available").length;
-          days[key] = available === 0 ? "full" : available < slots.length ? "limited" : "open";
-        }
-        return res.status(200).json({ days });
+      if (req.query.manage === "1") {
+        const { data, error } = await metadata(db)
+          .select("payload")
+          .eq("kind", "booking")
+          .like("entity_id", "quote:%")
+          .eq("payload->>status", "open")
+          .order("updated_at", { ascending: true });
+        if (error) throw error;
+        return res.status(200).json({ catalog, revision, quotes: data.map((q) => q.payload) });
       }
-      const slots = testingSlots(date, minutes, windows, blocks);
-      return res.status(200).json({ slots, times: slots.filter(s => s.status === "available").map(s => s.time) });
+      if (!req.query.date) return res.status(200).json({ catalog: published(catalog), revision });
+      const selection = estimate(
+        catalog,
+        String(req.query.serviceId),
+        z.enum(sizes).parse(req.query.size),
+        String(req.query.addonIds ?? "")
+          .split(",")
+          .filter(Boolean),
+      );
+      if (!selection.bookable) throw new Error("Invalid appointment");
+      const slots = await studioTimes(db, String(req.query.date), selection.minutes!);
+      return res.status(200).json({ slots: slots.map(({ time, until }) => ({ time, until })) });
     }
-    const input = publicRequest.parse(req.body);
-    const { service, addons } = selection(catalog, input.serviceId, input.addonIds);
-    const minutes = Number(service.duration_min ?? 0) + addons.reduce((sum, a) => sum + Number(a.duration_min ?? 0), 0);
-    if (!testingSlots(input.date, minutes, [], []).some(s => s.time === input.time && s.status === "available"))
-      return res.status(400).json({ error: "Choose a valid future appointment time." });
-    const window = testingWindow(input.date, input.time, minutes);
-    const details = addons.map((a) => ({ id: a.id, name: a.name, price: a.quote ? 0 : Number(a.base_price ?? 0) }));
-    const servicePrice = service.quote ? 0 : Number(service.base_price ?? 0);
-    const price = servicePrice + details.reduce((sum, a) => sum + a.price, 0);
+    const body = req.body;
+    if (body?.action === "save") {
+      if (body.revision !== revision) return stale();
+      const next = studioSchema.parse(body.catalog);
+      const { data, error } = await metadata(db)
+        .update({ payload: next, updated_at: new Date().toISOString() })
+        .eq("kind", "catalog")
+        .eq("entity_id", catalogKey)
+        .eq("updated_at", revision)
+        .select("updated_at")
+        .maybeSingle();
+      if (error) throw error;
+      return data ? res.status(200).json({ revision: data.updated_at }) : stale();
+    }
+
+    const manual = body?.action === "schedule" || body?.action === "close";
+    const decision = manual ? decisionSchema.parse(body) : undefined;
+    const updateStatus = async (quote: StudioQuote, status: StudioQuote["status"]) => {
+      const { error } = await metadata(db)
+        .update({ payload: { ...quote, status }, updated_at: new Date().toISOString() })
+        .eq("kind", "booking")
+        .eq("entity_id", "quote:" + quote.requestId)
+        .eq("payload->>status", "open");
+      if (error) throw error;
+    };
+    let input: z.infer<typeof requestSchema>;
+    let quote: StudioQuote | undefined;
+    if (decision) {
+      const { data, error } = await metadata(db)
+        .select("payload")
+        .eq("kind", "booking")
+        .eq("entity_id", "quote:" + decision.requestId)
+        .maybeSingle();
+      if (error) throw error;
+      if (data?.payload.status !== "open") return res.status(409).json({ error: "This enquiry is no longer open." });
+      quote = data.payload as StudioQuote;
+      if (decision.action === "close") {
+        await updateStatus(quote, "closed");
+        return res.status(200).json({ id: quote.requestId });
+      }
+      input = requestSchema.parse({ ...quote, action: "book", revision, date: decision.date, time: decision.time });
+    } else {
+      input = requestSchema.parse(body);
+      if (input.revision !== revision) return stale();
+    }
+    const selection = estimate(catalog, input.serviceId, input.size, input.addonIds);
+    const { service, addons } = selection;
+    if (input.action === "quote") {
+      const payload = createQuote(input, selection);
+      const { error } = await metadata(db).upsert(
+        { kind: "booking", entity_id: "quote:" + input.requestId, payload },
+        { onConflict: "kind,entity_id", ignoreDuplicates: true },
+      );
+      if (error) throw error;
+      return res.status(201).json({ id: input.requestId });
+    }
+    const minutes = decision ? decision.minutes : selection.minutes;
+    const price = decision ? decision.price : selection.price;
+    if ((!manual && !selection.bookable) || !minutes || price == null || !input.date || !input.time)
+      throw new Error("Invalid appointment");
+    const slot = (await studioTimes(db, input.date, minutes, manual)).find((s) => s.time === input.time);
+    if (!slot) return res.status(409).json({ error: "That time is no longer available. Please choose another." });
+    const details = addons.map((a) => ({ id: a.id, name: a.name, price: priceFor(a, input.size) ?? 0 }));
     const internal = isAdminBookingEmail(input.email);
-    const customer = { name: input.name, email: internal ? makeInternalBookingEmail() : input.email.toLowerCase(), phone: input.phone, vehicle: input.vehicle,
-      vehicles: [{ id: crypto.randomUUID(), name: input.vehicle, color: "", plate: "", notes: "" }] };
-    const booking = { requestId: input.requestId, ...window, durationMinutes: Math.max(1, window.durationMinutes), serviceId: service.id, service: service.name, addons: details.map((a) => a.id), addonDetails: details,
-      linkedAddonDetails: details, servicePrice, price, duration: String(service.duration_min ?? 0) + " minutes",
-      status: "Pending", vehicleName: input.vehicle, notes: input.notes, receipt: false };
-    const { data: result, error } = await db.rpc("testing_workspace_public_book", { p_customer: customer, p_booking: booking });
+    const customer = {
+      name: input.name,
+      email: internal ? makeInternalBookingEmail() : input.email.toLowerCase(),
+      phone: input.phone,
+      vehicle: input.vehicle,
+      vehicles: [{ id: crypto.randomUUID(), name: input.vehicle, color: "", plate: "", notes: "" }],
+    };
+    // Use the CRM's custom booking representation. Studio slugs are not legacy service UUIDs.
+    const booking = {
+      requestId: input.requestId,
+      ...slot,
+      estimatedMinutes: minutes,
+      service: service.name,
+      studioServiceId: service.id,
+      vehicleSize: input.size,
+      addons: input.addonIds,
+      addonDetails: details,
+      linkedAddonDetails: [],
+      price,
+      duration: minutes + " minutes",
+      status: "Pending",
+      vehicleName: input.vehicle,
+      notes: ["Vehicle size " + input.size, input.notes].filter(Boolean).join("\n"),
+      receipt: false,
+    };
+    const { data: result, error } = await db.rpc("testing_workspace_public_book", {
+      p_customer: customer,
+      p_booking: booking,
+    });
     if (error) throw error;
+    if (quote) await updateStatus(quote, "scheduled");
     let emailSent = false;
-    try { if (result.created) emailSent = await notifyBooking({ name: input.name!, email: internal ? "" : input.email!, phone: input.phone!, vehicle: input.vehicle!,
-      notes: input.notes ?? "", date: input.date!, time: input.time!, service: service.name, addons: details.map((a) => a.name) }); } catch { /* Booking is already saved. */ }
+    try {
+      if (result.created)
+        emailSent = await notifyBooking({
+          name: input.name,
+          email: internal ? "" : input.email,
+          phone: input.phone,
+          vehicle: input.vehicle,
+          notes: input.notes,
+          date: input.date,
+          time: input.time,
+          service: service.name,
+          addons: details.map((a) => a.name),
+        });
+    } catch {
+      /* Booking is already saved. */
+    }
     return res.status(result.created ? 201 : 200).json({ id: result.id, emailSent });
   } catch (error) {
     const message = error instanceof Error ? error.message : String((error as { message?: string })?.message ?? "");
-    if (/no longer available|studio block/.test(message)) return res.status(409).json({ error: "That time is no longer available. Please choose another." });
-    if (error instanceof z.ZodError || message.startsWith("Invalid")) return res.status(400).json({ error: "Check the appointment details." });
+    if (/no longer available|studio block/.test(message))
+      return res.status(409).json({ error: "That time is no longer available. Please choose another." });
+    if (error instanceof z.ZodError || message.startsWith("Invalid"))
+      return res.status(400).json({ error: "Check the submitted details." });
     console.error("Testing booking request failed", message);
-    return res.status(500).json({ error: "Could not complete the booking request." });
+    return res.status(500).json({ error: "Could not complete the request." });
   }
-}
-function bookingServiceCategoryForMaintenance(name: string) {
-  return ["Exterior Maintenance Wash", "Complete Maintenance Detail"].includes(name);
 }

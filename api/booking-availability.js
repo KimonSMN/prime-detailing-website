@@ -222,6 +222,8 @@ var coatingLongevitySchema = z.object({
   productName: z.string().trim().min(1).max(100).nullable().optional()
 }).refine((v) => v.longevityMaxMonths === null || v.longevityMinMonths !== null && v.longevityMaxMonths >= v.longevityMinMonths);
 var bookingSchema = z.object({
+  studioServiceId: z.string().optional(),
+  vehicleSize: z.string().optional(),
   id: z.string().min(1),
   clientId: z.string(),
   clientName: z.string().trim().min(1).max(200).nullish().transform((v) => v ?? void 0),

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowDown, ArrowUp, ArrowUpRight } from "lucide-react";
 import { useSmoothScroll } from "@/components/SmoothScrollProvider";
+import { availableUpgrades } from "@/lib/studioCatalog";
 import { StudioPage } from "@/components/Studio";
 import { useStudio, studioImage, pill, eyebrow } from "@/lib/useStudio";
 
@@ -49,13 +50,10 @@ export default function TestingServicesPage() {
                 setParams({ category: g.id }, { replace: true });
                 setRequest((r) => r + 1);
               }}
-              className={
-                "group border-t py-5 text-left hover:border-white " +
-                (g.featured ? "border-white bg-gradient-to-br from-white/10 to-transparent px-5" : "border-neutral-600")
-              }
+              className="group border-t border-neutral-600 py-5 text-left hover:border-white"
             >
               <span className={eyebrow + " flex items-center justify-between"}>
-                0{i + 1} / {g.featured ? t("featured") : t("category")}
+                0{i + 1} / {t("category")}
                 <ArrowDown size={18} className="transition-transform group-hover:translate-y-1" />
               </span>
               <span className="mt-6 block text-3xl font-medium leading-tight sm:text-4xl xl:text-5xl">{name(g)}</span>
@@ -81,14 +79,7 @@ export default function TestingServicesPage() {
                     alt=""
                   />
                   <div className="md:px-4">
-                    {item.featured && <p className={eyebrow + " mb-4"}>{t("featured")}</p>}
-                    <h2
-                      className={
-                        item.featured ? "text-4xl font-bold lg:text-5xl" : "text-[2rem] font-bold leading-tight"
-                      }
-                    >
-                      {name(item)}
-                    </h2>
+                    <h2 className="text-[2rem] font-bold leading-tight">{name(item)}</h2>
                     <p className="mt-3 leading-relaxed text-neutral-300">{description(item)}</p>
                     <p className="mt-5 text-lg font-medium">
                       {cost(item)}{" "}
@@ -97,11 +88,17 @@ export default function TestingServicesPage() {
                     <ul className="mt-4 list-disc pl-5 leading-relaxed text-neutral-300">
                       {lines(item)
                         .filter((line) => !line.startsWith("# "))
-                        .slice(0, 4)
+                        .slice(0, item.category === "signature" ? undefined : 4)
                         .map((line, j) => (
                           <li key={j}>{line}</li>
                         ))}
                     </ul>
+                    {item.category === "signature" &&
+                      availableUpgrades(catalog, item).map((upgrade) => (
+                        <p className="mt-4 text-sm leading-relaxed text-neutral-300" key={upgrade.id}>
+                          {t("optional")} · {name(upgrade)} (+{cost(upgrade)})
+                        </p>
+                      ))}
                     <Link to={"/testing-services/" + item.id} className={pill + " mt-8"}>
                       {t("more", { name: name(item) })}
                     </Link>

@@ -13,6 +13,7 @@ import {
   readStudio,
   requestSchema,
   studioTimes,
+  studioMonth,
 } from "../studioBooking";
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -36,7 +37,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (error) throw error;
         return res.status(200).json({ catalog, revision, quotes: data.map((q) => q.payload) });
       }
-      if (!req.query.date) return res.status(200).json({ catalog: published(catalog), revision });
+      if (!req.query.date && !req.query.month) return res.status(200).json({ catalog: published(catalog), revision });
       const selection = estimate(
         catalog,
         String(req.query.serviceId),
@@ -46,6 +47,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           .filter(Boolean),
       );
       if (!selection.bookable) throw new Error("Invalid appointment");
+      if (req.query.month) {
+        const days = await studioMonth(db, String(req.query.month), selection.minutes!);
+        return res.status(200).json({ days });
+      }
       const slots = await studioTimes(db, String(req.query.date), selection.minutes!);
       return res.status(200).json({ slots: slots.map(({ time, until }) => ({ time, until })) });
     }

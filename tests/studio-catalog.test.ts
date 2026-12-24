@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { formatInTimeZone } from "date-fns-tz";
 import { initialStudio as catalog } from "../server/studioSeed";
-import { estimate, published, sizes, studioSchema } from "../src/lib/studioCatalog";
-import { studioWindows, fitsCalendar } from "../server/studioBooking";
+import { estimate, includedTreatments, published, sizes, studioSchema } from "../src/lib/studioCatalog";
+import { studioWindows, fitsCalendar, studioMonth } from "../server/studioBooking";
+import { serverSupabase } from "../server/testingWorkspaceAuth";
 import booking from "../server/entries/testing-booking";
 
 test("four bilingual categories, all services and standalone surface enquiries", () => {
@@ -162,6 +163,12 @@ test("testing API enforces revision, catalogue prices, quotation routing and pen
     );
     return code;
   }
+  const month = await studioMonth(serverSupabase(), "2090-01", 180);
+  assert.equal(Object.keys(month).length, 31);
+  assert.equal(month["2090-01-08"].times.length, 0);
+  assert.equal(month["2090-01-09"].times.find((s) => s.time === "14:00")?.until, "2090-01-09 19:00");
+  assert.ok(!month["2090-01-09"].times.some((s) => s.time === "16:00" || s.time === "18:00"));
+  await assert.rejects(studioMonth(serverSupabase(), "2090-13", 180), /Invalid month/);
   const base = {
     requestId: crypto.randomUUID(),
     revision,
@@ -204,4 +211,21 @@ test("testing API enforces revision, catalogue prices, quotation routing and pen
   );
   assert.equal(bookings[1].price, 152);
   assert.equal(bookings[1].estimatedMinutes, 160);
+});
+
+test("package details expand the included work without adding it to the estimate", () => {
+  for (const [id, components] of Object.entries({
+    "new-car": ["single"],
+    enhancement: ["two"],
+    ultimate: ["interior-premium", "three"],
+    bespoke: ["interior-premium", "restoration"],
+  })) {
+    const { service, price, addons } = estimate(catalog, id, "medium", []);
+    assert.deepEqual(
+      includedTreatments(catalog, service).map((s) => s.id),
+      components,
+    );
+    assert.equal(price, service.price);
+    assert.deepEqual(addons, []);
+  }
 });

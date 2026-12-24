@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { formatInTimeZone } from "date-fns-tz";
-import { parseISO, isValid } from "date-fns";
+import { parseISO, isValid, eachDayOfInterval, endOfMonth, format } from "date-fns";
 import { fitsBookingDay, getBookingStartTimes } from "../src/lib/bookingDuration";
 import { estimate, sizes, studioSchema, type StudioQuote } from "../src/lib/studioCatalog";
 import { appointmentWindow, validStart } from "./testingSchedule";
@@ -73,10 +73,9 @@ export function fitsCalendar(
     b.start < Date.parse(slot.occupiedUntil) && b.end > Date.parse(slot.preferredAt);
   return !blocks.some(overlaps) && bookings.filter(overlaps).length < slot.capacity;
 }
-export async function studioTimes(db: Db, date: string, minutes: number, manual = false) {
-  const slots = studioWindows(date, minutes, manual);
-  if (!slots.length) return [];
-  const before = slots[slots.length - 1].occupiedUntil;
+type Window = ReturnType<typeof studioWindows>[number];
+
+async function loadCalendar(db: Db, before: string) {
   const [bookings, blocks] = await Promise.all([
     readBookedWindows(db, before),
     db.from("admin_block").select("start_at,minutes").lt("start_at", before),
@@ -86,7 +85,32 @@ export async function studioTimes(db: Db, date: string, minutes: number, manual 
     start: Date.parse(b.start_at),
     end: Date.parse(b.start_at) + b.minutes * 60000,
   }));
-  return slots
-    .filter((slot) => fitsCalendar(slot, bookings, holds))
-    .map((slot) => ({ ...slot, until: formatInTimeZone(slot.occupiedUntil, "Europe/Athens", "yyyy-MM-dd HH:mm") }));
+  return (slot: Window) => fitsCalendar(slot, bookings, holds);
+}
+
+function displaySlot(slot: Window) {
+  return { ...slot, until: formatInTimeZone(slot.occupiedUntil, "Europe/Athens", "yyyy-MM-dd HH:mm") };
+}
+
+export async function studioTimes(db: Db, date: string, minutes: number, manual = false) {
+  const slots = studioWindows(date, minutes, manual);
+  if (!slots.length) return [];
+  const available = await loadCalendar(db, slots[slots.length - 1].occupiedUntil);
+  return slots.filter(available).map(displaySlot);
+}
+
+// Fetch occupied intervals once for the whole grid. Submission checks the chosen slot again.
+export async function studioMonth(db: Db, month: string, minutes: number) {
+  const start = parseISO(month + "-01");
+  if (!/^\d{4}-\d{2}$/.test(month) || !isValid(start)) throw new Error("Invalid month");
+  const dates = eachDayOfInterval({ start, end: endOfMonth(start) }).map((day) => format(day, "yyyy-MM-dd"));
+  const days = dates.map((date) => ({ date, slots: studioWindows(date, minutes, false) }));
+  const last = days.flatMap((day) => day.slots).at(-1);
+  const available = last ? await loadCalendar(db, last.occupiedUntil) : () => false;
+  return Object.fromEntries(
+    days.map(({ date, slots }) => {
+      const times = slots.filter(available).map((slot) => ({ time: slot.time, until: displaySlot(slot).until }));
+      return [date, { status: !times.length ? "full" : times.length < slots.length ? "limited" : "open", times }];
+    }),
+  );
 }

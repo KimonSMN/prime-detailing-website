@@ -121,3 +121,17 @@ export type StudioQuote = {
   status: "open" | "scheduled" | "closed";
 };
 export type CatalogResponse = { catalog: StudioCatalog; revision: string; quotes?: StudioQuote[] };
+
+// Resolve the full scope from the live service records without adding their standalone prices.
+export function includedTreatments(catalog: StudioCatalog, service: Treatment) {
+  const entries = new Set(
+    [service.included, service.includedEl].flatMap((text) => text.split("\n").map((line) => line.trim().toLowerCase())),
+  );
+  return catalog.items.filter(
+    (item) =>
+      item.id !== service.id &&
+      item.active &&
+      item.mode !== "upgrade" &&
+      [item.name, item.nameEl].some((label) => entries.has(label.trim().toLowerCase())),
+  );
+}

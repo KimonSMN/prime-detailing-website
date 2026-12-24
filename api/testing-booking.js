@@ -353,7 +353,7 @@ async function workspaceIdentity(req) {
 // server/studioBooking.ts
 import { z as z3 } from "zod";
 import { formatInTimeZone as formatInTimeZone4 } from "date-fns-tz";
-import { parseISO as parseISO3, isValid } from "date-fns";
+import { parseISO as parseISO3, isValid, eachDayOfInterval, endOfMonth, format as format2 } from "date-fns";
 
 // src/lib/bookingDuration.ts
 var athensDate = new Intl.DateTimeFormat("en", {
@@ -626,10 +626,7 @@ function fitsCalendar(slot, bookings, blocks) {
   const overlaps = (b) => b.start < Date.parse(slot.occupiedUntil) && b.end > Date.parse(slot.preferredAt);
   return !blocks.some(overlaps) && bookings.filter(overlaps).length < slot.capacity;
 }
-async function studioTimes(db, date, minutes, manual = false) {
-  const slots = studioWindows(date, minutes, manual);
-  if (!slots.length) return [];
-  const before = slots[slots.length - 1].occupiedUntil;
+async function loadCalendar(db, before) {
   const [bookings, blocks] = await Promise.all([
     readBookedWindows(db, before),
     db.from("admin_block").select("start_at,minutes").lt("start_at", before)
@@ -639,7 +636,30 @@ async function studioTimes(db, date, minutes, manual = false) {
     start: Date.parse(b.start_at),
     end: Date.parse(b.start_at) + b.minutes * 6e4
   }));
-  return slots.filter((slot) => fitsCalendar(slot, bookings, holds)).map((slot) => ({ ...slot, until: formatInTimeZone4(slot.occupiedUntil, "Europe/Athens", "yyyy-MM-dd HH:mm") }));
+  return (slot) => fitsCalendar(slot, bookings, holds);
+}
+function displaySlot(slot) {
+  return { ...slot, until: formatInTimeZone4(slot.occupiedUntil, "Europe/Athens", "yyyy-MM-dd HH:mm") };
+}
+async function studioTimes(db, date, minutes, manual = false) {
+  const slots = studioWindows(date, minutes, manual);
+  if (!slots.length) return [];
+  const available = await loadCalendar(db, slots[slots.length - 1].occupiedUntil);
+  return slots.filter(available).map(displaySlot);
+}
+async function studioMonth(db, month, minutes) {
+  const start = parseISO3(month + "-01");
+  if (!/^\d{4}-\d{2}$/.test(month) || !isValid(start)) throw new Error("Invalid month");
+  const dates = eachDayOfInterval({ start, end: endOfMonth(start) }).map((day) => format2(day, "yyyy-MM-dd"));
+  const days = dates.map((date) => ({ date, slots: studioWindows(date, minutes, false) }));
+  const last = days.flatMap((day) => day.slots).at(-1);
+  const available = last ? await loadCalendar(db, last.occupiedUntil) : () => false;
+  return Object.fromEntries(
+    days.map(({ date, slots }) => {
+      const times = slots.filter(available).map((slot) => ({ time: slot.time, until: displaySlot(slot).until }));
+      return [date, { status: !times.length ? "full" : times.length < slots.length ? "limited" : "open", times }];
+    })
+  );
 }
 
 // server/entries/testing-booking.ts
@@ -659,7 +679,7 @@ async function handler(req, res) {
         if (error2) throw error2;
         return res.status(200).json({ catalog, revision, quotes: data.map((q) => q.payload) });
       }
-      if (!req.query.date) return res.status(200).json({ catalog: published(catalog), revision });
+      if (!req.query.date && !req.query.month) return res.status(200).json({ catalog: published(catalog), revision });
       const selection2 = estimate(
         catalog,
         String(req.query.serviceId),
@@ -667,6 +687,10 @@ async function handler(req, res) {
         String(req.query.addonIds ?? "").split(",").filter(Boolean)
       );
       if (!selection2.bookable) throw new Error("Invalid appointment");
+      if (req.query.month) {
+        const days = await studioMonth(db, String(req.query.month), selection2.minutes);
+        return res.status(200).json({ days });
+      }
       const slots = await studioTimes(db, String(req.query.date), selection2.minutes);
       return res.status(200).json({ slots: slots.map(({ time, until }) => ({ time, until })) });
     }

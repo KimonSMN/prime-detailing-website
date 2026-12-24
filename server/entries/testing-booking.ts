@@ -108,10 +108,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       input = requestSchema.parse(body);
       if (input.revision !== revision) return stale();
     }
-    const selection = bookingEstimate(catalog, input.serviceId, input.size, input.addonIds);
-    const { service, addons } = selection;
+    const legacyQuote = quote?.source === "legacy" ? quote : undefined;
+    const selection = legacyQuote ? undefined : bookingEstimate(catalog, input.serviceId, input.size, input.addonIds);
+    const serviceName = legacyQuote?.service ?? selection!.service.name;
     if (input.action === "quote") {
-      const payload = createQuote(input, selection);
+      const payload = createQuote(input, selection!);
       const { error } = await metadata(db).upsert(
         { kind: "booking", entity_id: "quote:" + input.requestId, payload },
         { onConflict: "kind,entity_id", ignoreDuplicates: true },
@@ -119,17 +120,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (error) throw error;
       return res.status(201).json({ id: input.requestId });
     }
-    const minutes = decision ? decision.minutes : selection.minutes;
-    const price = decision ? decision.price : selection.price;
-    if ((!manual && !selection.bookable) || !minutes || price == null || !input.date || !input.time)
+    const minutes = decision ? decision.minutes : selection?.minutes;
+    const price = decision ? decision.price : selection?.price;
+    if ((!manual && !selection?.bookable) || !minutes || price == null || !input.date || !input.time)
       throw new Error("Invalid appointment");
     const slot = (await studioTimes(db, input.date, minutes, manual)).find((s) => s.time === input.time);
     if (!slot) return res.status(409).json({ error: "That time is no longer available. Please choose another." });
-    const details = addons.map((a) => ({
-      id: a.id,
-      name: a.name,
-      price: (input.size ? priceFor(a, input.size) : a.sizes ? Math.min(...a.sizes) : a.price) ?? 0,
-    }));
+    const details = legacyQuote
+      ? input.addonIds.map((id, i) => ({ id, name: legacyQuote.upgrades[i], price: 0 }))
+      : selection!.addons.map((a) => ({
+          id: a.id,
+          name: a.name,
+          price: (input.size ? priceFor(a, input.size) : a.sizes ? Math.min(...a.sizes) : a.price) ?? 0,
+        }));
     const internal = isAdminBookingEmail(input.email);
     const customer = {
       name: input.name,
@@ -143,8 +146,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       requestId: input.requestId,
       ...slot,
       estimatedMinutes: minutes,
-      service: service.name,
-      studioServiceId: service.id,
+      service: serviceName,
+      ...(selection && { studioServiceId: selection.service.id }),
       vehicleSize: input.size,
       addons: input.addonIds,
       addonDetails: details,
@@ -173,7 +176,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           notes: input.notes,
           date: input.date,
           time: input.time,
-          service: service.name,
+          service: serviceName,
           addons: details.map((a) => a.name),
         });
     } catch {

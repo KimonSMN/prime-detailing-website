@@ -1,3 +1,6 @@
+import { bookingServiceCategory } from "../../src/lib/testingBookingAddons";
+import type { StudioQuote } from "../../src/lib/studioCatalog";
+import { metadata } from "../studioBooking";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { isAdminBookingEmail } from "../../src/lib/bookingContact";
 import { makeInternalBookingEmail } from "../internalBookingEmail";
@@ -51,11 +54,34 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const slots = testingSlots(date, minutes, windows, blocks);
       return res.status(200).json({ slots, times: slots.filter(s => s.status === "available").map(s => s.time) });
     }
+    if (req.body?.action === "enquire") {
+      const input = publicRequest.omit({ date: true, time: true }).parse(req.body);
+      const { service, addons } = selection(catalog, input.serviceId, input.addonIds);
+      const paint = service.category ? service.category === "paint" : bookingServiceCategory(service.name) === 1;
+      if (!paint) throw new Error("Invalid enquiry service");
+      const payload: StudioQuote = {
+        ...input,
+        created: new Date().toISOString(),
+        source: "legacy",
+        service: service.name,
+        upgrades: addons.map((a) => a.name),
+        price: null,
+        status: "open",
+      };
+      const { error } = await metadata(db).upsert(
+        { kind: "booking", entity_id: "quote:" + input.requestId, payload },
+        { onConflict: "kind,entity_id", ignoreDuplicates: true },
+      );
+      if (error) throw error;
+      return res.status(201).json({ id: input.requestId });
+    }
     const input = publicRequest.parse(req.body);
     const { service, addons } = selection(catalog, input.serviceId, input.addonIds);
     const minutes = Number(service.duration_min ?? 0) + addons.reduce((sum, a) => sum + Number(a.duration_min ?? 0), 0);
     if (!testingSlots(input.date, minutes, [], []).some(s => s.time === input.time && s.status === "available"))
       return res.status(400).json({ error: "Choose a valid future appointment time." });
+    if (service.category ? service.category === "paint" : bookingServiceCategory(service.name) === 1)
+      return res.status(400).json({ error: "Send an enquiry to arrange a vehicle inspection." });
     const window = testingWindow(input.date, input.time, minutes);
     const details = addons.map((a) => ({ id: a.id, name: a.name, price: a.quote ? 0 : Number(a.base_price ?? 0) }));
     const servicePrice = service.quote ? 0 : Number(service.base_price ?? 0);

@@ -127,6 +127,21 @@ test("testing API enforces revision, catalogue prices, quotation routing and pen
       return Response.json({ id: data.p_booking.requestId, created: true });
     }
     if (u.pathname.endsWith("/testing_workspace_meta")) {
+      if (u.searchParams.get("select") === "entity_id,payload") {
+        return Response.json([
+          {
+            entity_id: "legacy-paint",
+            payload: {
+              testingManaged: true,
+              enabled: true,
+              type: "service",
+              category: "paint",
+              name: "Paint Correction",
+              price: 250,
+            },
+          },
+        ]);
+      }
       if (init?.method === "POST") {
         quote = data.payload;
         return Response.json([]);
@@ -146,10 +161,12 @@ test("testing API enforces revision, catalogue prices, quotation routing and pen
       return Response.json({ payload: saved, updated_at: revision });
     }
     if (u.pathname.endsWith("/admin_block")) return Response.json(blocks);
+    if (u.pathname.endsWith("/service") && u.searchParams.get("select")?.startsWith("id,name,base_price"))
+      return Response.json([{ id: "legacy-paint", name: "Paint Correction", base_price: 250, duration_min: 120 }]);
     if (/\/(booking|service|addon)$/.test(u.pathname)) return Response.json([]);
     throw new Error("Unexpected request " + u.pathname);
   };
-  async function send(body: unknown) {
+  async function send(body: unknown, query = {}) {
     let code = 0;
     const res = {
       setHeader() {},
@@ -160,7 +177,7 @@ test("testing API enforces revision, catalogue prices, quotation routing and pen
       json() {},
     };
     await booking(
-      { headers: { authorization: "Bearer demo" }, method: "POST", body, query: {} } as Parameters<typeof booking>[0],
+      { headers: { authorization: "Bearer demo" }, method: "POST", body, query } as Parameters<typeof booking>[0],
       res as unknown as Parameters<typeof booking>[1],
     );
     return code;
@@ -235,6 +252,16 @@ test("testing API enforces revision, catalogue prices, quotation routing and pen
   );
   assert.equal(bookings[2].price, 130);
   assert.equal(bookings[2].vehicleSize, undefined);
+  const enquiryId = crypto.randomUUID();
+  const enquiry = { ...base, requestId: enquiryId, serviceId: "legacy-paint", addonIds: [] };
+  assert.equal(await send({ ...enquiry, ...appointment }, { legacy: "1" }), 400);
+  assert.equal(await send({ ...enquiry, action: "enquire" }, { legacy: "1" }), 201);
+  assert.equal(quote?.status, "open");
+  assert.equal(quote?.source, "legacy");
+  assert.equal(bookings.length, 3);
+  assert.equal(await send({ ...appointment, requestId: enquiryId, action: "schedule", minutes: 120, price: 250 }), 201);
+  assert.equal(quote?.status, "scheduled");
+  assert.equal(bookings[3].service, "Paint Correction");
 });
 
 test("package details expand the included work without adding it to the estimate", () => {

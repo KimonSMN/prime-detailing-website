@@ -113,6 +113,7 @@ export function bookingEstimate(catalog: StudioCatalog, serviceId: string, size:
   );
 }
 export type StudioQuote = {
+  source?: "legacy";
   requestId: string;
   created: string;
   name: string;

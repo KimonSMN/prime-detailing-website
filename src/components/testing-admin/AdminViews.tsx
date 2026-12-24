@@ -1,4 +1,4 @@
-import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { addDays, format, parseISO } from "date-fns";
 import { ArrowRight, ChevronDown, Download, Eye, EyeOff, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -123,11 +123,12 @@ function exportArchive(data: AdminData) {
   URL.revokeObjectURL(url);
 }
 
-export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility, onDeleteCompleted, initialFilter = "All" }: ViewProps & {
+export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility, onDeleteCompleted, initialFilter = "All", scrollToFirstPending = false }: ViewProps & {
   onNew: () => void; onQuickEntry?: (entry: QuickCompletedEntry) => Promise<void>;
   onVisibility?: (action: BookingVisibilityAction) => Promise<void>;
   onDeleteCompleted?: (id: string) => Promise<void>;
   initialFilter?: "All" | "Pending";
+  scrollToFirstPending?: boolean;
 }) {
   const [tab, setTab] = useState<"active" | "archive">("active");
   const [search, setSearch] = useState("");
@@ -137,6 +138,7 @@ export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility,
   const [selectedBooking, setSelectedBooking] = useState<string | null>(null);
   const [completeOnOpen, setCompleteOnOpen] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
+  const firstPendingRef = useRef<HTMLDivElement>(null);
   function openBooking(id: string, complete = false) {
     setCompleteOnOpen(complete); setSelectedBooking(id);
   }
@@ -180,6 +182,11 @@ export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility,
   const calendarBookings = active.filter((b) => matches(b) && (filter === "All" || b.status === filter));
   const shown = calendarBookings.filter(b => !selectedDate || b.date === selectedDate)
     .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
+  useEffect(() => {
+    if (!scrollToFirstPending || initialFilter !== "Pending" || !shown.length) return;
+    const frame = requestAnimationFrame(() => firstPendingRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    return () => cancelAnimationFrame(frame);
+  }, [initialFilter, scrollToFirstPending, shown.length]);
   const archive = completed.filter(matches).sort((a, b) => b.date.localeCompare(a.date));
   const months = [...new Set(archive.map((b) => b.date.slice(0, 7)))];
   return <section className={tab === "active" ? "max-w-[1500px]" : "w-full"}>
@@ -212,8 +219,10 @@ export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility,
             <span>Appointments · {format(parseISO(selectedDate), "EEEE, dd MMM yyyy")}</span>
             <button className={secondary + " text-xs"} onClick={() => setSelectedDate(null)}>Show all</button>
           </div>}
-          {shown.map(b => <BookingCard key={b.id} booking={b} data={data} onEdit={() => openBooking(b.id)}
-            onDelete={() => setDeleting(b)} onStatus={status => changeStatus(b, status)} />)}
+          {shown.map((b, index) => <div key={b.id} ref={scrollToFirstPending && index === 0 ? firstPendingRef : undefined} className="scroll-mt-24">
+            <BookingCard booking={b} data={data} onEdit={() => openBooking(b.id)}
+              onDelete={() => setDeleting(b)} onStatus={status => changeStatus(b, status)} />
+          </div>)}
           {!shown.length && <div className={panel}><Empty>No matching bookings.</Empty></div>}
         </div>
       </div>

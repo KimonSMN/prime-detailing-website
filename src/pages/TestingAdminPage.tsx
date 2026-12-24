@@ -108,12 +108,16 @@ function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onC
   const [section, setSection] = useState<Section>("dashboard");
   const [revenueVisible, setRevenueVisible] = useState(false);
   const [bookingsInitialFilter, setBookingsInitialFilter] = useState<"All" | "Pending">("All");
+  const [bookingsScrollToFirstPending, setBookingsScrollToFirstPending] = useState(false);
   const today = useCoatingToday();
   const dueLimit = format(addDays(parseISO(today), 30), "yyyy-MM-dd");
   const coatingDue = coatedVehicles(data.coatings ?? [], today).filter(v => nextCoatingAction(v) && nextCoatingAction(v)! <= dueLimit).length;
   const changeCoating: ChangeCoating = onChangeCoating ?? (async (action) => setData(d => localCoatingChange(d, action)));
   function navigate(next: Section, filter: "All" | "Pending" = "All") {
-    if (next === "bookings") setBookingsInitialFilter(filter);
+    if (next === "bookings") {
+      setBookingsInitialFilter(filter);
+      setBookingsScrollToFirstPending(filter === "Pending");
+    }
     setSection(next);
     window.scrollTo({ top: 0, behavior: "instant" });
   }
@@ -145,7 +149,7 @@ function WorkspaceView({ role, data, setData, logout, employee, setEmployee, onC
             <ShieldCheck className="text-amber-300" size={22} /><span><span className="block font-semibold">Coating maintenance</span>
               <span className="text-sm text-[#bbb]">{coatingDue} vehicle{coatingDue === 1 ? "" : "s"} with maintenance or reapplication due within 30 days</span></span></button>}
           <button onClick={() => navigate("employees")} className={panel + " mt-5 p-4 text-left text-sm hover:bg-[#262626]"}>Manage employees and time corrections</button></>}
-        {section === "bookings" && <BookingsView data={data} setData={setData} onNew={() => navigate("new")} onQuickEntry={onQuickEntry} onVisibility={onVisibility} onDeleteCompleted={onDeleteCompleted} initialFilter={bookingsInitialFilter} />}
+        {section === "bookings" && <BookingsView data={data} setData={setData} onNew={() => navigate("new")} onQuickEntry={onQuickEntry} onVisibility={onVisibility} onDeleteCompleted={onDeleteCompleted} initialFilter={bookingsInitialFilter} scrollToFirstPending={bookingsScrollToFirstPending} />}
         {section === "employees" && <EmployeeManagement connected={Boolean(employee)} legacyEmployee={employee} setLegacyEmployee={setEmployee} />}
         {section === "clients" && <ClientsView data={data} setData={setData} onClientArchive={onClientArchive} onDeleteCompleted={onDeleteCompleted} onMergeClients={onMergeClients} onMergeVehicles={onMergeVehicles} onDeleteVehicle={onDeleteVehicle} onChangeCoating={changeCoating} />}
         {section === "coatings" && <CoatingsView data={data} onChange={changeCoating} onChangePreset={onChangePreset} />}

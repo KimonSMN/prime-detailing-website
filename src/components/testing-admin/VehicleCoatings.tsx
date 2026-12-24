@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { addDays, format, isValid, parseISO, subDays } from "date-fns";
 import { CalendarClock, ChevronRight, Phone, Plus, ShieldCheck } from "lucide-react";
 import { clientVehicles, makeId, type AdminClient, type AdminData, type ChangeCoating, type ChangeCoatingPreset, type CoatingPreset, type VehicleCoating } from "@/lib/testingAdminData";
@@ -255,19 +255,37 @@ function CoatingPresetsEditor({ presets, onChange, onClose }: {
 
 export function CoatingsView({ data, onChange, onChangePreset }: { data: AdminData; onChange: ChangeCoating; onChangePreset: ChangeCoatingPreset }) {
   const [filter, setFilter] = useState<"All" | "Needs attention" | "Upcoming">("All");
+  const [focusGroup, setFocusGroup] = useState<"Overdue" | "Due soon" | "Upcoming" | null>(null);
+  const [scrollRequest, setScrollRequest] = useState(0);
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [managingPresets, setManagingPresets] = useState(false);
+  const firstVehicleRef = useRef<HTMLDivElement>(null);
+  const vehicleListRef = useRef<HTMLDivElement>(null);
   const today = useCoatingToday();
   const limit = format(addDays(parseISO(today), 30), "yyyy-MM-dd");
   const all = coatedVehicles(data.coatings ?? [], today);
   const overdue = all.filter(v => nextCoatingAction(v) && nextCoatingAction(v)! < today).length;
   const soon = all.filter(v => nextCoatingAction(v) && nextCoatingAction(v)! >= today && nextCoatingAction(v)! <= limit).length;
   const rows = all.filter(v => (filter === "All" || (filter === "Needs attention" ? nextCoatingAction(v) && nextCoatingAction(v)! <= limit : nextCoatingAction(v) && nextCoatingAction(v)! > limit)) &&
+    (focusGroup === null || (focusGroup === "Overdue" ? nextCoatingAction(v) && nextCoatingAction(v)! < today :
+      focusGroup === "Due soon" ? nextCoatingAction(v) && nextCoatingAction(v)! >= today && nextCoatingAction(v)! <= limit :
+        nextCoatingAction(v) && nextCoatingAction(v)! > limit)) &&
     [data.clients.find(x => x.id === v.clientId)?.name ?? "", vehicleName(data, v.clientId, v.vehicleId),
       ...v.coatings.flatMap(c => [c.coatingType, c.productName ?? ""])]
       .join(" ").toLowerCase().includes(search.toLowerCase()));
+  useEffect(() => {
+    if (!scrollRequest) return;
+    const frame = requestAnimationFrame(() => (firstVehicleRef.current ?? vehicleListRef.current)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    return () => cancelAnimationFrame(frame);
+  }, [scrollRequest, rows.length]);
+  function showGroup(group: "Overdue" | "Due soon" | "Upcoming") {
+    setFocusGroup(group);
+    setFilter(group === "Upcoming" ? "Upcoming" : "Needs attention");
+    setSearch("");
+    setScrollRequest(value => value + 1);
+  }
   const active = all.flatMap(v => [...v.coatings, ...v.expiredForReapplication]).find(c => c.id === selected);
   const client = active && data.clients.find(c => c.id === active.clientId);
   return <>
@@ -275,20 +293,23 @@ export function CoatingsView({ data, onChange, onChangePreset }: { data: AdminDa
       <button className={secondary} onClick={() => setManagingPresets(true)}>Manage coating presets</button></div>
     <p className="mt-2 text-sm text-[#aaa]">Maintenance and reapplication suggestions by vehicle.</p>
     <div className="mt-6 grid gap-3 sm:grid-cols-3">
-      {[["Vehicles overdue", overdue, "text-red-300"], ["Due within 30 days", soon, "text-amber-300"], ["Tracked vehicles", all.length, "text-white"]].map(([label, count, color]) =>
-        <div key={label} className={panel + " p-4"}><p className="text-xs text-[#aaa]">{label}</p><p className={"mt-2 text-3xl font-semibold " + color}>{count}</p></div>)}
+      {[["Vehicles overdue", overdue, "text-red-300", "Overdue"], ["Due within 30 days", soon, "text-amber-300", "Due soon"], ["Tracked vehicles", all.length, "text-white", "Upcoming"]].map(([label, count, color, group]) =>
+        <button key={label} type="button" onClick={() => showGroup(group as "Overdue" | "Due soon" | "Upcoming")}
+          className={panel + " w-full scroll-mt-24 p-4 text-left hover:bg-[#242424] focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400"}>
+          <span className="block text-xs text-[#aaa]">{label}</span><span className={"mt-2 block text-3xl font-semibold " + color}>{count}</span>
+        </button>)}
     </div>
     <div className="mt-7 flex flex-wrap items-center gap-3">
-      {(["Needs attention", "Upcoming", "All"] as const).map(f => <button key={f} onClick={() => setFilter(f)}
+      {(["Needs attention", "Upcoming", "All"] as const).map(f => <button key={f} onClick={() => { setFilter(f); setFocusGroup(null); }}
         className={filter === f ? primary : secondary}>{f}</button>)}
       <input aria-label="Search coated vehicles" placeholder="Search client, vehicle or coating" value={search} onChange={e => setSearch(e.target.value)} className={control + " min-w-48 flex-1"} />
     </div>
-    <div className="mt-4 space-y-3">
-      {rows.map(v => {
+    <div ref={vehicleListRef} className="mt-4 scroll-mt-24 space-y-3">
+      {rows.map((v, index) => {
         const key = JSON.stringify([v.clientId, v.vehicleId]);
         const owner = data.clients.find(x => x.id === v.clientId);
         const open = expanded === key;
-        return <div key={key} className={panel + " overflow-hidden"}>
+        return <div key={key} ref={index === 0 ? firstVehicleRef : undefined} className={panel + " scroll-mt-24 overflow-hidden"}>
           <button aria-expanded={open} onClick={() => setExpanded(open ? null : key)} className="grid w-full grid-cols-1 items-center gap-3 p-4 text-left hover:bg-[#242424] lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_12rem]">
             <span className="min-w-0"><span className="block font-semibold">{owner?.name ?? "Client unavailable"}</span><span className="text-sm text-[#aaa]">{vehicleName(data, v.clientId, v.vehicleId)}</span></span>
             <span className="min-w-0"><span className="block text-sm">{v.coatings.length} active coating{v.coatings.length === 1 ? "" : "s"}</span>

@@ -8,14 +8,18 @@ const linkClass = "whitespace-nowrap text-base font-normal leading-6";
 const bookingClass =
   "inline-flex min-h-10 items-center justify-center whitespace-nowrap rounded-[9px] border border-white bg-white/10 px-[19px] text-base font-bold leading-6 hover:bg-white/20";
 
-export default function SiteNavigation() {
+export default function SiteNavigation({ variant = "default" }: { variant?: "default" | "services" }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const closeMenu = () => setMenuOpen(false);
+  const servicesVariant = variant === "services";
 
   return (
     <nav
       aria-label="Main navigation"
-      className="relative z-10 flex h-[65px] shrink-0 items-center justify-between gap-4 border-b border-white/[.31] bg-gradient-to-r from-transparent to-[#0d0d0d]/80 px-4 font-[family-name:'Inter_Variable',Arial,sans-serif] font-normal text-white backdrop-blur-sm sm:px-8 md:h-[73px]"
+      className={cn(
+        "relative z-10 flex h-[65px] shrink-0 items-center justify-between gap-4 border-b border-white/[.31] bg-gradient-to-r from-transparent to-[#0d0d0d]/80 px-4 font-[family-name:'Inter_Variable',Arial,sans-serif] font-normal text-white backdrop-blur-sm sm:px-8 md:h-[73px]",
+        servicesVariant && "xl:h-[104px] xl:px-8",
+      )}
       onKeyDown={(event) => {
         if (event.key === "Escape" && menuOpen) {
           closeMenu();
@@ -26,7 +30,10 @@ export default function SiteNavigation() {
       {/* Edit the destinations here to update navigation across every page. */}
       <Link
         to="/testing-home-page"
-        className="whitespace-nowrap text-sm font-bold leading-7 sm:text-lg md:text-xl"
+        className={cn(
+          "whitespace-nowrap text-sm font-bold leading-7 sm:text-lg md:text-xl",
+          servicesVariant && "xl:text-[36px] xl:leading-[44px]",
+        )}
         onClick={closeMenu}
       >
         Prime Detailing
@@ -45,19 +52,36 @@ export default function SiteNavigation() {
         id="home-navigation-links"
         className={cn(
           "max-md:absolute max-md:right-4 max-md:top-full max-md:w-[min(224px,calc(100%_-_32px))] max-md:flex-col max-md:gap-1 max-md:rounded-[9px] max-md:border max-md:border-white/[.31] max-md:bg-[#0d0d0d] max-md:p-2 max-md:[&_a]:px-3 max-md:[&_a]:py-2.5 md:flex md:items-center md:gap-8",
+          servicesVariant && "xl:gap-12",
           menuOpen ? "flex" : "hidden",
         )}
       >
-        <Link to="/testing-home-page" className={linkClass} onClick={closeMenu}>
+        <Link
+          to="/testing-home-page"
+          className={cn(linkClass, servicesVariant && "xl:text-2xl xl:leading-[29px]")}
+          onClick={closeMenu}
+        >
           HOME
         </Link>
-        <Link to="/testing-services" className={linkClass} onClick={closeMenu}>
+        <Link
+          to="/testing-services"
+          className={cn(linkClass, servicesVariant && "xl:text-2xl xl:leading-[29px]")}
+          onClick={closeMenu}
+        >
           SERVICES
         </Link>
-        <Link to="/testing-collection" className={linkClass} onClick={closeMenu}>
+        <Link
+          to="/testing-collection"
+          className={cn(linkClass, servicesVariant && "xl:text-2xl xl:leading-[29px]")}
+          onClick={closeMenu}
+        >
           COLLECTION
         </Link>
-        <Link to="/testing-booking" className={bookingClass} onClick={closeMenu}>
+        <Link
+          to="/testing-booking"
+          className={cn(bookingClass, servicesVariant && "xl:min-h-[50px] xl:w-[269px] xl:text-[22px] xl:leading-[29px]")}
+          onClick={closeMenu}
+        >
           Book An Appointment
         </Link>
       </div>

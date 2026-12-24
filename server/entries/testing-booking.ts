@@ -1,3 +1,4 @@
+import legacyBooking from "./testing-booking-legacy";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { z } from "zod";
 import { isAdminBookingEmail } from "../../src/lib/bookingContact";
@@ -24,6 +25,7 @@ import {
 } from "../studioBooking";
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  if (req.query.legacy === "1") return legacyBooking(req, res);
   res.setHeader("Cache-Control", "no-store");
   if (!["GET", "POST"].includes(req.method ?? "")) return res.status(405).json({ error: "Method not allowed." });
   try {

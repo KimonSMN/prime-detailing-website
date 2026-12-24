@@ -1,566 +1,353 @@
-import { useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { useSearchParams } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { adminTestingRequest as requestJson } from "@/lib/testingBackend";
+
+const testingBackendEnabled = true;
+import { bookingServiceCategory } from "@/lib/testingBookingAddons";
+import { addMonths, eachDayOfInterval, endOfMonth, format, isBefore, startOfMonth, startOfWeek, endOfWeek, subMonths } from "date-fns";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { Helmet } from "react-helmet-async";
-import {
-  format,
-  parseISO,
-  startOfMonth,
-  addMonths,
-  eachDayOfInterval,
-  endOfMonth,
-  startOfWeek,
-  endOfWeek,
-} from "date-fns";
-import { el, enGB } from "date-fns/locale";
-import { useTranslation } from "react-i18next";
+import { useSearchParams } from "react-router-dom";
 import SiteNavigation from "@/components/SiteNavigation";
-import { useStudio } from "@/lib/useStudio";
-import { adminTestingRequest } from "@/lib/testingBackend";
-import { athensDateKey, getBookingStartTimes } from "@/lib/bookingDuration";
+import { availableBookingAddons, filterBookingAddons } from "@/lib/testingBookingAddons";
 import { formatPhone, phoneKey } from "@/lib/clientContact";
-import { availableUpgrades, conflicts, bookingEstimate, sizes } from "@/lib/studioCatalog";
+import { isAdminBookingEmail, isBookingEmail } from "@/lib/bookingContact";
 import "@fontsource-variable/inter";
 
-const receiptEdge =
-  "polygon(0 0, 100% 0, 100% calc(100% - 12px), " +
-  Array.from({ length: 41 }, (_, i) => 100 - i * 2.5 + "% " + (i % 2 === 0 ? "calc(100% - 12px)" : "100%")).join(", ") +
-  ", 0 0)";
+type Service = {
+  id?: string;
+  name: string;
+  description: string;
+  price?: number;
+  quote?: boolean;
+  duration: string;
+};
+const services: Service[] = [
+  {
+    name: "Exterior Maintenance Wash",
+    description: "For vehicles already in a regular maintenance routine.",
+    price: 30,
+    duration: "~ 2 HOURS",
+  },
+  {
+    name: "Complete Maintenance Detail",
+    description: "Exterior care with a quick interior refresh.",
+    price: 50,
+    duration: "~ 3 HOURS",
+  },
+  {
+    name: "Interior Deep Cleaning",
+    description: "A deep clean for upholstery, leather, and interior surfaces.",
+    price: 100,
+    duration: "~ 4 HOURS",
+  },
+  {
+    name: "Full Interior & Exterior Detail",
+    description: "A complete interior and exterior reset.",
+    price: 120,
+    duration: "~ 5 HOURS",
+  },
+  {
+    name: "Premium Full Detail",
+    description: "Our most comprehensive detailing service.",
+    price: 250,
+    duration: "~ 7 HOURS",
+  },
+  {
+    name: "Gloss Enhancement",
+    description: "Single-stage finishing polish with a 3-month spray sealant.",
+    price: 300,
+    duration: "1–2 Working Days",
+  },
+  {
+    name: "Paint Enhancement",
+    description: "Two-stage paint correction with a 12-month ceramic sealant.",
+    price: 600,
+    duration: "2–3 Working Days",
+  },
+  {
+    name: "Paint Correction And Ceramic Coating",
+    description: "Multi-stage paint correction with a 2–5 year paint ceramic coating.",
+    price: 1500,
+    duration: "4–6 Working Days",
+  },
+];
+const steps = ["SERVICE", "SELECT DATE & TIME", "ENHANCEMENTS", "YOUR DETAILS"];
+const previewCategories = [
+  { title: "Detailing & Cleaning", services: services.slice(0, 5) },
+  { title: "Paint Enhancement & Correction", services: services.slice(5) },
+];
+type Slot = { time: string; status: "available" | "booked" | "not-enough-time" };
+type LiveCatalog = {
+  services: { id: string; name: string; description: string; base_price: number | null; duration_min: number | null; quote: boolean; category?: "detailing" | "paint"; duration?: string }[];
+  addons: { id: string; name: string; description: string; base_price: number | null; duration_min: number | null; quote: boolean; compatible: string[] }[];
+};
+const slots = ["08:00 AM", "10:00 AM", "12:00 PM", "02:00 PM", "04:00 PM", "06:00 PM"];
+const receiptEdge = "polygon(0 0, 100% 0, 100% calc(100% - 12px), " +
+  Array.from({ length: 41 }, (_, i) =>
+    (100 - i * 2.5) + "% " + (i % 2 === 0 ? "calc(100% - 12px)" : "100%")
+  ).join(", ") + ", 0 0)";
 const cardStyle = "w-full border px-5 py-5 text-left transition-colors sm:px-6";
-const fieldStyle =
-  "peer w-full border border-[#4b4b4b] bg-transparent px-5 py-4 text-lg text-white outline-none focus:border-white";
+const fieldStyle = "peer w-full border border-[#4b4b4b] bg-transparent px-5 py-4 text-lg text-white outline-none focus:border-white";
 
-const card = (pressed: boolean) =>
-  cardStyle + (pressed ? " border-white bg-white text-black" : " border-[#4b4b4b] hover:border-white");
-const labelClass =
-  "pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs uppercase text-[#aaa] transition-all peer-focus:top-0 peer-focus:bg-[#111212] peer-focus:px-1 peer-[:not(:placeholder-shown)]:top-0 peer-[:not(:placeholder-shown)]:bg-[#111212] peer-[:not(:placeholder-shown)]:px-1";
-type CalendarDay = { status: "open" | "limited" | "full" | "closed"; times: { time: string; until: string }[] };
+function initialDate() {
+  const day = new Date();
+  if (day.getDay() === 0) day.setDate(day.getDate() + 1);
+  return format(day, "yyyy-MM-dd");
+}
 
 export default function TestingBookingPage() {
-  const { catalog, revision, isError, t, name, cost, money, timing, description } = useStudio();
-  const { i18n } = useTranslation();
-  const locale = i18n.resolvedLanguage === "el" ? el : enGB;
-  const [params] = useSearchParams();
-  const [id, setId] = useState(params.get("service") ?? "");
-  const selected = catalog?.items.find((s) => s.id === id && s.mode !== "upgrade");
-  const [group, setGroup] = useState("");
-  const category = selected?.category ?? group;
+  const [searchParams] = useSearchParams();
+  const requestedService = ({
+    "gloss-enhancement": services[5],
+    "paint-enhancement": services[6],
+    "paint-correction-ceramic": services[7],
+  } as Record<string, Service>)[searchParams.get("service") ?? ""] ?? null;
   const [step, setStep] = useState(0);
-  const size = sizes.find((s) => s === params.get("size"));
-  const [ids, setIds] = useState<string[]>([]);
-  const today = parseISO(athensDateKey(new Date()));
-  const [month, setMonth] = useState(() => startOfMonth(today));
-  const [date, setDate] = useState("");
+  const [category, setCategory] = useState<number | null>(() => requestedService ? 1 : null);
+  const [service, setService] = useState<Service | null>(requestedService);
+  const [selectedAddons, setSelectedAddons] = useState<string[]>([]);
+  const [date, setDate] = useState(initialDate);
+  const [calendarMonth, setCalendarMonth] = useState(() => startOfMonth(new Date(initialDate() + "T12:00:00")));
   const [time, setTime] = useState("");
-  const [details, setDetails] = useState({
-    first: "",
-    last: "",
-    email: "",
-    phone: "",
-    brand: "",
-    model: "",
-    notes: "",
-  });
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [details, setDetails] = useState({ first: "", last: "", email: "", phone: "", brand: "", model: "", notes: "" });
   const [complete, setComplete] = useState(false);
-  const [requestId] = useState(() => crypto.randomUUID());
-  const title = useRef<HTMLHeadingElement>(null);
-  const options = catalog && selected ? availableUpgrades(catalog, selected) : [];
-  const result = selected && catalog ? bookingEstimate(catalog, id, size, ids) : null;
-  const vehicle = [details.brand.trim(), details.model.trim()].filter(Boolean).join(" ");
-  const query = new URLSearchParams({
-    serviceId: id,
-    ...(size ? { size } : {}),
-    addonIds: ids.join(","),
-    month: format(month, "yyyy-MM"),
-  });
-  const calendar = useQuery({
-    queryKey: ["studio-month", query.toString(), revision],
-    enabled: !!result && step >= 1,
-    queryFn: () => adminTestingRequest<{ days: Record<string, CalendarDay> }>("/api/testing-booking?" + query),
-    retry: 1,
-  });
-  const calendarDays = calendar.data?.days;
-  const slot = calendarDays?.[date]?.times.find((s) => s.time === time);
-  const action = result?.bookable ? "submit" : selected?.mode === "consultation" ? "consultation" : "quote";
-  const showAppointment = true;
-  const starting =
-    result &&
-    ((!size && !!result.service.sizes) ||
-      !result.service.sizes ||
-      result.addons.some((a) => !a.sizes && a.mode !== "upgrade"));
-  const total = result ? (starting && result.price != null ? t("from") + " " : "") + money(result.price) : "";
-  const canContinue = [
-    !!selected,
-    !!result && !!slot,
-    !!result,
-    !!slot &&
-      !!details.brand.trim() &&
-      !!details.model.trim() &&
-      !!details.first.trim() &&
-      !!details.last.trim() &&
-      !!details.email.trim() &&
-      !!details.phone.trim(),
-  ][step];
-  const steps = ["serviceLabel", "schedule", "enhancements", "contact"];
-  const headings = ["service", "when", "finishing", "finalize"];
-  function go(next: number) {
-    setFailed(false);
-    setStep(next);
-    requestAnimationFrame(() => {
-      title.current?.focus({ preventScroll: true });
-      title.current?.scrollIntoView();
-    });
+  const requestId = useRef<string | null>(null);
+  const [catalog, setCatalog] = useState<LiveCatalog | null>(null);
+  const [liveTimes, setLiveTimes] = useState<string[] | null>(null);
+  const [liveSlots, setLiveSlots] = useState<Slot[] | null>(null);
+  const [calendarDays, setCalendarDays] = useState<Record<string, string>>({});
+  const monthKey = format(calendarMonth, "yyyy-MM");
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [availabilityError, setAvailabilityError] = useState("");
+  useEffect(() => {
+    if (!testingBackendEnabled) return;
+    let active = true;
+    requestJson<{ catalog: LiveCatalog }>("/api/testing-booking?legacy=1").then(({ catalog: loaded }) => {
+      if (!active) return;
+      setCatalog(loaded);
+      const requestedId = searchParams.get("serviceId");
+      if (requestedService || requestedId) {
+        const match = loaded.services.find(s => requestedId ? s.id === requestedId : s.name === requestedService?.name);
+        if (match) {
+          setCategory(match.category ? (match.category === "paint" ? 1 : 0) : bookingServiceCategory(match.name));
+          setService({ id: match.id, name: match.name, description: match.description,
+            price: match.base_price ?? undefined, quote: match.quote, duration: match.duration || String(match.duration_min ?? 0) + " minutes" });
+        } else { setService(null); setCategory(null); }
+      }
+    }).catch((e) => { if (active) setError(e.message); });
+    return () => { active = false; };
+  }, []);
+  const categories = useMemo(() => {
+    if (!testingBackendEnabled) return previewCategories;
+    const liveServices: Service[] = (catalog?.services ?? []).map((s) => ({
+      id: s.id, name: s.name, description: s.description || services.find((p) => p.name === s.name)?.description || "",
+      price: s.base_price ?? undefined, quote: s.quote || s.base_price == null,
+      duration: s.duration || String(s.duration_min ?? 0) + " minutes",
+    }));
+    return previewCategories.map((c, i) => ({ ...c, services: liveServices.filter((s) => {
+      const row = catalog?.services.find(r => r.id === s.id);
+      return (row?.category ? (row.category === "paint" ? 1 : 0) : bookingServiceCategory(s.name)) === i;
+    }) }));
+  }, [catalog]);
+  const defaultAddons = availableBookingAddons(service?.name, category);
+  const availableAddons = testingBackendEnabled ? filterBookingAddons(catalog?.addons ?? [], service, category)
+    .map((a) => ({ name: a.name, description: a.description || defaultAddons.find((d) => d.name === a.name)?.description || "",
+      price: a.quote ? undefined : a.base_price ?? undefined, from: true })) : defaultAddons;
+  useEffect(() => {
+    if (!testingBackendEnabled || !service?.id || !catalog || !date) return;
+    let active = true;
+    setLiveTimes(null); setLiveSlots(null); setAvailabilityError("");
+    const ids = catalog.addons.filter((a) => selectedAddons.includes(a.name)).map((a) => a.id);
+    const query = new URLSearchParams({ date, serviceId: service.id, addonIds: ids.join(",") });
+    requestJson<{ times: string[]; slots: Slot[] }>("/api/testing-booking?legacy=1&" + query).then(({ times, slots }) => {
+      if (!active) return;
+      setLiveTimes(times); setLiveSlots(slots);
+      setTime((current) => times.includes(current) ? current : "");
+    }).catch((e) => { if (active) { setAvailabilityError(e.message); setLiveTimes([]); setTime(""); } });
+    return () => { active = false; };
+  }, [date, service?.id, catalog, selectedAddons]);
+  useEffect(() => {
+    setCalendarDays({});
+    if (!service?.id || !catalog) return;
+    let active = true;
+    const ids = catalog.addons.filter(a => selectedAddons.includes(a.name)).map(a => a.id);
+    const query = new URLSearchParams({ month: monthKey, serviceId: service.id, addonIds: ids.join(",") });
+    requestJson<{ days: Record<string, string> }>("/api/testing-booking?legacy=1&" + query)
+      .then(({ days }) => { if (active) setCalendarDays(days); })
+      .catch(e => { if (active) setAvailabilityError(e.message); });
+    return () => { active = false; };
+  }, [monthKey, service?.id, catalog, selectedAddons]);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const canContinue = step === 0 ? Boolean(service)
+    : step === 1 ? Boolean(date && time && (!testingBackendEnabled || liveTimes?.includes(time)))
+    : step === 2 ? (!testingBackendEnabled || Boolean(liveTimes?.includes(time)))
+    : Boolean(details.first && details.last && (isAdminBookingEmail(details.email) || isBookingEmail(details.email)) && details.phone && details.brand && details.model &&
+      (!testingBackendEnabled || liveTimes?.includes(time)));
+
+  function toggleAddon(addon: string) {
+    setSelectedAddons(values => values.includes(addon) ? values.filter(x => x !== addon) : [...values, addon]);
   }
-  function choose(serviceId: string, categoryId: string) {
-    setGroup(categoryId);
-    setId(serviceId);
-    setIds([]);
-    setTime("");
-    setDate("");
-  }
-  async function submit() {
-    if (!result || busy || !slot) return;
-    setBusy(true);
-    setFailed(false);
+  async function next() {
+    if (!canContinue || submitting) return;
+    setError("");
+    if (step !== 3) { setStep(s => s + 1); return; }
+    if (!testingBackendEnabled) { setComplete(true); return; }
+    if (!service?.id || !catalog) return;
+    setSubmitting(true);
     try {
-      await adminTestingRequest("/api/testing-booking", {
-        method: "POST",
-        body: JSON.stringify({
-          action: result.bookable ? "book" : "quote",
-          requestId,
-          revision,
-          serviceId: id,
-          addonIds: ids,
-          size,
-          vehicle,
-          name: details.first.trim() + " " + details.last.trim(),
-          email: details.email,
-          phone: details.phone,
-          notes: [
-            !result.bookable && date && time ? "Preferred arrival (subject to confirmation): " + date + " " + time : "",
-            details.notes,
-          ]
-            .filter(Boolean)
-            .join("\n"),
-          ...(result.bookable ? { date, time } : {}),
-        }),
-      });
+      requestId.current ??= crypto.randomUUID();
+      await requestJson("/api/testing-booking?legacy=1", { method: "POST", body: JSON.stringify({
+        requestId: requestId.current, name: details.first.trim() + " " + details.last.trim(), email: details.email.trim(), phone: details.phone,
+        vehicle: details.brand.trim() + " " + details.model.trim(), notes: details.notes, date, time,
+        serviceId: service.id, addonIds: catalog.addons.filter((a) => selectedAddons.includes(a.name)).map((a) => a.id),
+      }) });
       setComplete(true);
-      title.current?.scrollIntoView();
-    } catch {
-      setFailed(true);
-    } finally {
-      setBusy(false);
-    }
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not submit booking."); }
+    finally { setSubmitting(false); }
   }
-  function input(key: Exclude<keyof typeof details, "notes">) {
-    return (
-      <label key={key} className="relative block min-w-0">
-        <input
-          className={fieldStyle}
-          type={key === "email" ? "email" : key === "phone" ? "tel" : "text"}
-          required
-          placeholder=" "
-          maxLength={key === "email" ? 320 : key === "phone" ? 100 : 99}
-          autoComplete={
-            { first: "given-name", last: "family-name", email: "email", phone: "tel", brand: "off", model: "off" }[key]
-          }
-          value={details[key]}
-          onChange={(e) => setDetails({ ...details, [key]: e.target.value })}
-          onBlur={() => {
-            if (key === "phone" && phoneKey(details.phone).length === 10)
-              setDetails((d) => ({ ...d, phone: formatPhone(d.phone) }));
-          }}
-        />
-        <span className={labelClass}>{t(key === "model" ? "carModel" : key)}</span>
-      </label>
-    );
+  function reset() {
+    requestId.current = null; setComplete(false); setError(""); setStep(0); setCategory(null); setService(null);
+    setSelectedAddons([]); setDate(initialDate()); setTime("");
+    setCalendarMonth(startOfMonth(new Date(initialDate() + "T12:00:00")));
+    setDetails({ first: "", last: "", email: "", phone: "", brand: "", model: "", notes: "" });
   }
+  const days = eachDayOfInterval({
+    start: startOfWeek(startOfMonth(calendarMonth), { weekStartsOn: 0 }),
+    end: endOfWeek(endOfMonth(calendarMonth), { weekStartsOn: 0 }),
+  });
+
   return (
-    <div className="min-h-screen bg-[#111212] font-[family-name:'Inter_Variable',Arial,sans-serif] text-white [overflow-wrap:anywhere]">
-      <Helmet>
-        <title>{t("appointment") + " | Prime Detailing"}</title>
-        <meta name="robots" content="noindex,nofollow" />
-      </Helmet>
+    <div className="min-h-screen bg-[#111212] font-[family-name:'Inter_Variable',Arial,sans-serif] text-white">
+      <Helmet><title>Booking Preview | Prime Detailing</title><meta name="robots" content="noindex,nofollow" /></Helmet>
       <SiteNavigation />
       <main className="mx-auto w-[90%] max-w-[1500px] py-10 md:py-14">
-        <header className="mb-8 flex items-end justify-between gap-3 border-b border-[#777] pb-4 md:mb-10">
-          <h1
-            ref={title}
-            tabIndex={-1}
-            className="scroll-mt-8 text-balance text-[clamp(1.75rem,9.25vw,3rem)] font-bold leading-[1.05] outline-none sm:text-7xl md:text-8xl"
-          >
-            {t("appointment")}
-          </h1>
-          {!complete && (
-            <div className="shrink-0 pb-1 text-right text-xs uppercase text-[#aaa]">
-              {t("step")}
-              <br />
-              <span className="text-sm text-white">0{step + 1}/04</span>
-            </div>
-          )}
+        <header className="mb-8 flex items-end justify-between border-b border-[#777] pb-4 md:mb-10">
+          <h1 className="text-5xl font-bold leading-[1.05] sm:text-7xl md:text-8xl">Your<br className="sm:hidden" /> Appointment.</h1>
+          <div className="pb-1 text-right text-xs text-[#aaa]">STEP<br /><span className="text-sm text-white">0{step + 1}/04</span></div>
         </header>
-        {isError ? (
-          <p role="alert">{t("error")}</p>
-        ) : !catalog ? (
-          <p role="status">{t("loading")}</p>
-        ) : (
-          <div className="grid items-start gap-10 lg:grid-cols-[minmax(0,2.6fr)_minmax(230px,1fr)] lg:gap-[9%]">
+        <div className="grid items-start gap-10 lg:grid-cols-[minmax(0,2.6fr)_minmax(230px,1fr)] lg:gap-[9%]">
+          <section className="min-w-0">
             {complete ? (
-              <div role="status">
-                <h2 className="text-2xl">{t("received")}</h2>
-                <p className="mt-3 text-[#aaa]">{t(result?.bookable ? "pending" : "manual")}</p>
-                <a className="mt-6 inline-block border border-[#777] px-5 py-3" href="/testing-booking">
-                  {t("again")}
-                </a>
+              <div><h2 className="text-2xl">Thank you, {details.first}.</h2>
+                <p className="mt-3 text-[#aaa]">{testingBackendEnabled ? "Your appointment request has been received." : "Your appointment preview is complete."}</p>
+                <button onClick={reset} className="mt-6 border border-[#777] px-5 py-3">Start another request</button>
               </div>
-            ) : (
-              <form
-                className="min-w-0"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!canContinue || busy) return;
-                  if (step < 3) go(step + 1);
-                  else void submit();
-                }}
-              >
-                <p className="mb-3 font-mono text-sm uppercase text-[#aaa]">{t(steps[step])}</p>
-                <h2 className="mb-6 text-3xl font-medium md:text-4xl">{t(headings[step])}</h2>
-                {step === 0 &&
-                  (!category ? (
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      {catalog.categories.map((c) => (
-                        <button
-                          type="button"
-                          className={card(false) + " flex items-center justify-between gap-4"}
-                          key={c.id}
-                          onClick={() => choose("", c.id)}
-                        >
-                          <span className="text-xl">{name(c)}</span>
-                          <ArrowRight className="shrink-0" size={20} />
-                        </button>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="space-y-2">
-                      <button
-                        type="button"
-                        onClick={() => choose("", "")}
-                        className="mb-2 inline-flex items-center gap-2 text-sm text-[#aaa] hover:text-white"
-                      >
-                        <ArrowLeft size={16} />
-                        {t("changeCategory")}
-                      </button>
-                      {catalog.items
-                        .filter((s) => s.category === category && s.mode !== "upgrade")
-                        .map((s) => (
-                          <button
-                            key={s.id}
-                            type="button"
-                            aria-pressed={id === s.id}
-                            onClick={() => {
-                              if (id !== s.id) choose(s.id, category);
-                            }}
-                            className={card(id === s.id)}
-                          >
-                            <span className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center sm:gap-4">
-                              <span>
-                                <span className="block text-xl">{name(s)}</span>
-                                <span className="mt-2 block text-base opacity-70">{description(s)}</span>
-                              </span>
-                              <span className="shrink-0 text-base sm:max-w-[32%] sm:text-right">
-                                {cost(s, size)}
-                                <span className="mt-1 block text-xs opacity-70">{timing(s)}</span>
-                              </span>
-                            </span>
-                          </button>
-                        ))}
-                    </div>
-                  ))}
-                {step === 2 && selected && (
-                  <>
-                    {!!options.length && (
-                      <fieldset className="space-y-2">
-                        <legend className="mb-3 text-xs uppercase text-[#aaa]">{t("upgrades")}</legend>
-                        {options.map((a) => {
-                          const checked = ids.includes(a.id);
-                          const disabled = !checked && options.some((b) => ids.includes(b.id) && conflicts(a, b));
-                          return (
-                            <button
-                              type="button"
-                              key={a.id}
-                              aria-pressed={checked}
-                              disabled={disabled}
-                              onClick={() => {
-                                setIds(checked ? ids.filter((x) => x !== a.id) : [...ids, a.id]);
-                              }}
-                              className={card(checked) + " disabled:cursor-not-allowed disabled:opacity-50"}
-                            >
-                              <span className="flex items-center justify-between gap-4">
-                                <span>
-                                  <span className="block text-xl">{name(a)}</span>
-                                  <span className="mt-2 block opacity-70">
-                                    {disabled
-                                      ? t("unavailable")
-                                      : t("enhancementHelp." + a.id, { defaultValue: description(a) })}
-                                  </span>
-                                </span>
-                                <span className="shrink-0 text-base">{cost(a, size)}</span>
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </fieldset>
-                    )}
-                  </>
-                )}
-                {step === 1 && result && (
-                  <div className="max-w-[720px]">
-                    {!result.bookable && <p className="mb-5 text-sm text-neutral-400">{t("preferred")}</p>}
-                    <div className="mb-2 flex items-center justify-between">
-                      {[-1, 0, 1].map((n) =>
-                        n === 0 ? (
-                          <span key={n} className="text-lg font-medium">
-                            {format(month, "MMMM yyyy", { locale })}
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            key={n}
-                            aria-label={t(n < 0 ? "prevMonth" : "nextMonth")}
-                            disabled={n < 0 && month <= startOfMonth(today)}
-                            onClick={() => {
-                              setMonth(addMonths(month, n));
-                              setDate("");
-                              setTime("");
-                            }}
-                            className="p-2 disabled:opacity-30"
-                          >
-                            {n < 0 ? <ArrowLeft size={20} /> : <ArrowRight size={20} />}
-                          </button>
-                        ),
-                      )}
-                    </div>
-                    <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
-                      {eachDayOfInterval({ start: startOfWeek(month), end: endOfWeek(month) }).map((d) => (
-                        <span key={d.getDay()} className="pb-2 text-center text-xs text-[#aaa]">
-                          {format(d, "EEE", { locale })}
-                        </span>
-                      ))}
-                      {eachDayOfInterval({ start: startOfWeek(month), end: endOfWeek(endOfMonth(month)) }).map(
-                        (day) => {
-                          const key = format(day, "yyyy-MM-dd");
-                          const outside = day.getMonth() !== month.getMonth();
-                          const closed = day.getDay() === 0 || day < today || calendarDays?.[key]?.status === "closed";
-                          const status = calendarDays?.[key]?.status;
-                          const full = status === "full";
-                          return (
-                            <button
-                              key={key}
-                              type="button"
-                              disabled={outside || closed || full || !status}
-                              aria-pressed={date === key}
-                              aria-label={format(day, "PPPP", { locale })}
-                              onClick={() => {
-                                setDate(key);
-                                setTime("");
-                              }}
-                              className={
-                                "flex aspect-square min-w-0 items-center justify-center rounded-lg border text-base transition-colors disabled:cursor-not-allowed " +
-                                (outside
-                                  ? "invisible"
-                                  : closed
-                                    ? "border-[#191a1a] bg-[#191a1a] text-[#555]"
-                                    : full
-                                      ? "border-[#191a1a] bg-[#191a1a] text-[#b63d3d]"
-                                      : date === key
-                                        ? "border-white bg-white text-black"
-                                        : !status
-                                          ? "border-[#333] bg-[#191a1a] text-[#666]"
-                                          : status === "limited"
-                                            ? "border-[#d9ae24] bg-[#202121] text-[#e2bd35] hover:bg-[#292820]"
-                                            : "border-[#319751] bg-[#202121] text-[#48bd69] hover:bg-[#202b23]")
-                              }
-                            >
-                              {format(day, "d")}
-                            </button>
-                          );
-                        },
-                      )}
-                    </div>
-                    <p className="mb-3 mt-5 text-xs uppercase text-[#aaa]" role="status">
-                      {t(
-                        calendar.isError
-                          ? "failed"
-                          : !calendarDays
-                            ? "loading"
-                            : !date
-                              ? "chooseDay"
-                              : calendarDays[date]?.times.length
-                                ? "times"
-                                : "empty",
-                      )}
-                    </p>
-                    {date && (
-                      <div className="grid grid-cols-3 gap-2 sm:gap-3">
-                        {getBookingStartTimes(date).map((start) => {
-                          const available = calendarDays?.[date]?.times.some((s) => s.time === start);
-                          return (
-                            <button
-                              type="button"
-                              key={format(parseISO(date + "T" + start), locale === el ? "HH:mm" : "hh:mm a", {
-                                locale,
-                              })}
-                              disabled={!available}
-                              aria-pressed={time === start}
-                              onClick={() => setTime(start)}
-                              className={
-                                "min-h-11 border px-2 text-sm sm:text-base " +
-                                (time === start
-                                  ? "border-white bg-white text-black"
-                                  : available
-                                    ? "border-[#666] hover:border-white"
-                                    : "border-[#333] text-[#777]")
-                              }
-                            >
-                              {format(parseISO(date + "T" + start), locale === el ? "HH:mm" : "hh:mm a", { locale })}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                )}
-                {step === 3 && (
-                  <div className="grid gap-x-5 gap-y-7 sm:grid-cols-2">
-                    {input("first")}
-                    {input("last")}
-                    {input("email")}
-                    {input("phone")}
-                    <div className="sm:col-span-2">
-                      <div className="grid gap-x-5 gap-y-7 sm:grid-cols-2">
-                        {input("brand")}
-                        {input("model")}
-                      </div>
-                    </div>
-                    <label className="relative block sm:col-span-2">
-                      <textarea
-                        placeholder=" "
-                        value={details.notes}
-                        maxLength={5000}
-                        onChange={(e) => setDetails({ ...details, notes: e.target.value })}
-                        className={fieldStyle + " min-h-28"}
-                      />
-                      <span className={labelClass + " !top-5 peer-focus:!top-0 peer-[:not(:placeholder-shown)]:!top-0"}>
-                        {t("notes")}
-                      </span>
-                    </label>
-                  </div>
-                )}
-                {step === 2 && !options.length && <p>{t("none")}</p>}
-                {step > 0 && <p className="mt-5 text-sm leading-relaxed text-neutral-400">{t("inspection")}</p>}
-                {failed && (
-                  <p role="alert" className="mt-4 text-sm text-red-400">
-                    {t("failed")}
-                  </p>
-                )}
-                <div className="mt-7 flex flex-wrap justify-end gap-3 border-t border-[#777] pt-5">
-                  <button
-                    type="button"
-                    disabled={step === 0 || busy}
-                    onClick={() => go(step - 1)}
-                    className="inline-flex min-h-12 items-center gap-2 border border-[#555] px-5 text-sm uppercase disabled:opacity-30"
-                  >
-                    <ArrowLeft size={16} />
-                    {t("previous")}
-                  </button>
-                  <button
-                    key={step}
-                    disabled={!canContinue || busy}
-                    type="submit"
-                    className="inline-flex min-h-12 items-center gap-2 bg-white px-6 text-sm uppercase text-black disabled:opacity-40"
-                  >
-                    {t(busy ? "sending" : step === 3 ? action : "next")}
-                    <ArrowRight size={16} />
-                  </button>
+            ) : <>
+              <p className="mb-3 font-mono text-sm uppercase text-[#aaa]">0{step + 1} — {steps[step]}</p>
+              <h2 className="mb-6 text-3xl font-medium md:text-4xl">
+                {["Choose your service.", "When should we expect you?", "Any finishing touches?", "Let's finalize your booking."][step]}
+              </h2>
+              {step === 0 && (category === null ? (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {categories.map((item, index) => <button key={item.title} onClick={() => setCategory(index)}
+                    className={cardStyle + " flex items-center justify-between border-[#4b4b4b] hover:border-white"}>
+                    <span className="text-xl">{item.title}</span><ArrowRight size={20} />
+                  </button>)}
                 </div>
-              </form>
-            )}
-            <aside
-              aria-live="polite"
-              className="w-full max-w-[340px] justify-self-center bg-[#fafafa] px-6 pb-10 pt-5 text-[#111] sm:px-8 lg:sticky lg:top-6 lg:justify-self-end"
-              style={{ clipPath: receiptEdge }}
-            >
-              <p className="text-center font-mono text-sm font-bold tracking-[.3em]">PRIME DETAILING</p>
-              <p className="mt-1 text-center font-mono text-[9px] tracking-widest text-[#777]">ATHENS GREECE</p>
-              <p className="mt-7 text-center font-mono text-[10px] font-bold uppercase tracking-widest">
-                {t(showAppointment ? "appointmentRequest" : action)}
-              </p>
-              <div className="my-6 w-24 border-t border-dashed border-[#777]" />
-              <div className="space-y-4 font-mono text-[10px] font-bold uppercase tracking-wider">
-                <SummaryRow label={t("serviceLabel")} value={selected ? name(selected) : t("notSelected")} />
-                <div>
-                  <span className="text-[#666]">{t("enhancements")}</span>
-                  {ids.length ? (
-                    options
-                      .filter((a) => ids.includes(a.id))
-                      .map((a) => (
-                        <p key={a.id} className="mt-1">
-                          + {name(a)} · {cost(a, size)}
-                        </p>
-                      ))
-                  ) : (
-                    <p className="mt-1">{t("none")}</p>
-                  )}
+              ) : (
+                <div className="space-y-2">
+                  <button onClick={() => { setCategory(null); setService(null); setSelectedAddons([]); }} className="mb-2 inline-flex items-center gap-2 text-sm text-[#aaa] hover:text-white"><ArrowLeft size={16} /> Change category</button>
+                  {categories[category].services.map(item => <button key={item.name} aria-pressed={service?.name === item.name}
+                    onClick={() => { if (service?.name !== item.name) setSelectedAddons([]); setService(item); }} className={cardStyle + (service?.name === item.name ? " border-white bg-white text-black" : " border-[#4b4b4b] hover:border-white")}>
+                    <span className="flex items-center justify-between gap-4"><span><span className="block text-xl">{item.name}</span>
+                      <span className="mt-2 block text-base opacity-70">{item.description}</span></span>
+                      <span className="shrink-0 text-right text-base">{item.quote ? "Quote" : "From " + item.price + " €"}<span className="mt-1 block text-xs opacity-70">{item.duration}</span></span></span>
+                  </button>)}
                 </div>
-                {showAppointment && (
-                  <>
-                    <SummaryRow
-                      label={t("date")}
-                      value={date ? format(parseISO(date), "PP", { locale }) : t("notSelected")}
-                    />
-                    <SummaryRow label={t("time")} value={time || t("notSelected")} />
-                  </>
-                )}
-                {result?.bookable && slot && <SummaryRow label={t("until")} value={slot.until} />}
-                <SummaryRow label={t("vehicle")} value={vehicle || t("notSelected")} />
-                {selected && timing(selected) && <p>{timing(selected)}</p>}
-                {!!result?.minutes && <SummaryRow label={t("duration")} value={result.minutes + " " + t("minutes")} />}
-                {selected && <SummaryRow label={t("estimate")} value={total} />}
-                {result?.price != null && (
-                  <>
-                    <SummaryRow
-                      label={t("vat")}
-                      value={(starting ? t("from") + " " : "") + money(Math.round(result.price * 24) / 100)}
-                    />
-                    <SummaryRow
-                      label={t("totalVat")}
-                      value={(starting ? t("from") + " " : "") + money(Math.round(result.price * 124) / 100)}
-                    />
-                  </>
-                )}
-                <p>{t("vatNote")}</p>
+              ))}
+              {step === 1 && <div className="max-w-[720px]">
+                <div className="mb-2 flex items-center justify-between">
+                  <button aria-label="Previous month" disabled={!isBefore(startOfMonth(today), calendarMonth)}
+                    onClick={() => setCalendarMonth(m => subMonths(m, 1))} className="p-2 disabled:opacity-30"><ArrowLeft size={20} /></button>
+                  <span className="text-lg font-medium">{format(calendarMonth, "MMMM yyyy")}</span>
+                  <button aria-label="Next month" onClick={() => setCalendarMonth(m => addMonths(m, 1))} className="p-2"><ArrowRight size={20} /></button>
+                </div>
+                <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
+                  {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(d => <span key={d} className="pb-2 text-center text-xs text-[#aaa]">{d}</span>)}
+                  {days.map(day => {
+                    const key = format(day, "yyyy-MM-dd");
+                    const outside = day.getMonth() !== calendarMonth.getMonth();
+                    const closed = day.getDay() === 0 || isBefore(day, today);
+                    const selected = date === key && !closed;
+                    const status = calendarDays[key];
+                    const full = status === "full";
+                    const limited = status === "limited";
+                    return <button key={key} type="button" disabled={outside || closed || full || !status} aria-pressed={selected}
+                      aria-label={format(day, "EEEE, MMMM d, yyyy") + (full ? ", no available times" : "")}
+                      onClick={() => { setDate(key); setTime(""); }}
+                      className={"flex aspect-square min-w-0 items-center justify-center rounded-lg border text-base transition-colors disabled:cursor-not-allowed " +
+                        (outside ? "invisible" : closed ? "border-[#191a1a] bg-[#191a1a] text-[#555]" : full ? "border-[#191a1a] bg-[#191a1a] text-[#b63d3d]" :
+                         selected ? "border-white bg-white text-black" : !status ? "border-[#333] bg-[#191a1a] text-[#666]" :
+                         limited ? "border-[#d9ae24] bg-[#202121] text-[#e2bd35] hover:bg-[#292820]" : "border-[#319751] bg-[#202121] text-[#48bd69] hover:bg-[#202b23]")}>
+                      {format(day, "d")}
+                    </button>;
+                  })}
+                </div>
+                <p className="mb-3 mt-5 text-xs text-[#aaa]">AVAILABLE TIMES</p>
+                <div className="grid grid-cols-3 gap-2 sm:gap-3">
+                  {(liveSlots ?? []).map(slot => <button key={slot.time} disabled={slot.status !== "available"} aria-label={slot.status === "booked" ? slot.time + ", unavailable" : undefined} aria-pressed={time === slot.time} onClick={() => setTime(slot.time)}
+                    className={"min-h-11 border px-2 text-sm sm:text-base " + (time === slot.time ? "border-white bg-white text-black" : slot.status === "available" ? "border-[#666] hover:border-white" : "border-[#333] text-[#777]")}>
+                    {slot.time}
+                  </button>)}
+                </div>
+                {testingBackendEnabled && liveTimes === null && <p className="mt-3 text-sm text-[#aaa]">Loading availability…</p>}
+                {testingBackendEnabled && liveTimes?.length === 0 && <p className="mt-3 text-sm text-[#aaa]">No times available. Please choose another date.</p>}
+                {availabilityError && <p role="alert" className="mt-3 text-sm text-red-400">{availabilityError}</p>}
+              </div>}
+              {step === 2 && <div className="space-y-2">
+                {availableAddons.length === 0 && <p className="text-base text-[#aaa]">No optional upgrades for this service. Continue to your details.</p>}
+                {availableAddons.map(addon => <button key={addon.name} aria-pressed={selectedAddons.includes(addon.name)}
+                  onClick={() => toggleAddon(addon.name)} className={cardStyle + (selectedAddons.includes(addon.name) ? " border-white bg-white text-black" : " border-[#4b4b4b] hover:border-white")}>
+                  <span className="flex items-center justify-between gap-4"><span><span className="block text-xl">{addon.name}</span>
+                    <span className="mt-2 block text-base opacity-70">{addon.description}</span></span><span className="shrink-0 text-base">{addon.price === undefined ? "Quote" : (addon.from ? "From " : "") + addon.price + " €"}</span></span>
+                </button>)}
+              </div>}
+              {step === 3 && <div className="grid gap-x-5 gap-y-7 sm:grid-cols-2">
+                {([["first", "FIRST NAME"], ["last", "LAST NAME"], ["email", "EMAIL"], ["phone", "PHONE NUMBER"], ["brand", "CAR BRAND"], ["model", "CAR MODEL"]] as const).map(([key, label]) =>
+                  <label key={key} className="relative block">
+                    <input className={fieldStyle} type={key === "email" ? "email" : key === "phone" ? "tel" : "text"}
+                      placeholder=" " autoComplete={key === "brand" || key === "model" ? "off" : undefined} value={details[key]} onChange={e => setDetails(d => ({ ...d, [key]: e.target.value }))}
+                      onBlur={() => { if (key === "phone" && phoneKey(details.phone).length === 10) setDetails(d => ({ ...d, phone: formatPhone(d.phone) })); }} />
+                    <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-[#aaa] transition-all peer-focus:-top-0 peer-focus:bg-[#111212] peer-focus:px-1 peer-[:not(:placeholder-shown)]:-top-0 peer-[:not(:placeholder-shown)]:bg-[#111212] peer-[:not(:placeholder-shown)]:px-1">{label}</span>
+                  </label>)}
+                <label className="relative block sm:col-span-2">
+                  <textarea placeholder=" " value={details.notes} onChange={e => setDetails(d => ({ ...d, notes: e.target.value }))}
+                    className="peer min-h-28 w-full border border-[#4b4b4b] bg-transparent px-5 py-4 text-lg text-white outline-none focus:border-white" />
+                  <span className="pointer-events-none absolute left-3 top-4 text-xs text-[#aaa] transition-all peer-focus:-top-2 peer-focus:bg-[#111212] peer-focus:px-1 peer-[:not(:placeholder-shown)]:-top-2 peer-[:not(:placeholder-shown)]:bg-[#111212] peer-[:not(:placeholder-shown)]:px-1">OPTIONAL NOTES</span>
+                </label>
+              </div>}
+              {error && <p role="alert" className="mt-4 text-sm text-red-400">{error}</p>}
+              {testingBackendEnabled && step >= 2 && liveTimes && !liveTimes.includes(time) && <p role="alert" className="mt-4 text-sm text-red-400">This time is unavailable for the selected enhancements. Go back and choose another time.</p>}
+              <div className="mt-7 flex justify-end gap-3 border-t border-[#777] pt-5">
+                <button disabled={step === 0} onClick={() => setStep(s => s - 1)} className="inline-flex min-h-12 items-center gap-2 border border-[#555] px-5 text-sm disabled:opacity-30"><ArrowLeft size={16} /> BACK</button>
+                <button disabled={!canContinue || submitting} onClick={next} className="inline-flex min-h-12 items-center gap-2 bg-white px-6 text-sm text-black disabled:opacity-40">{submitting ? "SENDING…" : step === 3 ? "BOOK NOW" : "CONTINUE"} <ArrowRight size={16} /></button>
               </div>
-              <div className="my-6 w-24 border-t border-dashed border-[#777]" />
-              <p className="text-center font-mono text-[10px] font-bold leading-relaxed tracking-wider">
-                {t(showAppointment ? "confirmation" : "reserve")}
-              </p>
-              <p className="mt-5 text-center font-mono text-base font-bold uppercase tracking-widest">{t("thanks")}</p>
-            </aside>
-          </div>
-        )}
+            </>}
+          </section>
+          <aside className="w-full max-w-[340px] justify-self-end bg-[#fafafa] px-6 pb-10 pt-5 text-[#111] sm:px-8" style={{ clipPath: receiptEdge }}>
+            <p className="text-center font-mono text-sm font-bold tracking-[.3em]">PRIME DETAILING</p>
+            <p className="mt-1 text-center font-mono text-[9px] tracking-widest text-[#777]">ATHENS GREECE</p>
+            <p className="mt-7 text-center font-mono text-[10px] font-bold tracking-widest">APPOINTMENT REQUEST</p>
+            <div className="my-6 w-24 border-t border-dashed border-[#777]" />
+            <div className="space-y-4 font-mono text-[10px] font-bold uppercase tracking-wider">
+              <SummaryRow label="SERVICE" value={service?.name ?? "Not selected"} />
+              <div><span className="text-[#888]">ADD-ONS</span>{selectedAddons.length ? selectedAddons.map(a => <p key={a} className="mt-1">+ {a}</p>) : <p className="mt-1">None selected</p>}</div>
+              <SummaryRow label="DATE" value={date ? format(new Date(date + "T12:00:00"), "MMM dd, yyyy") : "Not selected"} />
+              <SummaryRow label="TIME" value={time || "Not selected"} />
+              <SummaryRow label="VEHICLE" value={[details.brand, details.model].filter(Boolean).join(" ") || "Not selected"} />
+            </div>
+            <div className="my-6 w-24 border-t border-dashed border-[#777]" />
+            <p className="text-center font-mono text-[10px] font-bold leading-relaxed tracking-wider">Your appointment is not confirmed until Prime Detailing contacts you.</p>
+            <p className="mt-5 text-center font-mono text-base font-bold tracking-widest">THANK YOU</p>
+          </aside>
+        </div>
       </main>
     </div>
   );
 }
+
 function SummaryRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex justify-between gap-3">
-      <span className="text-[#666]">{label}</span>
-      <span className="text-right">{value}</span>
-    </div>
-  );
+  return <div className="flex justify-between gap-3"><span className="shrink-0 text-[#888]">{label}</span><span className="text-right">{value}</span></div>;
 }

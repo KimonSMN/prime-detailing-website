@@ -1,6 +1,6 @@
 import { Pencil, Trash2 } from "lucide-react";
 import { format, parseISO } from "date-fns";
-import { bookingClientName, bookingVehicle, money, type AdminBooking, type AdminData, type BookingStatus } from "@/lib/testingAdminData";
+import { bookingClientName, bookingTotalPaid, bookingVehicle, money, type AdminBooking, type AdminData, type BookingStatus } from "@/lib/testingAdminData";
 import { durationLabelMinutes } from "@/lib/bookingSchedule";
 import { formatPhone } from "@/lib/clientContact";
 import { isAdminBookingEmail, isInternalBookingEmail } from "@/lib/bookingContact";
@@ -50,7 +50,11 @@ export function BookingCard({ booking, data, onEdit, onDelete, onStatus }: {
         <Detail label="Vehicle">{bookingVehicle(data, booking) || "—"}</Detail>
         <Detail label="Service">{booking.service || "—"}</Detail>
         <Detail label="Add-ons">{addons.join(", ") || "—"}</Detail>
-        <Detail label="Estimate"><span className="font-medium text-white">{money(booking.price)}</span></Detail>
+        {booking.status === "Completed" ? <>
+          <Detail label="Price paid">{money(booking.price)}</Detail>
+          <Detail label="Tip">{money(booking.tip ?? 0)}</Detail>
+          <Detail label="Total paid"><span className="font-medium text-white">{money(bookingTotalPaid(booking))}</span></Detail>
+        </> : <Detail label="Estimate"><span className="font-medium text-white">{money(booking.price)}</span></Detail>}
       </dl>
       <dl className="space-y-1.5">
         <Detail label="Email">{emailLabel}</Detail>

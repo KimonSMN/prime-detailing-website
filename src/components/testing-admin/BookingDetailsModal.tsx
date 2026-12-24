@@ -3,7 +3,7 @@ import { format, parseISO } from "date-fns";
 import { Mail, Phone, Plus, Trash2 } from "lucide-react";
 import { appointmentWindow, bookingOverlapCount, durationLabelMinutes } from "@/lib/bookingSchedule";
 import { formatPhone } from "@/lib/clientContact";
-import { bookingClientName, bookingVehicle, clientVehicles, makeId, type AdminBooking, type AdminData, type BookingStatus } from "@/lib/testingAdminData";
+import { bookingClientName, bookingTotalPaid, bookingVehicle, clientVehicles, makeId, money, type AdminBooking, type AdminData, type BookingStatus } from "@/lib/testingAdminData";
 import { coatingTypes, coatingsForVisit, coatingProductInput, isAnnualCoatingService, localAnnualMaintenance, localCoatingChange, maintenanceOptions, parseCoatingProduct, type CoatingProductInput } from "@/lib/vehicleCoatings";
 import { MaintenanceCoatingPicker } from "./MaintenanceCoatingPicker";
 import { CoatingProductField } from "./CoatingLongevityField";
@@ -242,6 +242,7 @@ export function BookingDetailsModal({ booking, data, setData, onClose, onDeleteC
           <Field label={draft.status === "Completed" ? "Price paid (€)" : "Booking price (€)"}><input type="number" min="0" step="0.01" required value={price} onChange={(e) => setPrice(e.target.value)} className={control} /></Field>
           <Field label="Tip (€)"><input type="number" min="0" step="0.01" required value={tip} onChange={(e) => setTip(e.target.value)} className={control} /></Field>
         </div>
+        {draft.status === "Completed" && <p className="text-right text-sm text-[#aaa]">Total paid <strong className="ml-2 text-white">{money(bookingTotalPaid({ price: Number(price) || 0, tip: Number(tip) || 0 }))}</strong></p>}
         <Field label="Technician notes"><textarea rows={3} value={draft.notes} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} className={control} /></Field>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={draft.receipt} onChange={(e) => setDraft({ ...draft, receipt: e.target.checked })} /> Receipt issued</label>
       </section>

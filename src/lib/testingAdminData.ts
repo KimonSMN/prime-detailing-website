@@ -119,6 +119,8 @@ export const todayKey = () => dateKey(new Date());
 export const money = (amount: number) => new Intl.NumberFormat("en-IE", {
   style: "currency", currency: "EUR", minimumFractionDigits: 0, maximumFractionDigits: 2,
 }).format(amount);
+export const bookingTotalPaid = (booking: Pick<AdminBooking, "price" | "tip">) =>
+  Math.round((booking.price + (booking.tip ?? 0)) * 100) / 100;
 export const clientVehicles = (client: AdminClient): AdminVehicle[] => client.vehicles ??
   (client.vehicle ? [{ id: "legacy-" + client.id, name: client.vehicle, color: "", plate: "", notes: "" }] : []);
 export function bookingVehicle(data: AdminData, booking: AdminBooking): string {

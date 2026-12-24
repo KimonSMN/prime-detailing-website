@@ -1,7 +1,7 @@
 import { useState, type Dispatch, type SetStateAction } from "react";
 import { format, parseISO } from "date-fns";
 import { Mail, Pencil, Phone, Plus, Trash2 } from "lucide-react";
-import { type AdminData, type AdminClient, type AdminVehicle, type AdminBooking, type ChangeCoating, bookingVehicle, clientVehicles, makeId, money, todayKey } from "@/lib/testingAdminData";
+import { type AdminData, type AdminClient, type AdminVehicle, type AdminBooking, type ChangeCoating, bookingVehicle, bookingTotalPaid, clientVehicles, makeId, money, todayKey } from "@/lib/testingAdminData";
 import { control, Empty, Field, Modal, panel, primary, secondary } from "./AdminUI";
 import { formatPhone, phoneKey } from "@/lib/clientContact";
 import { normalizeVehicles, type VehicleDelete, type VehicleMerge } from "@/lib/vehicleNames";
@@ -131,7 +131,7 @@ export function ClientProfileModal({ clientId, data, setData, onClose, onOpenBoo
   const vehicles = clientVehicles(client);
   const history = data.bookings.filter((b) => b.clientId === clientId && b.status === "Completed" && !b.hidden).sort((a, b) => b.date.localeCompare(a.date) || b.time.localeCompare(a.time));
   const next = data.bookings.filter((b) => b.clientId === clientId && b.status !== "Completed" && b.date >= todayKey()).sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time))[0];
-  const revenue = history.reduce((sum, b) => sum + b.price, 0);
+  const revenue = history.reduce((sum, b) => sum + bookingTotalPaid(b), 0);
   const bookingCount = data.bookings.filter((b) => b.clientId === clientId).length;
   function updateVehicles(nextVehicles: AdminVehicle[]) {
     const normalized = normalizeVehicles(nextVehicles, makeId);
@@ -234,14 +234,14 @@ function HistoryTable({ entries, data, onOpenBooking }: {
 }) {
   return <><div className="divide-y divide-[#303030] sm:hidden">{entries.map(b => <button key={b.id} onClick={() => onOpenBooking(b.id)}
     className="block w-full px-3 py-3 text-left text-xs text-[#aaa] hover:bg-[#292929]">
-    <span className="flex justify-between gap-2 text-sm text-white"><span>{dateLabel(b.date)}</span><span>{money(b.price)}</span></span>
+    <span className="flex justify-between gap-2 text-sm text-white"><span>{dateLabel(b.date)}</span><span>{money(bookingTotalPaid(b))}</span></span>
     <span className="mt-1 block break-words">{bookingVehicle(data, b)} · {b.service}</span>
   </button>)}</div><table className="hidden w-full text-left text-xs text-[#aaa] sm:table">
-    <thead className={caption}><tr>{["Date", "Vehicle", "Service", "Amount paid"].map((label, i) =>
+    <thead className={caption}><tr>{["Date", "Vehicle", "Service", "Total paid"].map((label, i) =>
       <th key={label} className={"px-3 py-2 font-semibold " + (i === 3 ? "text-right" : "")}>{label}</th>)}</tr></thead>
     <tbody>{entries.map((b) => <tr key={b.id} onClick={() => onOpenBooking(b.id)} className="cursor-pointer border-t border-[#303030] hover:bg-[#292929]">
       <td className="px-3 py-2"><button className="hover:underline" onClick={(e) => { e.stopPropagation(); onOpenBooking(b.id); }}>{dateLabel(b.date)}</button></td>
-      <td className="px-3">{bookingVehicle(data, b)}</td><td className="px-3">{b.service}</td><td className="px-3 text-right">{money(b.price)}</td>
+      <td className="px-3">{bookingVehicle(data, b)}</td><td className="px-3">{b.service}</td><td className="px-3 text-right">{money(bookingTotalPaid(b))}</td>
     </tr>)}</tbody>
   </table></>;
 }

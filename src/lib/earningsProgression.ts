@@ -1,6 +1,7 @@
 import { format, parseISO, startOfMonth, subMonths } from "date-fns";
+import { bookingTotalPaid } from "./testingAdminData";
 
-type RevenueBooking = { date: string; price: number; status: string; hidden?: boolean };
+type RevenueBooking = { date: string; price: number; tip?: number; status: string; hidden?: boolean };
 
 export function athensDateKey(date: Date): string {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -21,12 +22,12 @@ export function earningsProgression(bookings: RevenueBooking[], period: "Weeks" 
     if (period === "Months") {
       const month = subMonths(monthStart, count - 1 - index);
       const monthKey = key(month).slice(0, 7);
-      const total = completed.filter((b) => b.date.slice(0, 7) === monthKey).reduce((sum, b) => sum + b.price, 0);
+      const total = completed.filter((b) => b.date.slice(0, 7) === monthKey).reduce((sum, b) => sum + bookingTotalPaid(b), 0);
       return { label: format(month, "MMM yyyy"), total };
     }
     const start = `${today.slice(0, 7)}-${String(index * 7 + 1).padStart(2, "0")}`;
     const end = index === count - 1 ? today : `${today.slice(0, 7)}-${String((index + 1) * 7).padStart(2, "0")}`;
-    const total = completed.filter((b) => b.date >= start && b.date <= end).reduce((sum, b) => sum + b.price, 0);
+    const total = completed.filter((b) => b.date >= start && b.date <= end).reduce((sum, b) => sum + bookingTotalPaid(b), 0);
     return { label: `Week ${index + 1}`, total };
   });
 }

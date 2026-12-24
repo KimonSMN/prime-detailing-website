@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateActio
 import { addDays, format, parseISO } from "date-fns";
 import { ArrowRight, ChevronDown, Download, Eye, EyeOff, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { type AdminData, type AdminBooking, type AdminClient, type CatalogItem, type QuickCompletedEntry, type BookingVisibilityAction, type ClientArchiveAction, type ChangeCoating, type BookingStatus, bookingVehicle, bookingClientName, clientVehicles, makeId, money } from "@/lib/testingAdminData";
+import { type AdminData, type AdminBooking, type AdminClient, type CatalogItem, type QuickCompletedEntry, type BookingVisibilityAction, type ClientArchiveAction, type ChangeCoating, type BookingStatus, bookingVehicle, bookingClientName, bookingTotalPaid, clientVehicles, makeId, money } from "@/lib/testingAdminData";
 import { control, Empty, Field, heading, Modal, panel, primary, secondary } from "./AdminUI";
 import { ClientEditor, ClientProfileModal } from "./ClientDetailsModal";
 import { ArchiveEntryForm } from "./ArchiveEntryForm";
@@ -37,7 +37,7 @@ export function Dashboard({ data, onBookings, onPendingBookings, revenueVisible,
   const completed = data.bookings.filter((booking) => booking.status === "Completed" && !booking.hidden);
   const monthStart = `${today.slice(0, 7)}-01`;
   const monthBookings = completed.filter((booking) => booking.date >= monthStart && booking.date <= today);
-  const revenue = monthBookings.reduce((sum, booking) => sum + booking.price, 0);
+  const revenue = monthBookings.reduce((sum, booking) => sum + bookingTotalPaid(booking), 0);
   const upcoming = data.bookings.filter((booking) => booking.status !== "Completed" && booking.date >= today);
   const pending = data.bookings.filter((booking) => booking.status === "Pending");
   const tomorrow = format(addDays(parseISO(today), 1), "yyyy-MM-dd");
@@ -111,10 +111,10 @@ export function Dashboard({ data, onBookings, onPendingBookings, revenueVisible,
 }
 
 function exportArchive(data: AdminData) {
-  const rows = [["Full name", "Vehicle", "Price paid", "Tip", "Date", "Phone", "Email", "Receipt"],
+  const rows = [["Full name", "Vehicle", "Price paid", "Tip", "Total paid", "Date", "Phone", "Email", "Receipt"],
     ...data.bookings.filter((b) => b.status === "Completed" && !b.hidden).map((b) => {
       const client = clientFor(data, b.clientId);
-      return [bookingClientName(data, b), bookingVehicle(data, b), String(b.price), String(b.tip ?? 0), b.date, formatPhone(client?.phone), client?.email ?? "", b.receipt ? "Yes" : "No"];
+      return [bookingClientName(data, b), bookingVehicle(data, b), String(b.price), String(b.tip ?? 0), String(bookingTotalPaid(b)), b.date, formatPhone(client?.phone), client?.email ?? "", b.receipt ? "Yes" : "No"];
     })];
   const csv = rows.map((row) => row.map((value) => '"' + value.replace(/"/g, '""').replace(/^[=+@-]/, "'$&") + '"').join(",")).join("\n");
   const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
@@ -238,21 +238,23 @@ export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility,
       {months.map((month) => {
         const entries = archive.filter((b) => b.date.startsWith(month));
         return <details key={month} open className={panel + " mb-5"}>
-          <summary className="cursor-pointer p-4 font-semibold">{format(parseISO(month + "-01"), "MMMM yyyy")} <span className="float-right text-sm text-sky-400">Total {money(entries.reduce((sum, b) => sum + b.price, 0))}</span></summary>
+          <summary className="cursor-pointer p-4 font-semibold">{format(parseISO(month + "-01"), "MMMM yyyy")} <span className="float-right text-sm text-sky-400">Total {money(entries.reduce((sum, b) => sum + bookingTotalPaid(b), 0))}</span></summary>
           <div className="divide-y divide-[#303030] xl:hidden">
             {entries.map(b => {
               const client = clientFor(data, b.clientId);
               return <article key={b.id} className="px-4 py-3 text-sm">
                 <div className="flex items-start justify-between gap-3">
                   <button className="min-w-0 break-words text-left font-medium hover:underline" onClick={() => openBooking(b.id)}>{bookingClientName(data, b)}</button>
-                  <span className="shrink-0 font-medium">{money(b.price)}</span>
+                  <span className="shrink-0 text-right font-medium"><span className="block text-[10px] uppercase text-[#999]">Total paid</span>{money(bookingTotalPaid(b))}</span>
                 </div>
                 <p className="mt-1 break-words text-[#bbb]">{bookingVehicle(data, b)} · {displayDate(b.date)}</p>
                 <details className="mt-2 text-xs text-[#aaa]">
                   <summary className="cursor-pointer">Booking details</summary>
                   <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
                     <dt>Service</dt><dd className="break-words">{b.service || "—"}</dd>
+                    <dt>Price paid</dt><dd>{money(b.price)}</dd>
                     <dt>Tip</dt><dd>{money(b.tip ?? 0)}</dd>
+                    <dt>Total paid</dt><dd>{money(bookingTotalPaid(b))}</dd>
                     <dt>Phone</dt><dd className="break-words">{formatPhone(client?.phone) || "—"}</dd>
                     <dt>Email</dt><dd className="break-all">{client?.email && !client.email.endsWith("@internal.invalid") ? client.email : "—"}</dd>
                     <dt>Receipt</dt><dd>{b.receipt ? "Yes" : "No"}</dd>
@@ -261,10 +263,10 @@ export function BookingsView({ data, setData, onNew, onQuickEntry, onVisibility,
               </article>;
             })}
           </div>
-          <table className="hidden w-full table-fixed text-left text-sm xl:table"><thead className="text-xs uppercase text-[#999]"><tr>{["Full name", "Vehicle", "Price paid", "Tip", "Date", "Phone", "Email", "Receipt", ""].map((s, i) => <th key={i} className="break-words px-3 py-3">{s}</th>)}</tr></thead>
+          <table className="hidden w-full table-fixed text-left text-sm xl:table"><thead className="text-xs uppercase text-[#999]"><tr>{["Full name", "Vehicle", "Price paid", "Tip", "Total paid", "Date", "Phone", "Email", "Receipt", ""].map((s, i) => <th key={i} className="break-words px-3 py-3">{s}</th>)}</tr></thead>
             <tbody>{entries.map((b) => { const client = clientFor(data, b.clientId); return <tr key={b.id} onClick={() => openBooking(b.id)} className="cursor-pointer border-t border-[#303030] hover:bg-[#292929]">
               <td className="px-4 py-3"><button className="text-left font-medium hover:underline" onClick={(e) => { e.stopPropagation(); openBooking(b.id); }}>{bookingClientName(data, b)}</button></td>
-              {[bookingVehicle(data, b), money(b.price), money(b.tip ?? 0), displayDate(b.date), formatPhone(client?.phone), client?.email, b.receipt ? "Yes" : "No"].map((value, i) => <td key={i} className="break-words px-3 py-3 text-[#ccc]">{value}</td>)}
+              {[bookingVehicle(data, b), money(b.price), money(b.tip ?? 0), money(bookingTotalPaid(b)), displayDate(b.date), formatPhone(client?.phone), client?.email, b.receipt ? "Yes" : "No"].map((value, i) => <td key={i} className="break-words px-3 py-3 text-[#ccc]">{value}</td>)}
               <td className="px-4"><button aria-label="Edit completed booking" onClick={(e) => { e.stopPropagation(); openBooking(b.id); }}><Pencil size={15} /></button></td>
             </tr>; })}</tbody></table>
         </details>;
@@ -296,7 +298,7 @@ export function ClientsView({ data, setData, onClientArchive, onDeleteCompleted,
   const [merging, setMerging] = useState<{ initialId?: string } | null>(null);
   const clients = data.clients.filter((client) => !client.deleted && !client.archived).map((client) => {
     const visits = data.bookings.filter((b) => b.clientId === client.id && b.status === "Completed" && !b.hidden).sort((a, b) => b.date.localeCompare(a.date));
-    const revenue = visits.reduce((sum, b) => sum + b.price, 0);
+    const revenue = visits.reduce((sum, b) => sum + bookingTotalPaid(b), 0);
     return { client, visits, revenue };
   }).filter(({ client }) => matchesClientSearch(client, search));
   const sortedClients = sortClients(clients, sort, direction);

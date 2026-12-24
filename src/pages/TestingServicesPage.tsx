@@ -39,7 +39,13 @@ export default function TestingServicesPage() {
     requestAnimationFrame(() => {
       const target = optionsRef.current;
       if (!target) return;
-      if (lenisRef?.current) lenisRef.current.scrollTo(target, { offset: -16, duration: 1 });
+      if (lenisRef?.current) {
+        // The category click mounts the longer service list. Refresh Lenis's
+        // page bounds before asking it to scroll, or the first tap can stop at
+        // the old page bottom while the browser scrollbar appears.
+        lenisRef.current.resize();
+        lenisRef.current.scrollTo(target, { offset: -16, duration: 1 });
+      }
       else target.scrollIntoView({
         behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
         block: "start",
@@ -153,9 +159,9 @@ export default function TestingServicesPage() {
               </header>
 
               {sections[activeSection].services.length ? (
-                <div className="divide-y divide-[#333]">
+                <div className="grid items-stretch gap-4 sm:grid-cols-2 sm:gap-5 xl:grid-cols-3">
                   {sections[activeSection].services.map((service, index) => (
-                    <ServicePreview key={service.slug} service={service} index={index} />
+                    <ServicePackageCard key={service.slug} service={service} index={index} />
                   ))}
                 </div>
               ) : (
@@ -169,43 +175,47 @@ export default function TestingServicesPage() {
   );
 }
 
-function ServicePreview({ service, index }: { service: Service; index: number }) {
-  const highlights = service.included.flatMap((group) => group.items.map((item) => `${group.title}: ${item}`)).slice(0, 3);
-  const imageFirstOnDesktop = index % 2 === 0;
+function ServicePackageCard({ service, index }: { service: Service; index: number }) {
+  const allHighlights = service.included.flatMap((group) => group.items.map((item) => ({ group: group.title, item })));
+  const highlights = allHighlights.slice(0, 6);
 
   return (
-    <article className="grid items-center gap-6 py-8 sm:gap-8 sm:py-12 md:grid-cols-2 md:gap-10 md:py-16 lg:gap-14 lg:py-20">
-      <div className={`relative aspect-[4/3] overflow-hidden rounded-lg border border-[#303030] bg-[#181818] ${imageFirstOnDesktop ? "md:order-1" : "md:order-2"}`}>
-        <img src={service.image} alt="" loading="lazy" className="absolute inset-0 size-full object-cover" />
+    <article className="flex min-w-0 flex-col rounded-xl border border-[#303030] bg-[#181818] p-5 transition-colors hover:border-[#555] sm:p-6">
+      <p className="font-mono text-xs tracking-[.16em] text-[#999]">
+        {String(index + 1).padStart(2, "0")} / SERVICE PACKAGE
+      </p>
+      <h3 className="mt-4 text-xl font-semibold leading-snug sm:text-2xl">{service.title}</h3>
+      <p className="mt-3 min-h-[4.5rem] text-sm leading-relaxed text-[#aaa]">{service.description}</p>
+      <div className="mt-5 flex flex-wrap items-end justify-between gap-4 border-b border-[#333] pb-5">
+        {service.price && <div>
+          <p className="text-xs uppercase tracking-wider text-[#999]">{service.priceFrom ? "Starting from" : "Price"}</p>
+          <p className="mt-1 text-3xl font-semibold tracking-tight text-white">{service.price}</p>
+        </div>}
+        {service.duration && <div className="text-right">
+          <p className="text-xs uppercase tracking-wider text-[#999]">Duration</p>
+          <p className="mt-1 text-sm font-medium text-white">{service.duration}</p>
+        </div>}
       </div>
-      <div className={`min-w-0 ${imageFirstOnDesktop ? "md:order-2" : "md:order-1"}`}>
-        <p className="font-mono text-xs tracking-[.16em] text-[#999]">
-          {String(index + 1).padStart(2, "0")} / SERVICE
-        </p>
-        <h3 className="mt-3 text-3xl font-semibold leading-tight sm:text-4xl">{service.title}</h3>
-        <p className="mt-4 max-w-2xl text-base leading-relaxed text-[#aaa]">{service.description}</p>
-        <div className="mt-5 flex flex-wrap gap-x-6 gap-y-2 text-sm text-[#aaa]">
-          {service.price && <p>{service.priceFrom ? "Starting from " : "Price "}<strong className="text-white">{service.price}</strong></p>}
-          {service.duration && <p>Duration <strong className="text-white">{service.duration}</strong></p>}
-        </div>
-        {!!highlights.length && (
-          <ul className="mt-5 space-y-2 text-sm leading-relaxed text-[#bbb]">
-            {highlights.map((item, itemIndex) => (
-              <li key={`${itemIndex}-${item}`} className="flex items-start gap-2">
-                <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-sky-400" />
-                <span>{item}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-        <Link
-          to={serviceDetailPath(service)}
-          className="mt-6 inline-flex min-h-11 max-w-full items-center gap-2 rounded-md bg-white px-5 text-left text-sm font-bold text-black hover:bg-neutral-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-        >
-          <span className="min-w-0 break-words">More about {service.title}</span>
-          <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
-        </Link>
-      </div>
+      {!!highlights.length && <div className="flex-1 py-5">
+        <p className="text-xs font-semibold uppercase tracking-wider text-[#999]">Included</p>
+        <ul className="mt-3 space-y-2.5 text-sm leading-relaxed text-[#bbb]">
+          {highlights.map(({ item }, itemIndex) => (
+            <li key={`${itemIndex}-${item}`} className="flex items-start gap-2">
+              <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-sky-400" />
+              <span>{item}</span>
+            </li>
+          ))}
+        </ul>
+        {allHighlights.length > highlights.length && <p className="mt-3 text-xs text-[#999]">+ {allHighlights.length - highlights.length} more in package details</p>}
+      </div>}
+      {!highlights.length && <div className="min-h-28 flex-1 py-5 text-sm text-[#999]">Package information available on the detail page.</div>}
+      <Link
+        to={serviceDetailPath(service)}
+        className="mt-auto inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-md bg-white px-4 text-center text-sm font-bold text-black hover:bg-neutral-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+      >
+        More about {service.title}
+        <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
+      </Link>
     </article>
   );
 }

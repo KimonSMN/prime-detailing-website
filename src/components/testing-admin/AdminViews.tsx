@@ -423,6 +423,42 @@ function CatalogEditor({ item, type, catalog, onClose, onSave }: { item: Catalog
   </form></Modal>;
 }
 
+export function CatalogCards({ items, catalog, type, busy, onToggle, onEdit, onDelete }: {
+  items: CatalogItem[];
+  catalog: CatalogItem[];
+  type: CatalogItem["type"];
+  busy?: boolean;
+  onToggle: (item: CatalogItem) => void;
+  onEdit: (item: CatalogItem) => void;
+  onDelete?: (item: CatalogItem) => void;
+}) {
+  return <>
+    <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+      {items.map((item) => <article key={item.id} className={panel + " flex flex-col p-5"}>
+        <div className="flex items-start justify-between gap-3"><h2 className="text-lg font-semibold">{item.name}</h2>
+          <button role="switch" aria-checked={item.enabled} aria-label={"Enable " + item.name} disabled={busy} onClick={() => onToggle(item)}
+            className={"h-6 w-11 shrink-0 rounded-full p-1 transition-colors " + (item.enabled ? "bg-green-500" : "bg-[#555]") + " disabled:opacity-60"}><span className={"block size-4 rounded-full bg-white transition-transform " + (item.enabled ? "translate-x-5" : "")} /></button>
+        </div>
+        <p className="mt-1 text-sm text-green-400">{item.quote ? "Upon quote" : "From " + money(item.price)}</p>
+        {!item.enabled && item.adminOnly && <p className="mt-1 text-xs text-amber-300">Disabled for clients · Admin booking</p>}
+        <p className="mt-4 text-sm text-[#aaa]">{item.description}</p>
+        <div className="mt-5">
+          <p className="text-xs uppercase text-[#999]">{type === "addon" ? "Compatible services" : "Estimated duration"}</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {type === "addon" ? item.compatible.map((id) => <span key={id} className="rounded border border-[#393939] px-2 py-1 text-xs text-[#aaa]">{catalog.find((c) => c.id === id)?.name ?? "Removed service"}</span>) :
+              <span className="rounded border border-[#393939] px-2 py-1 text-xs text-[#aaa]">{item.duration}</span>}
+          </div>
+        </div>
+        <div className="mt-auto flex justify-end gap-4 pt-5 text-sm">
+          <button onClick={() => onEdit(item)} className="flex items-center gap-1 hover:text-white"><Pencil size={14} /> Edit</button>
+          {onDelete && <button onClick={() => onDelete(item)} className="flex items-center gap-1 text-red-400"><Trash2 size={14} /> Delete</button>}
+        </div>
+      </article>)}
+    </div>
+    {!items.length && <Empty>No catalog items yet.</Empty>}
+  </>;
+}
+
 export function CatalogView({ data, setData }: ViewProps & { onReview?: unknown }) {
   const [type, setType] = useState<CatalogItem["type"]>("addon");
   const [editing, setEditing] = useState<CatalogItem | null | undefined>(undefined);
@@ -435,29 +471,9 @@ export function CatalogView({ data, setData }: ViewProps & { onReview?: unknown 
         <button key={key} onClick={() => setType(key)} className={type === key ? secondary : "px-3 py-2 text-sm text-[#999] hover:text-white"}>{label}</button>)}
       <button onClick={() => setEditing(null)} className={secondary + " ml-auto"}><Plus size={16} /> Add {type === "addon" ? "add-on" : "service"}</button>
     </div>
-    <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-      {items.map((item) => <article key={item.id} className={panel + " flex flex-col p-5"}>
-        <div className="flex items-start justify-between gap-3"><h2 className="text-lg font-semibold">{item.name}</h2>
-          <button role="switch" aria-checked={item.enabled} aria-label={"Enable " + item.name} onClick={() => setData((d) => ({ ...d, catalog: d.catalog.map((c) => c.id === item.id ? { ...c, enabled: !c.enabled } : c) }))}
-            className={"h-6 w-11 shrink-0 rounded-full p-1 transition-colors " + (item.enabled ? "bg-green-500" : "bg-[#555]")}><span className={"block size-4 rounded-full bg-white transition-transform " + (item.enabled ? "translate-x-5" : "")} /></button>
-        </div>
-        <p className="mt-1 text-sm text-green-400">{item.quote ? "Upon quote" : "From " + money(item.price)}</p>
-        {!item.enabled && item.adminOnly && <p className="mt-1 text-xs text-amber-300">Disabled for clients · Admin booking</p>}
-        <p className="mt-4 text-sm text-[#aaa]">{item.description}</p>
-        <div className="mt-5">
-          <p className="text-xs uppercase text-[#999]">{type === "addon" ? "Compatible services" : "Estimated duration"}</p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {type === "addon" ? item.compatible.map((id) => <span key={id} className="rounded border border-[#393939] px-2 py-1 text-xs text-[#aaa]">{data.catalog.find((c) => c.id === id)?.name ?? "Removed service"}</span>) :
-              <span className="rounded border border-[#393939] px-2 py-1 text-xs text-[#aaa]">{item.duration}</span>}
-          </div>
-        </div>
-        <div className="mt-auto flex justify-end gap-4 pt-5 text-sm">
-          <button onClick={() => setEditing(item)} className="flex items-center gap-1 hover:text-white"><Pencil size={14} /> Edit</button>
-          <button onClick={() => setDeleting(item)} className="flex items-center gap-1 text-red-400"><Trash2 size={14} /> Delete</button>
-        </div>
-      </article>)}
-    </div>
-    {!items.length && <Empty>No catalog items yet.</Empty>}
+    <CatalogCards items={items} catalog={data.catalog} type={type}
+      onToggle={(item) => setData((d) => ({ ...d, catalog: d.catalog.map((c) => c.id === item.id ? { ...c, enabled: !c.enabled } : c) }))}
+      onEdit={setEditing} onDelete={setDeleting} />
     {editing !== undefined && <CatalogEditor item={editing} type={type} catalog={data.catalog} onClose={() => setEditing(undefined)} onSave={(item) => {
       setData((d) => ({ ...d, catalog: editing ? d.catalog.map((c) => c.id === item.id ? item : c) : [...d.catalog, item] }));
       setEditing(undefined);

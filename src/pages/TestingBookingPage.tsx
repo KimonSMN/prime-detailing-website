@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { ArrowLeft, ArrowRight } from "lucide-react";
@@ -80,7 +80,20 @@ export default function TestingBookingPage() {
   const [requestId] = useState(() => crypto.randomUUID());
   const title = useRef<HTMLHeadingElement>(null);
   const options = catalog && selected ? availableUpgrades(catalog, selected) : [];
-  const result = selected && catalog ? bookingEstimate(catalog, id, size, ids) : null;
+  const selectionUnavailable =
+    !!catalog && ((!!id && !selected) || ids.some((id) => !options.some((option) => option.id === id)));
+  useEffect(() => {
+    if (!selectionUnavailable || complete) return;
+    if (!selected) {
+      setId("");
+      setGroup("");
+    }
+    setIds([]);
+    setTime("");
+    setStep(0);
+    setFailed(true);
+  }, [selectionUnavailable, selected, complete]);
+  const result = selected && catalog && !selectionUnavailable ? bookingEstimate(catalog, id, size, ids) : null;
   const vehicle = [details.brand.trim(), details.model.trim()].filter(Boolean).join(" ");
   const query = new URLSearchParams({
     serviceId: id,

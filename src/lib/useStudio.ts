@@ -22,8 +22,8 @@ export function useStudio() {
     queryKey: ["testing-studio"],
     queryFn: () => adminTestingRequest<CatalogResponse>("/api/testing-booking"),
     retry: 1,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
     gcTime: 0,
   });
   function name(item: Category) {

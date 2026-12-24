@@ -286,6 +286,17 @@ test("testing API enforces revision, catalogue prices, quotation routing and pen
   assert.equal(await send({ ...appointment, requestId: enquiryId, action: "schedule", minutes: 120, price: 250 }), 201);
   assert.equal(quote?.status, "scheduled");
   assert.equal(bookings[3].service, "Paint Correction");
+  const disabled = structuredClone(saved);
+  disabled.items.find((item) => item.id === "signature-detail")!.active = false;
+  assert.equal(await send({ action: "save", catalog: disabled, revision }), 200);
+  assert.ok(testingServiceGroups(saved, true).some((g) => g.items.some((item) => item.id === "signature-detail")));
+  assert.ok(
+    !testingServiceGroups(published(saved)).some((g) => g.items.some((item) => item.id === "signature-detail")),
+  );
+  assert.throws(() => estimate(saved, "signature-detail", "small", []), /Invalid service/);
+  disabled.items.find((item) => item.id === "signature-detail")!.active = true;
+  assert.equal(await send({ action: "save", catalog: disabled, revision }), 200);
+  assert.ok(testingServiceGroups(published(saved)).some((g) => g.items.some((item) => item.id === "signature-detail")));
 });
 
 test("package details expand the included work without adding it to the estimate", () => {

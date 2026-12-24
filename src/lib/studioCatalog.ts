@@ -83,9 +83,9 @@ export function isInspectionEnquiry(item: Treatment) {
 }
 
 // The website groups the live catalogue without changing the CRM categories or service IDs.
-export function testingServiceGroups(catalog: StudioCatalog | undefined) {
+export function testingServiceGroups(catalog: StudioCatalog | undefined, includeDisabled = false) {
   if (!catalog) return [];
-  const { items } = published(catalog);
+  const { items } = includeDisabled ? catalog : published(catalog);
   const services = items.filter((item) => item.mode !== "upgrade");
   return [
     { id: "auto", items: services.filter((item) => item.category === "auto") },

@@ -1,9 +1,13 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Plus } from "lucide-react";
+import type { CatalogItem } from "@/lib/testingAdminData";
+import { CatalogCards } from "./AdminViews";
 import { adminTestingRequest } from "@/lib/testingBackend";
 import { athensDateKey, getBookingStartTimes } from "@/lib/bookingDuration";
 import {
   studioSchema,
+  testingServiceGroups,
   type Category,
   type Treatment,
   type StudioCatalog,
@@ -307,7 +311,8 @@ function Enquiry({ quote, done }: { quote: StudioQuote; done: () => void }) {
   return (
     <details className={panel + " p-4 text-sm [overflow-wrap:anywhere]"}>
       <summary className="cursor-pointer">
-        {quote.name} · {quote.service} · {quote.vehicle}{quote.size && " (" + quote.size + ")"} · {quote.created.slice(0, 10)}
+        {quote.name} · {quote.service} · {quote.vehicle}
+        {quote.size && " (" + quote.size + ")"} · {quote.created.slice(0, 10)}
       </summary>
       <p className="mt-4">
         {quote.email} · {quote.phone}
@@ -366,113 +371,168 @@ function Enquiry({ quote, done }: { quote: StudioQuote; done: () => void }) {
 
 export default function StudioManager({ children, refresh }: { children: ReactNode; refresh: () => void }) {
   const [legacy, setLegacy] = useState(false);
+  const [type, setType] = useState<CatalogItem["type"]>("service");
   const [edit, setEdit] = useState<Edit>();
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const queryClient = useQueryClient();
   const { data, isError, refetch } = useQuery({
     queryKey: ["manage-studio"],
     queryFn: () => adminTestingRequest<CatalogResponse>(api + "?manage=1"),
     gcTime: 0,
     retry: 1,
-    refetchOnWindowFocus: !edit,
-    refetchOnReconnect: !edit,
+    refetchOnWindowFocus: !edit && !saving,
+    refetchOnReconnect: !edit && !saving,
   });
   const catalog = data?.catalog;
+  const core = testingServiceGroups(catalog, true).flatMap((group) => group.items);
+  const upgradeIds = new Set(core.flatMap((item) => item.upgrades));
+  const upgrades =
+    catalog?.items.filter(
+      (item) => upgradeIds.has(item.id) || (item.mode === "upgrade" && item.category !== "signature"),
+    ) ?? [];
+  const cardItem = (item: Treatment, cardType: CatalogItem["type"]): CatalogItem => ({
+    id: item.id,
+    type: cardType,
+    name: item.name,
+    description: item.description,
+    price: item.sizes ? Math.min(...item.sizes) : (item.price ?? 0),
+    quote: !item.sizes && item.price == null,
+    duration:
+      [
+        item.labour && item.labour + " hours",
+        item.days && item.days + " days",
+        item.years && item.years + " years of protection",
+      ]
+        .filter(Boolean)
+        .join(" · ") || (item.minutes == null ? "On request" : item.minutes + " minutes"),
+    enabled: item.active,
+    compatible: core.filter((service) => service.upgrades.includes(item.id)).map((service) => service.id),
+  });
+  const services = core.map((item) => cardItem(item, "service"));
+  const items = type === "service" ? services : upgrades.map((item) => cardItem(item, "addon"));
+
+  async function reloadCatalogue() {
+    await Promise.all([refetch(), queryClient.invalidateQueries({ queryKey: ["testing-studio"] })]);
+  }
+
+  async function toggle(item: CatalogItem) {
+    if (!data || saving) return;
+    setSaving(true);
+    setSaveError("");
+    try {
+      await post({
+        action: "save",
+        revision: data.revision,
+        catalog: {
+          ...data.catalog,
+          items: data.catalog.items.map((service) =>
+            service.id === item.id ? { ...service, active: !item.enabled } : service,
+          ),
+        },
+      });
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "Could not update service availability.");
+    } finally {
+      await reloadCatalogue();
+      setSaving(false);
+    }
+  }
+
+  if (legacy) {
+    return (
+      <>
+        <button className={secondary + " mb-5"} onClick={() => setLegacy(false)}>
+          Back to testing services
+        </button>
+        {children}
+      </>
+    );
+  }
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap gap-3">
-        <button className={legacy ? secondary : primary} onClick={() => setLegacy(false)}>
-          Studio services & pricing
+    <>
+      <h1 className={heading}>Catalog &amp; Services</h1>
+      <div className="my-5 flex flex-wrap items-center gap-2">
+        {(
+          [
+            ["addon", "Add-ons Management"],
+            ["service", "Core Services & Pricing"],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            aria-pressed={type === key}
+            onClick={() => setType(key)}
+            className={type === key ? secondary : "px-3 py-2 text-sm text-[#999] hover:text-white"}
+          >
+            {label}
+          </button>
+        ))}
+        <button
+          className={secondary + " ml-auto"}
+          disabled={!catalog || saving}
+          onClick={() => {
+            if (!catalog) return;
+            const item = emptyItem(type === "addon" ? "ceramic" : "auto", catalog.items.length + 1);
+            setEdit({ item: type === "addon" ? { ...item, mode: "upgrade" } : item });
+          }}
+        >
+          <Plus size={16} /> Add {type === "addon" ? "add-on" : "service"}
         </button>
-        <button className={legacy ? primary : secondary} onClick={() => setLegacy(true)}>
-          Legacy catalogue
-        </button>
-        <a className={secondary} href="/testing-booking">
-          New studio request
-        </a>
       </div>
-      {legacy ? (
-        children
-      ) : (
-        <>
-          <h1 className={heading}>Studio services & pricing</h1>
-          {isError && (
-            <p role="alert">
-              Could not load the catalogue. <button onClick={() => refetch()}>Retry</button>
-            </p>
-          )}
-          {!data && !isError && <p role="status">Loading…</p>}
-          {data && catalog && (
-            <>
-              <section className="space-y-3">
-                <h2 className="font-semibold">Open enquiries ({data.quotes?.length ?? 0})</h2>
-                {data.quotes?.map((q) => (
-                  <Enquiry
-                    key={q.requestId}
-                    quote={q}
-                    done={() => {
-                      void refetch();
-                      refresh();
-                    }}
-                  />
-                ))}
-              </section>
-              <button
-                className={secondary}
-                onClick={() => setEdit({ category: emptyCategory(catalog.categories.length + 1) })}
-              >
-                + Add category
-              </button>
-              {catalog.categories.map((g) => (
-                <section key={g.id} className={panel + " p-5"}>
-                  <div className="flex flex-wrap items-center gap-3">
-                    <h2 className="mr-auto text-lg font-semibold">
-                      {g.name}
-                      {!g.active && " · Inactive"}
-                    </h2>
-                    <button className={secondary} onClick={() => setEdit({ category: g })}>
-                      Edit category
-                    </button>
-                    <button
-                      className={secondary}
-                      onClick={() => setEdit({ item: emptyItem(g.id, catalog.items.length + 1) })}
-                    >
-                      + Add service
-                    </button>
-                  </div>
-                  {catalog.items
-                    .filter((t) => t.category === g.id)
-                    .map((t) => (
-                      <button
-                        key={t.id}
-                        onClick={() => setEdit({ item: t })}
-                        className="mt-3 flex w-full flex-wrap items-center justify-between gap-3 border-t border-neutral-700 pt-3 text-left text-sm hover:underline"
-                      >
-                        <span>
-                          {t.name}
-                          {t.featured && " ★"} · {t.active ? t.mode : "Inactive"}
-                        </span>
-                        <span className="text-neutral-300">
-                          {t.sizes?.map((p) => "€" + p).join(" / ") ?? (t.price == null ? "Quote" : "€" + t.price)} ·
-                          Edit
-                        </span>
-                      </button>
-                    ))}
-                </section>
-              ))}
-              {edit && (
-                <Editor
-                  data={data}
-                  edit={edit}
-                  close={() => setEdit(undefined)}
-                  done={() => {
-                    setEdit(undefined);
-                    void refetch();
-                  }}
-                />
-              )}
-            </>
-          )}
-        </>
+      {saveError && (
+        <p role="alert" className="mb-4 text-sm text-red-400">
+          {saveError}
+        </p>
       )}
-    </div>
+      {isError && (
+        <p role="alert">
+          Could not load the catalogue. <button onClick={() => refetch()}>Retry</button>
+        </p>
+      )}
+      {!data && !isError && <p role="status">Loading…</p>}
+      {catalog && (
+        <CatalogCards
+          items={items}
+          catalog={services}
+          type={type}
+          busy={saving}
+          onToggle={(item) => void toggle(item)}
+          onEdit={(item) => {
+            const treatment = catalog.items.find((entry) => entry.id === item.id);
+            if (treatment) setEdit({ item: treatment });
+          }}
+        />
+      )}
+      {data && (
+        <details className={panel + " mt-6 space-y-3 p-5"}>
+          <summary className="cursor-pointer font-semibold">Open enquiries ({data.quotes?.length ?? 0})</summary>
+          {data.quotes?.map((q) => (
+            <Enquiry
+              key={q.requestId}
+              quote={q}
+              done={() => {
+                void refetch();
+                refresh();
+              }}
+            />
+          ))}
+        </details>
+      )}
+      <button className={secondary + " mt-5"} onClick={() => setLegacy(true)}>
+        Legacy catalogue
+      </button>
+      {edit && data && (
+        <Editor
+          data={data}
+          edit={edit}
+          close={() => setEdit(undefined)}
+          done={() => {
+            setEdit(undefined);
+            void reloadCatalogue();
+          }}
+        />
+      )}
+    </>
   );
 }

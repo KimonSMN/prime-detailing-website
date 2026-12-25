@@ -1,5 +1,4 @@
 import { useTranslation } from "react-i18next";
-import { LanguageSwitcher } from "./ui/language-switcher";
 import { Link } from "react-router-dom";
 import { Menu, X } from "lucide-react";
 import { useState } from "react";
@@ -63,7 +62,6 @@ export default function SiteNavigation() {
         <Link to="/testing-booking" className={bookingClass} onClick={closeMenu}>
           {t("book")}
         </Link>
-        <LanguageSwitcher />
       </div>
     </nav>
   );

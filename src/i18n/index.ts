@@ -32,3 +32,14 @@ i18n
 i18n.on("languageChanged", (lng) => {
   document.documentElement.lang = lng || "en";
 });
+
+export const testingI18n = i18n.createInstance();
+void testingI18n.init({
+  lng: "en",
+  supportedLngs: ["en"],
+  resources: { en: { common: en, studio: enStudio } },
+  ns: ["common", "studio"],
+  defaultNS: "common",
+  interpolation: { escapeValue: false },
+  initImmediate: false,
+});

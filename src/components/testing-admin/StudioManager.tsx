@@ -116,9 +116,9 @@ function Editor({
     const common = {
       id: value.id,
       name: get("name"),
-      nameEl: get("nameEl"),
+      nameEl: value.nameEl || get("name"),
       description: get("description"),
-      descriptionEl: get("descriptionEl"),
+      descriptionEl: value.descriptionEl || get("description"),
       image: get("image"),
       active: form.has("active"),
       featured: form.has("featured"),
@@ -137,7 +137,7 @@ function Editor({
         years: get("years"),
         minutes: number("minutes"),
         included: get("included"),
-        includedEl: get("includedEl"),
+        includedEl: item.name ? item.includedEl : get("included"),
         surface: form.has("surface"),
         upgrades: form.getAll("upgrades").map(String),
         group: get("group"),
@@ -179,19 +179,16 @@ function Editor({
       >
         <EditorSection title="Overview" description="Service names, descriptions and visibility." initialOpen>
           <div className={grid}>
-            {(["name", "nameEl", "description", "descriptionEl"] as const).map((key, i) => (
-              <Field key={key} label={["Name", "Greek name", "Description", "Greek description"][i]}>
-                {i < 2 ? (
-                  <input className={input} name={key} required defaultValue={value[key]} />
-                ) : (
-                  <textarea className={input} name={key} required rows={3} defaultValue={value[key]} />
-                )}
-              </Field>
-            ))}
+            <Field label="Name">
+              <input className={input} name="name" required defaultValue={value.name} />
+            </Field>
             <Field label="Display order">
               <input className={input} type="number" defaultValue={value.order} name="order" required />
             </Field>
           </div>
+          <Field label="Description">
+            <textarea className={input} name="description" required rows={3} defaultValue={value.description} />
+          </Field>
           <div className="flex flex-wrap gap-5 text-sm">
             <label>
               <input type="checkbox" name="active" defaultChecked={value.active} /> Active
@@ -297,18 +294,10 @@ function Editor({
                 </Field>
               </div>
             </EditorSection>
-            <EditorSection
-              title="What’s included"
-              description="Edit the English and Greek lists shown on the service page."
-            >
-              <div className={grid}>
-                <Field label="Service or package inclusions · one per line">
-                  <textarea rows={7} className={input} name="included" defaultValue={item.included} />
-                </Field>
-                <Field label="Greek inclusions · # for section headings">
-                  <textarea rows={7} className={input} name="includedEl" defaultValue={item.includedEl} />
-                </Field>
-              </div>
+            <EditorSection title="What’s included" description="Edit the list shown on the service page.">
+              <Field label="Inclusions · one per line · # for section headings">
+                <textarea rows={7} className={input} name="included" defaultValue={item.included} />
+              </Field>
             </EditorSection>
             <EditorSection
               title="Compatible upgrades"

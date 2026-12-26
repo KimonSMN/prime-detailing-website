@@ -173,7 +173,10 @@ function estimate(catalog, serviceId, size, ids) {
   const price = lines.some((t) => priceFor(t, size) == null) ? null : lines.reduce((sum, t) => sum + Math.round(priceFor(t, size) * 100), 0) / 100;
   const minutes = lines.some((t) => t.minutes == null) ? null : lines.reduce((sum, t) => sum + t.minutes, 0);
   const bookable = !isInspectionEnquiry(service) && service.mode === "appointment" && price != null && !!minutes && minutes <= 600 && !lines.some((t) => t.days);
-  return { service, addons, price, minutes, bookable };
+  const estimatedMinutes = (item) => item.minutes ?? (item.labour ? Number(item.labour.replace(/\+$/, "").split(/[.–-]/).at(-1)) * 60 : 0);
+  const calendarMinutes = lines.reduce((total, item) => total + estimatedMinutes(item), 0);
+  const canUseCalendar = !isInspectionEnquiry(service) && estimatedMinutes(service) > 0 && !lines.some((item) => item.days) && fitsBookingDay("08:00", calendarMinutes);
+  return { service, addons, price, minutes, bookable, calendarMinutes, canUseCalendar };
 }
 function bookingEstimate(catalog, serviceId, size, ids) {
   if (size) return estimate(catalog, serviceId, size, ids);
@@ -964,7 +967,8 @@ async function handler2(req, res) {
         String(req.query.addonIds ?? "").split(",").filter(Boolean)
       );
       if (req.query.month) {
-        const days = await studioMonth(db, String(req.query.month), selection3.bookable ? selection3.minutes : null);
+        if (!selection3.canUseCalendar) throw new Error("Invalid appointment");
+        const days = await studioMonth(db, String(req.query.month), selection3.calendarMinutes);
         return res.status(200).json({ days });
       }
       if (!selection3.bookable) throw new Error("Invalid appointment");
@@ -1005,6 +1009,12 @@ async function handler2(req, res) {
     const selection2 = legacyQuote ? void 0 : bookingEstimate(catalog, input.serviceId, input.size, input.addonIds);
     const serviceName = legacyQuote?.service ?? selection2.service.name;
     if (input.action === "quote") {
+      if (input.date || input.time) {
+        if (!selection2?.canUseCalendar || !input.date || !input.time) throw new Error("Invalid appointment");
+        const slots = await studioTimes(db, input.date, selection2.calendarMinutes);
+        if (!slots.some((slot2) => slot2.time === input.time))
+          return res.status(409).json({ error: "That time is no longer available. Please choose another." });
+      }
       const payload = createQuote(input, selection2);
       const { error: error2 } = await metadata(db).upsert(
         { kind: "booking", entity_id: "quote:" + input.requestId, payload },

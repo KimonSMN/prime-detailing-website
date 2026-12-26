@@ -56,7 +56,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           .filter(Boolean),
       );
       if (req.query.month) {
-        const days = await studioMonth(db, String(req.query.month), selection.bookable ? selection.minutes : null);
+        if (!selection.canUseCalendar) throw new Error("Invalid appointment");
+        const days = await studioMonth(db, String(req.query.month), selection.calendarMinutes);
         return res.status(200).json({ days });
       }
       if (!selection.bookable) throw new Error("Invalid appointment");
@@ -112,6 +113,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const selection = legacyQuote ? undefined : bookingEstimate(catalog, input.serviceId, input.size, input.addonIds);
     const serviceName = legacyQuote?.service ?? selection!.service.name;
     if (input.action === "quote") {
+      if (input.date || input.time) {
+        if (!selection?.canUseCalendar || !input.date || !input.time) throw new Error("Invalid appointment");
+        const slots = await studioTimes(db, input.date, selection.calendarMinutes);
+        if (!slots.some((slot) => slot.time === input.time))
+          return res.status(409).json({ error: "That time is no longer available. Please choose another." });
+      }
       const payload = createQuote(input, selection!);
       const { error } = await metadata(db).upsert(
         { kind: "booking", entity_id: "quote:" + input.requestId, payload },

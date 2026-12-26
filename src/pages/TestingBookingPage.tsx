@@ -50,8 +50,6 @@ export default function TestingBookingPage() {
   const groups = testingServiceGroups(catalog);
   const selectedGroup = groups.find((g) => g.items.some((item) => item.id === id));
   const selected = selectedGroup?.items.find((item) => item.id === id);
-  const isEnquiry = selected ? isInspectionEnquiry(selected) : false;
-  const detailsStep = isEnquiry ? 2 : 3;
   const [group, setGroup] = useState("");
   const category = selectedGroup?.id ?? group;
   const [step, setStep] = useState(0);
@@ -90,6 +88,8 @@ export default function TestingBookingPage() {
     setFailed(true);
   }, [selectionUnavailable, selected, complete]);
   const result = selected && catalog && !selectionUnavailable ? bookingEstimate(catalog, id, size, ids) : null;
+  const isEnquiry = result ? !result.canUseCalendar : !!selected && isInspectionEnquiry(selected);
+  const detailsStep = isEnquiry ? 2 : 3;
   const vehicle = [details.brand.trim(), details.model.trim()].filter(Boolean).join(" ");
   const query = new URLSearchParams({
     serviceId: id,
@@ -154,12 +154,14 @@ export default function TestingBookingPage() {
           email: details.email,
           phone: details.phone,
           notes: [
-            !result.bookable && date && time ? "Preferred arrival (subject to confirmation): " + date + " " + time : "",
+            !result.bookable && !isEnquiry && date && time
+              ? "Preferred arrival (subject to confirmation): " + date + " " + time
+              : "",
             details.notes,
           ]
             .filter(Boolean)
             .join("\n"),
-          ...(result.bookable ? { date, time } : {}),
+          ...(!isEnquiry ? { date, time } : {}),
         }),
       });
       setComplete(true);

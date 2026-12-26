@@ -1,3 +1,4 @@
+import { fitsBookingDay } from "./bookingDuration";
 import { z } from "zod";
 
 const id = z.string().regex(/^[a-z0-9-]{1,100}$/);
@@ -121,7 +122,16 @@ export function estimate(catalog: StudioCatalog, serviceId: string, size: Size, 
     !!minutes &&
     minutes <= 600 &&
     !lines.some((t) => t.days);
-  return { service, addons, price, minutes, bookable };
+  // Use the upper end of the published estimate when scheduled minutes are missing.
+  const estimatedMinutes = (item: Treatment) =>
+    item.minutes ?? (item.labour ? Number(item.labour.replace(/\+$/, "").split(/[.–-]/).at(-1)) * 60 : 0);
+  const calendarMinutes = lines.reduce((total, item) => total + estimatedMinutes(item), 0);
+  const canUseCalendar =
+    !isInspectionEnquiry(service) &&
+    estimatedMinutes(service) > 0 &&
+    !lines.some((item) => item.days) &&
+    fitsBookingDay("08:00", calendarMinutes);
+  return { service, addons, price, minutes, bookable, calendarMinutes, canUseCalendar };
 }
 // When the vehicle size is unknown, quote the lowest complete estimate.
 export function bookingEstimate(catalog: StudioCatalog, serviceId: string, size: Size | undefined, ids: string[]) {

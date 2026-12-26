@@ -232,6 +232,18 @@ test("testing API enforces revision, catalogue prices, quotation routing and pen
     size: "medium",
     price: 1,
   };
+  const signatureQuote = {
+    ...base,
+    requestId: crypto.randomUUID(),
+    serviceId: "signature-detail",
+    addonIds: [],
+    action: "quote",
+    date: "2090-01-09",
+  };
+  assert.equal(estimate(catalog, "signature-detail", "small", []).calendarMinutes, 180);
+  assert.equal(await send({ ...signatureQuote, time: "19:00" }), 409);
+  assert.equal(await send({ ...signatureQuote, time: "18:00" }), 409);
+  assert.equal(await send({ ...signatureQuote, time: "17:00" }), 201);
   const appointment = { date: "2090-01-09", time: "08:00", action: "book" };
   assert.equal(await send({ ...base, ...appointment }), 400);
   assert.equal(await send({ ...base, action: "quote", addonIds: ["trim"] }), 400);

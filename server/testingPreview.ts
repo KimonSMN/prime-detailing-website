@@ -31,10 +31,11 @@ export function testingPreview(): Plugin {
           const size = sizes.find((value) => value === query.get("size"));
           const ids = (query.get("addonIds") ?? "").split(",").filter(Boolean);
           const selection = bookingEstimate(catalog, query.get("serviceId") ?? "", size, ids);
+          if (!selection.canUseCalendar) throw new Error("Invalid appointment");
           const days = Object.fromEntries(
             eachDayOfInterval({ start, end: endOfMonth(start) }).map((day) => {
               const date = format(day, "yyyy-MM-dd");
-              const times = studioWindows(date, selection.bookable ? selection.minutes! : 1, false).map((slot) => ({
+              const times = studioWindows(date, selection.calendarMinutes, false).map((slot) => ({
                 time: slot.time,
                 until: formatInTimeZone(slot.occupiedUntil, "Europe/Athens", "yyyy-MM-dd HH:mm"),
               }));

@@ -30,10 +30,6 @@ import {
 } from "@/lib/studioCatalog";
 import "@fontsource-variable/inter";
 
-const receiptEdge =
-  "polygon(0 0, 100% 0, 100% calc(100% - 12px), " +
-  Array.from({ length: 41 }, (_, i) => 100 - i * 2.5 + "% " + (i % 2 === 0 ? "calc(100% - 12px)" : "100%")).join(", ") +
-  ", 0 0)";
 const cardStyle =
   "w-full border px-5 py-5 text-left transition-[opacity,background-color,border-color,color] duration-300 motion-reduce:transition-none sm:px-6";
 const fieldStyle =
@@ -46,7 +42,7 @@ const labelClass =
 type CalendarDay = { status: "open" | "limited" | "full" | "closed"; times: { time: string; until: string }[] };
 
 export default function TestingBookingPage() {
-  const { catalog, revision, isError, t, name, cost, timing, description } = useStudio();
+  const { catalog, revision, isError, t, name, cost, money, timing, description } = useStudio();
   const { i18n } = useTranslation();
   const locale = i18n.resolvedLanguage === "el" ? el : enGB;
   const [params] = useSearchParams();
@@ -509,7 +505,6 @@ export default function TestingBookingPage() {
                   </div>
                 )}
                 {step === 1 && !options.length && <p>{t("none")}</p>}
-                {step > 0 && <p className="mt-5 text-sm leading-relaxed text-neutral-400">{t("inspection")}</p>}
                 {failed && (
                   <p role="alert" className="mt-4 text-sm text-red-400">
                     {t("failed")}
@@ -538,61 +533,57 @@ export default function TestingBookingPage() {
               </form>
             )}
             <aside
+              aria-labelledby="booking-summary"
               aria-live="polite"
-              className="w-full max-w-[340px] justify-self-center bg-[#fafafa] px-6 pb-10 pt-5 text-[#111] sm:px-8 lg:sticky lg:top-6 lg:justify-self-end"
-              style={{ clipPath: receiptEdge }}
+              className="w-full max-w-[410px] justify-self-center rounded-2xl bg-[#1b1b1b] p-5 text-white sm:p-6 lg:sticky lg:top-6 lg:justify-self-end"
             >
-              <p className="text-center font-mono text-sm font-bold tracking-[.3em]">PRIME DETAILING</p>
-              <p className="mt-1 text-center font-mono text-[9px] tracking-widest text-[#777]">ATHENS GREECE</p>
-              <p className="mt-7 text-center font-mono text-[10px] font-bold uppercase tracking-widest">
-                {t(isEnquiry ? "serviceEnquiry" : "appointmentRequest")}
-              </p>
-              <div className="my-6 w-24 border-t border-dashed border-[#777]" />
-              <div className="space-y-4 font-mono text-[10px] font-bold uppercase tracking-wider">
-                <SummaryRow label={t("serviceLabel")} value={selected ? name(selected) : t("notSelected")} />
-                <div>
-                  <span className="text-[#666]">{t("enhancements")}</span>
-                  {ids.length ? (
-                    options
-                      .filter((a) => ids.includes(a.id))
-                      .map((a) => (
-                        <p key={a.id} className="mt-1">
-                          + {name(a)} · {cost(a, size)}
-                        </p>
-                      ))
-                  ) : (
-                    <p className="mt-1">{t("none")}</p>
+              <h2 id="booking-summary" className="text-[11px] font-medium uppercase tracking-[.15em] text-neutral-400">
+                {t("summary")}
+              </h2>
+              {selected ? (
+                <>
+                  <p className="mt-4 text-[22px] font-semibold leading-tight">{name(selected)}</p>
+                  {vehicle && <p className="mt-4 text-sm text-neutral-200">{vehicle}</p>}
+                  {timing(selected) && <p className="mt-4 text-sm text-neutral-200">{timing(selected)}</p>}
+                  {!!result?.addons.length && (
+                    <ul className="mt-4 space-y-3 text-sm text-neutral-200">
+                      {result.addons.map((addon) => (
+                        <li key={addon.id} className="flex items-baseline justify-between gap-4">
+                          <span>{name(addon)}</span>
+                          <span className="shrink-0 text-right">{cost(addon, size)}</span>
+                        </li>
+                      ))}
+                    </ul>
                   )}
-                </div>
-                {!isEnquiry && (
-                  <>
-                    <SummaryRow
-                      label={t("date")}
-                      value={date ? format(parseISO(date), "PP", { locale }) : t("notSelected")}
-                    />
-                    <SummaryRow label={t("time")} value={time || t("notSelected")} />
-                  </>
-                )}
-                {result?.bookable && slot && <SummaryRow label={t("until")} value={slot.until} />}
-                <SummaryRow label={t("vehicle")} value={vehicle || t("notSelected")} />
-              </div>
-              <div className="my-6 w-24 border-t border-dashed border-[#777]" />
-              <p className="text-center font-mono text-[10px] font-bold leading-relaxed tracking-wider">
-                {t(isEnquiry ? "inspectionEnquiry" : "confirmation")}
-              </p>
-              <p className="mt-5 text-center font-mono text-base font-bold uppercase tracking-widest">{t("thanks")}</p>
+                  <div className="mt-4 border-t border-neutral-700 pt-4">
+                    <p className="text-sm text-neutral-200">{t("estimate")}</p>
+                    <p className="mt-1 text-[22px] font-semibold leading-tight">
+                      {result?.price != null && (!result.bookable || !size) && t("from") + " "}
+                      {money(result?.price ?? null)}
+                    </p>
+                  </div>
+                  <p className="mt-4 text-sm text-neutral-200">
+                    {!isEnquiry && date && time
+                      ? format(parseISO(date + "T" + time), "PP · p", { locale })
+                      : t("reserve")}
+                  </p>
+                  {result?.bookable && slot && (
+                    <p className="mt-1 text-sm text-neutral-300">
+                      {t("until")} · {slot.until}
+                    </p>
+                  )}
+                  <p className="mt-4 text-sm leading-relaxed text-neutral-400">
+                    {t("inspection")}
+                    {selected.labour ? " " + t("hoursNote") : ""}
+                  </p>
+                </>
+              ) : (
+                <p className="mt-4 text-sm text-neutral-300">{t("service")}</p>
+              )}
             </aside>
           </div>
         )}
       </main>
-    </div>
-  );
-}
-function SummaryRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex justify-between gap-3">
-      <span className="text-[#666]">{label}</span>
-      <span className="text-right">{value}</span>
     </div>
   );
 }

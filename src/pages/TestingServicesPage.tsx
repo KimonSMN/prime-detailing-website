@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, ArrowUpRight } from "lucide-react";
 import { useSmoothScroll } from "@/components/SmoothScrollProvider";
 import { testingServiceGroups } from "@/lib/studioCatalog";
 import { StudioPage } from "@/components/Studio";
-import { useStudio, studioImage, pill, eyebrow } from "@/lib/useStudio";
+import { useStudio, studioImage, pill } from "@/lib/useStudio";
 
 export default function TestingServicesPage() {
   const { catalog, isError, t, name, description, cost, timing, lines } = useStudio();
@@ -53,12 +53,13 @@ export default function TestingServicesPage() {
               }}
               className="group rounded-md py-5 text-left hover:text-neutral-300"
             >
-              <span className={eyebrow + " flex items-center justify-between"}>
-                {t("category")}
-                <ArrowDown size={18} className="transition-transform group-hover:translate-y-1" />
-              </span>
-              <span className="mt-6 block text-3xl font-medium leading-tight sm:text-4xl xl:text-5xl">
+              <span className="flex items-start justify-between gap-4 text-3xl font-medium leading-tight sm:text-4xl xl:text-5xl">
                 {t("groups." + g.id + ".name")}
+                <ArrowDown
+                  size={18}
+                  aria-hidden="true"
+                  className="mt-2 shrink-0 transition-transform group-hover:translate-y-1"
+                />
               </span>
               <span className="mt-3 block max-w-xl leading-relaxed text-neutral-400">
                 {t("groups." + g.id + ".description")}

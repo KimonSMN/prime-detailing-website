@@ -218,7 +218,7 @@ export default function TestingBookingPage() {
               {t("step")}
               <br />
               <span className="text-sm text-white">
-                0{step + 1}/0{detailsStep + 1}
+                {step + 1}/{detailsStep + 1}
               </span>
             </div>
           )}
@@ -378,7 +378,7 @@ export default function TestingBookingPage() {
                         ),
                       )}
                     </div>
-                    <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
+                    <div className="grid grid-cols-7 gap-1.5 sm:gap-2" aria-busy={calendar.isLoading}>
                       {eachDayOfInterval({ start: startOfWeek(month), end: endOfWeek(month) }).map((d) => (
                         <span key={d.getDay()} className="pb-2 text-center text-xs text-[#aaa]">
                           {format(d, "EEE", { locale })}
@@ -388,6 +388,20 @@ export default function TestingBookingPage() {
                         (day) => {
                           const key = format(day, "yyyy-MM-dd");
                           const outside = day.getMonth() !== month.getMonth();
+                          if (calendar.isLoading) {
+                            return (
+                              <div
+                                key={key}
+                                aria-hidden="true"
+                                className={
+                                  "grid aspect-square place-items-center rounded-lg border border-[#333] bg-[#191a1a]" +
+                                  (outside ? " invisible" : "")
+                                }
+                              >
+                                <span className="size-2 rounded-full bg-white/40 motion-safe:animate-pulse" />
+                              </div>
+                            );
+                          }
                           const closed = day.getDay() === 0 || day < today || calendarDays?.[key]?.status === "closed";
                           const status = calendarDays?.[key]?.status;
                           const full = status === "full";

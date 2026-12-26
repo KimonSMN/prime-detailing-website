@@ -42,7 +42,7 @@ export default function TestingServicesPage() {
           {t("choose")}
         </h1>
         <div className="grid gap-x-9 gap-y-7 md:grid-cols-2">
-          {!catalog && [1, 2].map((n) => <div key={n} className="min-h-44 border-t border-neutral-700" />)}
+          {!catalog && [1, 2].map((n) => <div key={n} className="min-h-44" />)}
           {groups.map((g) => (
             <button
               key={g.id}
@@ -51,7 +51,7 @@ export default function TestingServicesPage() {
                 setParams({ category: g.id }, { replace: true });
                 setRequest((r) => r + 1);
               }}
-              className="group border-t border-neutral-600 py-5 text-left hover:border-white"
+              className="group rounded-md py-5 text-left hover:text-neutral-300"
             >
               <span className={eyebrow + " flex items-center justify-between"}>
                 {t("category")}

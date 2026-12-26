@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Outlet } from "react-router-dom";
-import { testingAuth } from "@/lib/testingBackend";
+import { isLocalTestingPreview, testingAuth } from "@/lib/testingBackend";
 
 type Access = "checking" | "allowed" | "login";
 
 export default function AdminTestingGate() {
+  return isLocalTestingPreview ? <Outlet /> : <AdminSignInGate />;
+}
+
+function AdminSignInGate() {
   const [access, setAccess] = useState<Access>("checking");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");

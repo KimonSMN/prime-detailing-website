@@ -1,6 +1,16 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 export const testingBackendEnabled = import.meta.env.VITE_TESTING_BACKEND === "supabase";
+export const isLocalTestingPreview =
+  import.meta.env.DEV && import.meta.env.MODE === "testing-preview" &&
+  typeof window !== "undefined" && ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
+
+export function testingCatalogueRequest<T>(query?: URLSearchParams) {
+  const suffix = query ? "?" + query.toString() : "";
+  return isLocalTestingPreview
+    ? requestJson<T>("/__testing-preview/catalog" + suffix)
+    : adminTestingRequest<T>("/api/testing-booking" + suffix);
+}
 let client: SupabaseClient | undefined;
 export function testingAuth() {
   const url = import.meta.env.VITE_SUPABASE_URL;

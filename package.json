@@ -8,6 +8,7 @@
     "build": "vite build",
     "postbuild": "node generate-sitemap.js",
     "dev": "vite",
+    "dev:testing": "vite --mode testing-preview --host localhost",
     "preview": "vite preview",
     "lint": "eslint .",
     "test:workspace": "node --import tsx --test tests/*.test.ts"

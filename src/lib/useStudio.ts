@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { CatalogResponse, Category, Treatment, Size } from "@/lib/studioCatalog";
 import { priceFor } from "@/lib/studioCatalog";
-import { adminTestingRequest } from "@/lib/testingBackend";
+import { testingCatalogueRequest } from "@/lib/testingBackend";
 import full from "@/assets/home/full.png";
 import paint from "@/assets/home/paint.png";
 import ceramic from "@/assets/home/ceramic.png";
@@ -20,7 +20,7 @@ export function useStudio() {
   const el = i18n.resolvedLanguage === "el";
   const { data, isError } = useQuery({
     queryKey: ["testing-studio"],
-    queryFn: () => adminTestingRequest<CatalogResponse>("/api/testing-booking"),
+    queryFn: () => testingCatalogueRequest<CatalogResponse>(),
     retry: 1,
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,

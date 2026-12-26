@@ -17,7 +17,7 @@ import { el, enGB } from "date-fns/locale";
 import { useTranslation } from "react-i18next";
 import SiteNavigation from "@/components/SiteNavigation";
 import { useStudio } from "@/lib/useStudio";
-import { adminTestingRequest } from "@/lib/testingBackend";
+import { adminTestingRequest, isLocalTestingPreview, testingCatalogueRequest } from "@/lib/testingBackend";
 import { athensDateKey, getBookingStartTimes } from "@/lib/bookingDuration";
 import { formatPhone, phoneKey } from "@/lib/clientContact";
 import {
@@ -100,7 +100,7 @@ export default function TestingBookingPage() {
   const calendar = useQuery({
     queryKey: ["studio-month", query.toString(), revision],
     enabled: !!result && !isEnquiry && step >= 2,
-    queryFn: () => adminTestingRequest<{ days: Record<string, CalendarDay> }>("/api/testing-booking?" + query),
+    queryFn: () => testingCatalogueRequest<{ days: Record<string, CalendarDay> }>(query),
     retry: 1,
   });
   const calendarDays = calendar.data?.days;
@@ -136,7 +136,7 @@ export default function TestingBookingPage() {
     setDate("");
   }
   async function submit() {
-    if (!result || busy || (!isEnquiry && !slot)) return;
+    if (isLocalTestingPreview || !result || busy || (!isEnquiry && !slot)) return;
     setBusy(true);
     setFailed(false);
     try {
@@ -219,6 +219,11 @@ export default function TestingBookingPage() {
             </div>
           )}
         </header>
+        {isLocalTestingPreview && (
+          <p className="mb-6 text-sm text-neutral-300">
+            Local preview uses sample services and availability. Requests cannot be submitted.
+          </p>
+        )}
         {isError ? (
           <p role="alert">{t("error")}</p>
         ) : !catalog ? (
@@ -522,7 +527,7 @@ export default function TestingBookingPage() {
                   </button>
                   <button
                     key={step}
-                    disabled={!canContinue || busy}
+                    disabled={!canContinue || busy || (isLocalTestingPreview && step === detailsStep)}
                     type="submit"
                     className="inline-flex min-h-12 items-center gap-2 bg-white px-6 text-sm uppercase text-black disabled:opacity-40"
                   >

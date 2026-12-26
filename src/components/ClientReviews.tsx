@@ -1,10 +1,9 @@
 import SectionStatement from "@/components/SectionStatement";
-import SectionLabel from "@/components/SectionLabel";
 import AutoScroll from "embla-carousel-auto-scroll";
 import useEmblaCarousel from "embla-carousel-react";
-import { ArrowLeft, ArrowRight, ArrowUpRight, Star } from "lucide-react";
+import { ArrowLeft, ArrowRight, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { googleBusinessProfileUrl, googleReviews } from "@/lib/googleReviews";
+import { googleReviews } from "@/lib/googleReviews";
 
 const reviews = Array.from(
   new Map(googleReviews.map((review) => [review.authorUrl, review])).values(),
@@ -53,22 +52,10 @@ export default function ClientReviews({ id }: { id: string }) {
       className="bg-[#0d0d0d] py-14 text-white md:py-24"
     >
       <div className="mx-auto w-[86%] max-w-[1650px] max-[700px]:w-[90%]">
-        <SectionLabel className="mb-6">Client Stories</SectionLabel>
         <div className="mb-8 flex flex-wrap items-end justify-between gap-6 md:mb-12">
-          <div>
-            <SectionStatement id={titleId} className="max-w-[13em]">
-              What our clients say about us
-            </SectionStatement>
-            <a
-              className="mt-5 inline-flex items-center gap-2 text-sm font-medium underline underline-offset-4"
-              href={googleBusinessProfileUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              See all reviews on Google
-              <ArrowUpRight aria-hidden="true" className="size-4" />
-            </a>
-          </div>
+          <SectionStatement id={titleId} className="max-w-[13em]">
+            What our clients say about us
+          </SectionStatement>
           <div className="flex gap-2 md:hidden">
             <button
               type="button"
@@ -148,18 +135,9 @@ function ReviewRow({
                   </span>
                 </div>
               </div>
-              <blockquote className="mb-7 text-sm leading-relaxed text-neutral-300 md:text-base">
+              <blockquote className="text-sm leading-relaxed text-neutral-300 md:text-base">
                 {text}
               </blockquote>
-              <a
-                className="mt-auto inline-flex items-center gap-2 self-start text-sm font-medium underline underline-offset-4"
-                href={authorUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Read on Google
-                <ArrowUpRight aria-hidden="true" className="size-4" />
-              </a>
             </article>
           </li>
         ))}

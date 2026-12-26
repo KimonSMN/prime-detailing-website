@@ -38,13 +38,12 @@ export default function TestingServicesPage() {
         id="categories"
         className="mx-auto flex min-h-[calc(100svh-73px)] w-[90%] max-w-[1500px] flex-col justify-center py-12 md:py-16"
       >
-        <p className={eyebrow}>{t("explore")}</p>
-        <h1 className="mb-12 mt-5 max-w-[17ch] text-balance text-[clamp(2.5rem,6vw,6rem)] font-bold leading-[1.05]">
+        <h1 className="mb-12 max-w-[17ch] text-balance text-[clamp(2.5rem,6vw,6rem)] font-bold leading-[1.05]">
           {t("choose")}
         </h1>
         <div className="grid gap-x-9 gap-y-7 md:grid-cols-2">
           {!catalog && [1, 2].map((n) => <div key={n} className="min-h-44 border-t border-neutral-700" />)}
-          {groups.map((g, i) => (
+          {groups.map((g) => (
             <button
               key={g.id}
               aria-pressed={group?.id === g.id}
@@ -55,7 +54,7 @@ export default function TestingServicesPage() {
               className="group border-t border-neutral-600 py-5 text-left hover:border-white"
             >
               <span className={eyebrow + " flex items-center justify-between"}>
-                0{i + 1} / {t("category")}
+                {t("category")}
                 <ArrowDown size={18} className="transition-transform group-hover:translate-y-1" />
               </span>
               <span className="mt-6 block text-3xl font-medium leading-tight sm:text-4xl xl:text-5xl">

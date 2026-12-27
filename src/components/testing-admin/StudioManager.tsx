@@ -7,6 +7,7 @@ import { CatalogCards } from "./AdminViews";
 import { adminTestingRequest } from "@/lib/testingBackend";
 import { athensDateKey, getBookingStartTimes } from "@/lib/bookingDuration";
 import {
+  conflicts,
   studioSchema,
   testingServiceGroups,
   type Category,
@@ -22,7 +23,7 @@ const post = (body: unknown) => adminTestingRequest(api, { method: "POST", body:
 const input = control + " min-w-0 w-full";
 const grid = "grid gap-4 sm:grid-cols-2";
 const amount = { type: "number", min: 0, step: 0.01 };
-type Edit = { category: Category } | { item: Treatment };
+type Edit = { category: Category } | { item: Treatment; addon?: boolean };
 function emptyCategory(order: number): Category {
   return {
     id: crypto.randomUUID(),
@@ -183,11 +184,7 @@ function Editor({
           if (section) section.open = true;
         }}
       >
-        <EditorSection
-          icon={Settings2}
-          title="Overview"
-          description="Service names, descriptions and visibility."
-        >
+        <EditorSection icon={Settings2} title="Overview" description="Service names, descriptions and visibility.">
           <div className={grid}>
             <Field label="Name">
               <input className={input} name="name" required defaultValue={value.name} />
@@ -387,6 +384,149 @@ function Editor({
               {busy ? "Saving…" : "Save changes"}
             </button>
           </div>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function AddonEditor({
+  item,
+  data,
+  close,
+  done,
+}: {
+  item: Treatment;
+  data: CatalogResponse;
+  close: () => void;
+  done: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const group = item.group || item.id;
+  const addon = { ...item, group };
+  const services = testingServiceGroups(data.catalog)
+    .flatMap((category) => category.items)
+    .filter((service) => !service.surface && !conflicts(service, addon));
+  const serviceIds = new Set(services.map((service) => service.id));
+  const initialPrice = item.sizes ? Math.min(...item.sizes) : item.price;
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const form = new FormData(event.currentTarget);
+    const read = (key: string) => String(form.get(key) ?? "").trim();
+    const name = read("name");
+    const description = read("description");
+    const price = read("price") ? Number(read("price")) : null;
+    const compatible = new Set(form.getAll("compatible").map(String));
+    const updated = {
+      ...addon,
+      name,
+      description,
+      price,
+      nameEl: item.nameEl || name,
+      descriptionEl: item.descriptionEl || description,
+      sizes: price === initialPrice ? item.sizes : null,
+      minutes: read("minutes") ? Number(read("minutes")) : null,
+    };
+    const catalog = studioSchema.safeParse({
+      ...data.catalog,
+      items: replace(data.catalog.items, updated).map((service) =>
+        serviceIds.has(service.id)
+          ? {
+              ...service,
+              upgrades: [
+                ...service.upgrades.filter((id) => id !== item.id),
+                ...(compatible.has(service.id) ? [item.id] : []),
+              ],
+            }
+          : service,
+      ),
+    });
+    if (!catalog.success) {
+      setError(catalog.error.issues[0]?.message ?? "Check the add-on details.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await post({ action: "save", catalog: catalog.data, revision: data.revision });
+      done();
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Could not save the add-on.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title={item.name ? "Edit " + item.name : "New add-on"}
+      onClose={() => {
+        if (!busy) close();
+      }}
+    >
+      <form className="space-y-4" onSubmit={save} aria-busy={busy}>
+        <Field label="Name">
+          <input className={input} name="name" required defaultValue={item.name} />
+        </Field>
+        <div className={grid}>
+          <Field label="Price (€)">
+            <input
+              className={input}
+              name="price"
+              {...amount}
+              defaultValue={initialPrice ?? ""}
+              placeholder="On request"
+            />
+          </Field>
+          <Field label="Duration (minutes)">
+            <input
+              className={input}
+              name="minutes"
+              type="number"
+              min={0}
+              step={1}
+              defaultValue={item.minutes ?? ""}
+              placeholder="Not set"
+            />
+          </Field>
+        </div>
+        <Field label="Description">
+          <textarea className={input} name="description" rows={3} required defaultValue={item.description} />
+        </Field>
+        <fieldset>
+          <legend className="mb-2 text-sm text-neutral-300">Compatible services</legend>
+          <div className="max-h-56 divide-y divide-[#303030] overflow-auto rounded-md border border-[#373737]">
+            {services.map((service) => (
+              <label
+                key={service.id}
+                className="flex cursor-pointer items-center gap-3 px-3 py-2.5 text-sm hover:bg-[#262626]"
+              >
+                <input
+                  type="checkbox"
+                  name="compatible"
+                  value={service.id}
+                  defaultChecked={service.upgrades.includes(item.id)}
+                />
+                {service.name}
+              </label>
+            ))}
+            {!services.length && <p className="p-3 text-sm text-neutral-400">No compatible active services.</p>}
+          </div>
+        </fieldset>
+        {error && (
+          <p role="alert" className="text-sm text-red-300">
+            {error}
+          </p>
+        )}
+        <div className="flex justify-end gap-3 border-t border-[#303030] pt-4">
+          <button type="button" className={secondary} disabled={busy} onClick={close}>
+            Cancel
+          </button>
+          <button className={primary} disabled={busy}>
+            {busy ? "Saving…" : "Save changes"}
+          </button>
         </div>
       </form>
     </Modal>
@@ -611,7 +751,7 @@ export default function StudioManager({ children, refresh }: { children: ReactNo
           onClick={() => {
             if (!catalog) return;
             const item = emptyItem(type === "addon" ? "ceramic" : "auto", catalog.items.length + 1);
-            setEdit({ item: type === "addon" ? { ...item, mode: "upgrade" } : item });
+            setEdit({ item: type === "addon" ? { ...item, mode: "upgrade" } : item, addon: type === "addon" });
           }}
         >
           <Plus size={16} /> Add {type === "addon" ? "add-on" : "service"}
@@ -643,7 +783,7 @@ export default function StudioManager({ children, refresh }: { children: ReactNo
           }}
           onEdit={(item) => {
             const treatment = catalog.items.find((entry) => entry.id === item.id);
-            if (treatment) setEdit({ item: treatment });
+            if (treatment) setEdit({ item: treatment, addon: type === "addon" });
           }}
         />
       )}
@@ -696,17 +836,29 @@ export default function StudioManager({ children, refresh }: { children: ReactNo
           </div>
         </Modal>
       )}
-      {edit && data && (
-        <Editor
-          data={data}
-          edit={edit}
-          close={() => setEdit(undefined)}
-          done={() => {
-            setEdit(undefined);
-            void reloadCatalogue();
-          }}
-        />
-      )}
+      {edit &&
+        data &&
+        ("item" in edit && edit.addon ? (
+          <AddonEditor
+            item={edit.item}
+            data={data}
+            close={() => setEdit(undefined)}
+            done={() => {
+              setEdit(undefined);
+              void reloadCatalogue();
+            }}
+          />
+        ) : (
+          <Editor
+            data={data}
+            edit={edit}
+            close={() => setEdit(undefined)}
+            done={() => {
+              setEdit(undefined);
+              void reloadCatalogue();
+            }}
+          />
+        ))}
     </>
   );
 }

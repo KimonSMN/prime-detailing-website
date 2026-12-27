@@ -359,7 +359,10 @@ export default function TestingBookingPage() {
                                   <span className="mt-2 block opacity-70">
                                     {disabled
                                       ? t("unavailable")
-                                      : t("enhancementHelp." + a.id, { defaultValue: description(a) })}
+                                      : a.description ===
+                                          "Additional surface protection, available separately by enquiry."
+                                        ? t("enhancementHelp." + a.id, { defaultValue: description(a) })
+                                        : description(a)}
                                   </span>
                                 </span>
                                 <span className="shrink-0 text-base">

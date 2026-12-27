@@ -156,7 +156,6 @@ function WorkspaceView({ refresh, role, data, setData, logout, employee, setEmpl
         {section === "coatings" && <CoatingsView data={data} onChange={changeCoating} onChangePreset={onChangePreset} />}
         {section === "blocks" && <DayBlocksView />}
         {section === "catalog" && (refresh ? <StudioManager refresh={refresh}><CatalogView data={data} setData={setData} onReview={onReview} /></StudioManager> : <CatalogView data={data} setData={setData} onReview={onReview} />)}
-        {section === "new" && refresh && <a className="mb-5 inline-block rounded-md border border-neutral-600 px-4 py-2 text-sm" href="/testing-booking">New studio service or quotation request →</a>}
         {section === "new" && <AdminBookingFlow data={data} setData={setData} connected={Boolean(employee)} onDone={() => navigate("bookings")} />}
       </main>
     </div>;

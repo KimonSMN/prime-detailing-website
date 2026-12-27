@@ -433,9 +433,20 @@ export function AdminBookingFlow({
                 <button
                   disabled={disabled}
                   aria-pressed={addons.includes(addon.id)}
-                  onClick={() =>
-                    setAddons((a) => (a.includes(addon.id) ? a.filter((id) => id !== addon.id) : [...a, addon.id]))
-                  }
+                  onClick={() => {
+                    const alreadySelected = addons.includes(addon.id);
+                    if (!alreadySelected) {
+                      setCustomAddon(false);
+                      setAddonName("");
+                      setAddonPrice("");
+                      setAddonHours("");
+                    }
+                    setAddons((current) =>
+                      alreadySelected
+                        ? current.filter((id) => id !== addon.id)
+                        : [...current.filter((id) => id !== "custom"), addon.id],
+                    );
+                  }}
                   className={
                     choice + " disabled:opacity-40 " + (addons.includes(addon.id) ? selectedChoice : defaultChoice)
                   }

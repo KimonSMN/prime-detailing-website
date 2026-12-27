@@ -428,7 +428,7 @@ function AddonEditor({
       nameEl: item.nameEl || name,
       descriptionEl: item.descriptionEl || description,
       sizes: price === initialPrice ? item.sizes : null,
-      minutes: read("minutes") ? Number(read("minutes")) : null,
+      minutes: read("hours") ? Math.round(Number(read("hours")) * 60) : null,
     };
     const catalog = studioSchema.safeParse({
       ...data.catalog,
@@ -480,14 +480,14 @@ function AddonEditor({
               placeholder="On request"
             />
           </Field>
-          <Field label="Duration (minutes)">
+          <Field label="Duration (hours)">
             <input
               className={input}
-              name="minutes"
+              name="hours"
               type="number"
               min={0}
-              step={1}
-              defaultValue={item.minutes ?? ""}
+              step="any"
+              defaultValue={item.minutes == null ? "" : Number((item.minutes / 60).toFixed(4))}
               placeholder="Not set"
             />
           </Field>

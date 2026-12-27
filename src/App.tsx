@@ -6,19 +6,20 @@ import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, Outlet, useLocation } from "react-router-dom";
+import { SpeedInsights } from "@vercel/speed-insights/react";
 import { I18nextProvider } from "react-i18next";
 import { testingI18n } from "./i18n";
 import TopNavbar from "./components/TopNavbar";
-import { SiteMetadata } from "./seo/SiteMetadata";
-import { ContactPage, ServiceLanding } from "./seo/PublicContent";
-import { servicePages } from "./seo/pages";
-import { AnalyticsConsent } from "./seo/analytics";
+import { Hreflang } from "./components/Hreflang";
+import SiteNavigation from "./components/SiteNavigation";
 import SmoothScrollProvider from "./components/SmoothScrollProvider";
-import Index from "./pages/Index";
+import AdminTestingGate from "./components/AdminTestingGate";
 
-// Split public and workspace routes
-const AdminTestingGate = React.lazy(() => import("./components/AdminTestingGate"));
-const SiteNavigation = React.lazy(() => import("./components/SiteNavigation"));
+// Home stays eager
+import Index from "./pages/Index";
+import CoolServices from "./pages/CoolServices";
+
+// Route-split everything else
 const TestingHomePage = React.lazy(() => import("./pages/TestingHomePage"));
 const TestingServicesPage = React.lazy(() => import("./pages/TestingServicesPage"));
 const TestingServiceDetailPage = React.lazy(() => import("./pages/TestingServiceDetailPage"));
@@ -27,12 +28,16 @@ const TestingAdminPage = React.lazy(() => import("./pages/TestingAdminPage"));
 const AdminBookings = React.lazy(() => import("./pages/AdminBookings"));
 const Booking = React.lazy(() => import("./pages/Booking"));
 const Gallery = React.lazy(() => import("./pages/Gallery"));
+const ServicesNew = React.lazy(() => import("./pages/ServicesNew"));
 const NotFound = React.lazy(() => import("./pages/NotFound"));
 const Services = React.lazy(() => import("./pages/Services"));
+const PaintCorrection = React.lazy(() => import("./pages/information/PaintCorrection"));
 const PaintCorrectionBooking = React.lazy(() => import("./pages/PaintCorrectionBooking"));
 const FullDetail = React.lazy(() => import("./pages/information/FullDetail"));
 const Maintenance = React.lazy(() => import("./pages/information/Maintenance"));
 const Ultimate = React.lazy(() => import("./pages/information/Ultimate"));
+
+// Chatbot split
 
 const queryClient = new QueryClient();
 
@@ -46,16 +51,15 @@ function LegacyNavigation() {
 }
 
 const App = () => {
-  const english = /^\/en(?:\/|$)/.test(window.location.pathname);
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <Toaster />
         <Sonner />
 
-        <BrowserRouter basename={english ? "/en" : "/"}>
+        <BrowserRouter>
           <SmoothScrollProvider>
-          <SiteMetadata lang={english ? "en" : "el"} />
+          <Hreflang />
           <LegacyNavigation />
 
           {/* Keep route suspense minimal */}
@@ -77,8 +81,6 @@ const App = () => {
               <Route path="/booking" element={<Booking />} />
               <Route path="/gallery" element={<Gallery />} />
               <Route path="/services" element={<Services />} />
-              <Route path="/contact" element={<ContactPage />} />
-              {servicePages.map(({ path }) => <Route key={path} path={path} element={<ServiceLanding path={path} />} />)}
               {/* <Route path="/services-cool" element={<CoolServices />} /> */}
               {/* <Route path="/services" element={<ServicesNew />} /> */}
 
@@ -94,7 +96,7 @@ const App = () => {
 
             </Routes>
           </Suspense>
-          <AnalyticsConsent />
+          <SpeedInsights />
           </SmoothScrollProvider>
         </BrowserRouter>
       </TooltipProvider>

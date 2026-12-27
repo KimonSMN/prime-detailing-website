@@ -2,13 +2,10 @@
 import { Link, NavLink } from "react-router-dom";
 import { Menu, X } from "lucide-react";
 import { useState } from "react";
-import { useTranslation } from "react-i18next";
 import { LanguageSwitcher } from "@/components/ui/language-switcher";
 
 const TopNavbar = () => {
   const [open, setOpen] = useState(false);
-  const { i18n } = useTranslation();
-  const greek = i18n.resolvedLanguage === "el";
 
   return (
     <header className="sticky top-0 z-50 bg-background border-b border-border">
@@ -45,7 +42,7 @@ const TopNavbar = () => {
                 }`
               }
             >
-              {greek ? "Αρχική" : "Home"}
+              Home
             </NavLink>
 
             <NavLink
@@ -58,7 +55,7 @@ const TopNavbar = () => {
                 }`
               }
             >
-              {greek ? "Υπηρεσίες" : "Services"}
+              Services
             </NavLink>
 
             <NavLink
@@ -71,7 +68,7 @@ const TopNavbar = () => {
                 }`
               }
             >
-              {greek ? "Συλλογή" : "Gallery"}
+              Gallery
             </NavLink>
 
             {/* Language selector (desktop) */}
@@ -91,7 +88,7 @@ const TopNavbar = () => {
                 transition
               "
             >
-              {greek ? "Κλείστε ραντεβού" : "Book an Appointment"}
+              Book an Appointment
             </Link>
           </nav>
 
@@ -99,7 +96,7 @@ const TopNavbar = () => {
           <button
             className="md:hidden p-2 rounded-md hover:bg-accent"
             onClick={() => setOpen(!open)}
-            aria-label={greek ? "Μενού" : "Menu"}
+            aria-label="Menu"
             aria-expanded={open}
           >
             {open ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
@@ -128,7 +125,7 @@ const TopNavbar = () => {
                 }`
               }
             >
-              {greek ? "Αρχική" : "Home"}
+              Home
             </NavLink>
 
             <NavLink
@@ -142,7 +139,7 @@ const TopNavbar = () => {
                 }`
               }
             >
-              {greek ? "Υπηρεσίες" : "Services"}
+              Services
             </NavLink>
 
             <NavLink
@@ -156,7 +153,7 @@ const TopNavbar = () => {
                 }`
               }
             >
-              {greek ? "Συλλογή" : "Gallery"}
+              Gallery
             </NavLink>
 
             <NavLink
@@ -178,7 +175,7 @@ const TopNavbar = () => {
                 `
               }
             >
-              {greek ? "Κλείστε ραντεβού" : "Book an Appointment"}
+              Book an Appointment
             </NavLink>
           </nav>
         </div>

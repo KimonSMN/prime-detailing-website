@@ -6,13 +6,12 @@
   "scripts": {
     "prebuild": "node scripts/build-testing-admin-api.mjs && node scripts/build-booking-api.mjs",
     "build": "vite build",
-    "postbuild": "TSX_TSCONFIG_PATH=tsconfig.app.json node --import tsx scripts/prerender-seo.tsx",
+    "postbuild": "node generate-sitemap.js",
     "dev": "vite",
     "dev:testing": "vite --mode testing-preview --host localhost",
     "preview": "vite preview",
     "lint": "eslint .",
-    "test:workspace": "node --import tsx --test tests/*.test.ts",
-    "test:seo": "node scripts/verify-seo.mjs"
+    "test:workspace": "node --import tsx --test tests/*.test.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.1",
@@ -47,6 +46,7 @@
     "@radix-ui/react-tooltip": "^1.2.7",
     "@supabase/supabase-js": "^2.101.1",
     "@tanstack/react-query": "^5.83.0",
+    "@vercel/speed-insights": "^2.0.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
@@ -57,6 +57,7 @@
     "embla-carousel-autoplay": "^8.6.0",
     "embla-carousel-react": "^8.6.0",
     "i18next": "^25.5.2",
+    "i18next-browser-languagedetector": "^8.2.0",
     "input-otp": "^1.4.2",
     "lenis": "^1.3.30",
     "lucide-react": "^0.462.0",
@@ -94,6 +95,7 @@
     "lovable-tagger": "^1.1.9",
     "postcss": "^8.5.6",
     "sharp": "^0.34.5",
+    "sitemap": "^8.0.0",
     "tailwindcss": "^3.4.17",
     "tsx": "^4.21.0",
     "typescript": "^5.8.3",

@@ -46,7 +46,7 @@ const Hero = ({
             width={1600}
             height={900}
             loading="eager"
-            {...{ fetchpriority: "high" }}
+            fetchPriority="high"
             decoding="async"
           />
         </picture>
@@ -72,7 +72,7 @@ const Hero = ({
       >
         <div className="text-center md:text-left max-w-xl sm:max-w-2xl">
           <p className="text-sm sm:text-base md:text-lg text-zinc-200/90 font-light tracking-wide mb-3 ml-1">
-            {t("hero.location", "Detailing in Cholargos")}
+            Detailing in Cholargos
           </p>
 
           <h1
@@ -83,9 +83,9 @@ const Hero = ({
               mb-8 sm:mb-10
             "
           >
-            {t("hero.headingLocal", "Car detailing")}
+            Perfection in
             <br />
-            <span className="text-secondary">{t("hero.headingLocation", "in Cholargos")}</span>
+            <span className="text-secondary">Every Detail</span>
           </h1>
 
           <div
@@ -241,6 +241,13 @@ const Hero = ({
           <div className="w-1 h-3 rounded-full mt-2 animate-pulse bg-secondary"></div>
         </div>
       </div>
+
+      <noscript>
+        <div className="sr-only">
+          Prime Detailing — Kleious 39 &amp; Aetideon 46, Cholargos 15561 —
+          (+30) 693 994 9788
+        </div>
+      </noscript>
 
       {showChristmasOffer && (
         <div

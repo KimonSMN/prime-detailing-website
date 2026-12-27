@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import Footer from "@/components/Footer";
-import { PageIntro, ServiceLinks } from "@/seo/PublicContent";
+import { supabase } from "@/integrations/supabase/client";
 import ComparisonTable from "@/components/ComparisonTable";
 import MobileSwipeComparison from "@/components/MobileSwipeComparison";
 
@@ -23,7 +23,6 @@ const Services = () => {
   useEffect(() => {
     const fetchServices = async () => {
       try {
-        const { supabase } = await import("@/integrations/supabase/client");
         const { data, error } = await supabase
           .from("service")
           .select("*")
@@ -138,9 +137,7 @@ const Services = () => {
   };
 
   return (
-    <main className="min-h-screen flex flex-col">
-      <PageIntro path="/services" />
-      <ServiceLinks />
+    <section className="min-h-screen flex flex-col">
       <div className="flex-grow py-20 px-4">
         <div className="max-w-6xl mx-auto w-full">
 
@@ -284,7 +281,7 @@ const Services = () => {
       </div>
 
       <Footer />
-    </main>
+    </section>
   );
 };
 

@@ -1,10 +1,13 @@
 // src/pages/Index.tsx
 import React, { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Seo } from "@/components/SEO";
+import { Hreflang } from "@/components/Hreflang";
+import { buildCanonical, localeFor, BASE_URL } from "@/lib/seo";
 
-import { ServiceLinks } from "@/seo/PublicContent";
 import Hero from "@/components/Hero";
 import Footer from "@/components/Footer";
-
+import BeforeAfterStrip from "@/components/BeforeAfterStrip";
 import { isChristmasOfferAvailable } from "@/lib/christmasOffer";
 
 type Importer<T> = () => Promise<{ default: React.ComponentType<T> }>;
@@ -55,10 +58,78 @@ function ImportWhenVisible<TProps extends object>({
 }
 
 const Index = () => {
+  const { t, i18n } = useTranslation();
+  const canonical = buildCanonical();
+  const locale = localeFor(i18n.resolvedLanguage);
+
+  const businessJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "AutomotiveBusiness",
+    "@id": `${BASE_URL}#business`,
+    name: "Prime Detailing Cholargos",
+    url: BASE_URL,
+    image: `${BASE_URL}/og-default.webp`,
+    logo: `${BASE_URL}/favicon.ico`,
+    email: "kimonsmirlianos@gmail.com",
+    telephone: "+30 693 994 9788",
+    address: {
+      "@type": "PostalAddress",
+      streetAddress: "Κλειούς 39 & Αετιδέων 46",
+      addressLocality: "Χολαργός",
+      addressRegion: "Αττική",
+      postalCode: "15561",
+      addressCountry: "GR",
+    },
+    geo: {
+      "@type": "GeoCoordinates",
+      latitude: 37.999296,
+      longitude: 23.7968089,
+    },
+    areaServed: ["Χολαργός", "Αθήνα"],
+    priceRange: "€€",
+    sameAs: ["https://www.instagram.com/primedetailing.ath/"],
+    openingHoursSpecification: [
+      {
+        "@type": "OpeningHoursSpecification",
+        dayOfWeek: [
+          "Monday",
+          "Tuesday",
+          "Wednesday",
+          "Thursday",
+          "Friday",
+          "Saturday",
+        ],
+        opens: "08:00",
+        closes: "16:00",
+      },
+    ],
+  };
+
   return (
-    <main className="min-h-screen bg-background relative">
+    <div className="min-h-screen bg-background relative">
+      <Seo
+        title={t("seo.home.title")}
+        description={t("seo.home.description")}
+        siteName={t("seo.siteName")}
+        canonical={canonical}
+        locale={locale}
+        image={`${BASE_URL}/og-default.webp`}
+        jsonLd={businessJsonLd}
+        links={[
+          {
+            rel: "preload",
+            as: "image",
+            href: "/hero/hero-720.avif",
+            imagesrcset:
+              "/hero/hero-720.avif 720w, /hero/hero-1080.avif 1080w, /hero/hero-1600.avif 1600w",
+            imagesizes: "100vw",
+          },
+        ]}
+      />
+
+      <Hreflang />
+
       <Hero showChristmasOffer={isChristmasOfferAvailable()} />
-      <ServiceLinks />
 
       {/* Reviews carousel */}
       <ImportWhenVisible
@@ -83,7 +154,7 @@ const Index = () => {
 
       {/* Projects strip */}
       <ImportWhenVisible
-        importer={() => import("@/components/BeforeAfterStrip")}
+        importer={async () => ({ default: BeforeAfterStrip })}
         props={{
           heading: "Projects",
           galleryUrl: "/gallery",
@@ -99,7 +170,7 @@ const Index = () => {
       />
 
       <Footer />
-    </main>
+    </div>
   );
 };
 

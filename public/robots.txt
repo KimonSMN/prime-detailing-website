@@ -1,5 +1,7 @@
 User-agent: *
 Allow: /
-Disallow: /api/
+
+Disallow: /admin
+Disallow: /404
 
 Sitemap: https://prime-detailing-cholargos.com/sitemap.xml

@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { ExternalLink } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState, useEffect } from "react";
 
 type Props = {
   /** Paste the iframe src from Google Maps “Embed a map” (NOT the whole iframe). */
@@ -11,14 +11,30 @@ type Props = {
 
 const GoogleReviewsEmbed = ({ embedSrc, reviewsLink }: Props) => {
   const { t } = useTranslation();
+  const ref = useRef<HTMLDivElement | null>(null);
   const [visible, setVisible] = useState(false);
 
+  useEffect(() => {
+    if (!ref.current) return;
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setVisible(true);
+          io.disconnect(); // load only once
+        }
+      },
+      { rootMargin: "200px" },
+    );
+    io.observe(ref.current);
+    return () => io.disconnect();
+  }, []);
 
   return (
     <section
       id="google-reviews"
       className="px-4 py-14 md:py-20 bg-muted/20"
       aria-label={t("reviews.aria", "Google reviews")}
+      ref={ref}
     >
       <div className="max-w-6xl mx-auto">
         {/* Responsive 16:9 wrapper */}
@@ -30,14 +46,12 @@ const GoogleReviewsEmbed = ({ embedSrc, reviewsLink }: Props) => {
               src={embedSrc}
               className="absolute inset-0 h-full w-full"
               loading="lazy"
-              referrerPolicy="no-referrer"
+              referrerPolicy="no-referrer-when-downgrade"
               allowFullScreen
             />
           ) : (
             <div className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">
-              <button type="button" className="rounded-lg border border-border px-4 py-2" onClick={() => setVisible(true)}>
-                {t("reviews.loadMap", "Load Google Maps")}
-              </button>
+              {t("reviews.loading", "Loading map…")}
             </div>
           )}
         </div>

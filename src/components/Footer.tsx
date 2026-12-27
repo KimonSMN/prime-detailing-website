@@ -1,10 +1,9 @@
-import { Link } from "react-router-dom";
-import { business } from "@/seo/pages";
 import { Phone, MapPin } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 const Footer = () => {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
+  const year = new Date().getFullYear();
 
   return (
     <footer className="bg-background border-t border-border">
@@ -13,7 +12,7 @@ const Footer = () => {
           {/* Mobile: column, Desktop: row */}
           <div className="flex flex-col sm:flex-row items-center gap-3 sm:gap-4 py-5 text-md sm:whitespace-nowrap">
             <a
-              href={"tel:" + business.phone}
+              href="tel:+306939949788"
               className="inline-flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors"
               aria-label={t("footer.phoneAria")}
             >
@@ -22,13 +21,13 @@ const Footer = () => {
             </a>
 
             <a
-              href={business.maps}
+              href="https://maps.app.goo.gl/spdExjQ9h5NxUgze8"
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors"
             >
               <MapPin className="w-4 h-4 text-secondary" />
-              {business.address[i18n.resolvedLanguage === "en" ? "en" : "el"]}
+              {t("footer.address")}
             </a>
 
             <a
@@ -48,7 +47,6 @@ const Footer = () => {
               </svg>
               primedetailing.ath
             </a>
-            <Link to="/contact" className="text-muted-foreground hover:text-foreground">{i18n.resolvedLanguage === "en" ? "Contact" : "Επικοινωνία"}</Link>
           </div>
         </div>
       </div>

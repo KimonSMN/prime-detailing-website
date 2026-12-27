@@ -62,18 +62,16 @@ function replace<T extends Category>(list: T[], value: T) {
 function EditorSection({
   title,
   description,
-  initialOpen,
   icon: Icon,
   children,
 }: {
   title: string;
   description: string;
-  initialOpen?: boolean;
   icon: typeof Settings2;
   children: ReactNode;
 }) {
   return (
-    <details open={initialOpen} className="group rounded-xl border border-neutral-700 bg-[#1b1b1b]">
+    <details className="group rounded-xl border border-neutral-700 bg-[#1b1b1b]">
       <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-xl px-5 py-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white [&::-webkit-details-marker]:hidden">
         <span className="flex items-center gap-3">
           <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-[#393939] bg-[#262626] text-neutral-300">
@@ -189,7 +187,6 @@ function Editor({
           icon={Settings2}
           title="Overview"
           description="Service names, descriptions and visibility."
-          initialOpen
         >
           <div className={grid}>
             <Field label="Name">
@@ -246,7 +243,6 @@ function Editor({
               icon={Tags}
               title="Pricing & booking"
               description="Set vehicle prices, booking availability and working time."
-              initialOpen
             >
               <div className={grid}>
                 <Field label="Category">

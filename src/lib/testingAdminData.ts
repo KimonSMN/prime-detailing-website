@@ -64,6 +64,7 @@ export type AdminClient = {
 };
 export type AdminBooking = {
   studioServiceId?: string;
+  adminCustomTime?: boolean;
   vehicleSize?: string;
   id: string;
   clientId: string;

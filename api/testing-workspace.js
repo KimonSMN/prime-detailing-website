@@ -400,6 +400,7 @@ async function readWorkspace(db) {
       clientId: b.customer_id ?? "",
       clientName: extra.clientName ?? void 0,
       studioServiceId: extra.studioServiceId,
+      adminCustomTime: extra.adminCustomTime,
       vehicleSize: extra.vehicleSize,
       serviceId: service?.id,
       service: (service && metadata.get("catalog:" + service.id)?.name) ?? service?.name ?? extra.service ?? "Custom service",
@@ -532,6 +533,7 @@ var coatingLongevitySchema = z.object({
 }).refine((v) => v.longevityMaxMonths === null || v.longevityMinMonths !== null && v.longevityMaxMonths >= v.longevityMinMonths);
 var bookingSchema = z.object({
   studioServiceId: z.string().optional(),
+  adminCustomTime: z.boolean().optional(),
   vehicleSize: z.string().optional(),
   id: z.string().min(1),
   clientId: z.string(),
@@ -625,7 +627,7 @@ async function normalizeChanges(raw, db) {
     v.notes = cleanImportedTechnicianNotes(v.notes);
     const preferredAt = zonedTimeToUtc3(v.date + "T" + v.time + ":00", studioZone);
     if (Number.isNaN(preferredAt.getTime()) || formatInTimeZone2(preferredAt, studioZone, "yyyy-MM-dd HH:mm") !== v.date + " " + v.time) throw new Error("Invalid appointment date");
-    if (v.studioServiceId && v.status !== "Completed" && (formatInTimeZone2(preferredAt, studioZone, "i") === "7" || !getBookingStartTimes(v.date).includes(v.time))) {
+    if (v.studioServiceId && v.status !== "Completed" && (formatInTimeZone2(preferredAt, studioZone, "i") === "7" || !v.adminCustomTime && !getBookingStartTimes(v.date).includes(v.time))) {
       throw new Error("Invalid studio appointment time");
     }
     const service = v.studioServiceId ? void 0 : serviceRows.find((s) => s.id === v.serviceId) ?? serviceRows.find((s) => s.name === v.service);
@@ -651,7 +653,7 @@ async function normalizeChanges(raw, db) {
       ...window,
       capacity: v.studioServiceId ? 1 : window.capacity,
       durationMinutes: Math.max(1, window.durationMinutes),
-      allowOverlap: !v.studioServiceId,
+      allowOverlap: !v.studioServiceId || !!v.adminCustomTime,
       addonDetails: details,
       linkedAddonDetails: linked,
       servicePrice: Math.max(0, v.price - details.reduce((sum, a) => sum + a.price, 0))

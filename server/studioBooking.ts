@@ -100,11 +100,11 @@ export async function studioTimes(db: Db, date: string, minutes: number, manual 
 }
 
 // Fetch occupied intervals once for the whole grid. Submission checks the chosen slot again.
-export async function studioMonth(db: Db, month: string, minutes: number | null) {
+export async function studioMonth(db: Db, month: string, minutes: number | null, manual = false) {
   const start = parseISO(month + "-01");
   if (!/^\d{4}-\d{2}$/.test(month) || !isValid(start)) throw new Error("Invalid month");
   const dates = eachDayOfInterval({ start, end: endOfMonth(start) }).map((day) => format(day, "yyyy-MM-dd"));
-  const days = dates.map((date) => ({ date, slots: studioWindows(date, minutes ?? 1, false) }));
+  const days = dates.map((date) => ({ date, slots: studioWindows(date, minutes ?? 1, manual) }));
   const last = days.flatMap((day) => day.slots).at(-1);
   const available = last ? await loadCalendar(db, last.occupiedUntil) : () => false;
   return Object.fromEntries(

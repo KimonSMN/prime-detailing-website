@@ -14,6 +14,7 @@ import {
 import { studioWindows, fitsCalendar, studioMonth } from "../server/studioBooking";
 import { serverSupabase } from "../server/testingWorkspaceAuth";
 import booking from "../server/entries/testing-booking";
+import adminAvailability from "../server/entries/testing-admin-availability";
 
 test("four bilingual categories, all services and standalone surface enquiries", () => {
   assert.equal(catalog.categories.length, 4);
@@ -217,6 +218,29 @@ test("testing API enforces revision, catalogue prices, quotation routing and pen
   assert.equal(preferred["2090-01-08"].status, "closed");
   assert.equal(preferred["2090-01-09"].status, "full");
   assert.deepEqual(preferred["2090-01-09"].times, []);
+  let adminStatus = 0;
+  let adminCalendar: { days?: typeof month } = {};
+  await adminAvailability(
+    {
+      headers: { authorization: "Bearer demo" },
+      method: "GET",
+      query: { month: "2090-01", durationMinutes: "180" },
+    } as Parameters<typeof adminAvailability>[0],
+    {
+      setHeader() {},
+      status(code: number) {
+        adminStatus = code;
+        return this;
+      },
+      json(value: typeof adminCalendar) {
+        adminCalendar = value;
+      },
+    } as unknown as Parameters<typeof adminAvailability>[1],
+  );
+  assert.equal(adminStatus, 200);
+  assert.equal(adminCalendar.days?.["2090-01-09"].status, "full");
+  assert.equal(adminCalendar.days?.["2090-01-08"].status, "closed");
+  assert.ok(adminCalendar.days?.["2090-01-11"].times.length);
   const past = await studioMonth(serverSupabase(), "2000-01", null);
   assert.equal(past["2000-01-03"].status, "closed");
   blocks = [];

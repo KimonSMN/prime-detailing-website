@@ -75,6 +75,21 @@ var bookingStartTimes = [
 function getBookingStartTimes(_date, _maintenance = false) {
   return bookingStartTimes;
 }
+function fitsBookingDay(time, durationMinutes) {
+  const match = /^(\d{2}):(\d{2})$/.exec(time);
+  if (!match || !Number.isFinite(durationMinutes) || durationMinutes < 0) return false;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hours > 23 || minutes > 59) return false;
+  const start = hours * 60 + minutes;
+  const open = 8 * 60;
+  const quietStart = 15 * 60;
+  const quietEnd = 17 * 60;
+  const close = 20 * 60;
+  if (start < open || start >= close || start >= quietStart && start < quietEnd) return false;
+  const remaining = start < quietStart ? quietStart - start + close - quietEnd : close - start;
+  return durationMinutes <= remaining;
+}
 
 // src/lib/bookingSchedule.ts
 import { formatInTimeZone, zonedTimeToUtc } from "date-fns-tz";
@@ -199,7 +214,7 @@ function selection(catalog, serviceId, addonIds) {
   const service = catalog.services.find((s) => s.id === serviceId);
   if (!service) throw new Error("Invalid service");
   const allowed = allowedAddons(catalog, service);
-  const addons = [...new Set(addonIds)].map((id) => allowed.find((a) => a.id === id));
+  const addons = [...new Set(addonIds)].map((id2) => allowed.find((a) => a.id === id2));
   if (addons.some((a) => !a)) throw new Error("Invalid add-on");
   return { service, addons: addons.filter((a) => !!a) };
 }
@@ -229,9 +244,9 @@ import { formatInTimeZone as formatInTimeZone2 } from "date-fns-tz";
 function customBookingMinutes(label) {
   const match = /^\s*(\d+(?:[.,]\d+)?)\s*(h|hr|hrs|hours?|m|mins?|minutes?|d|days?)?\s*$/i.exec(label);
   if (!match) return void 0;
-  const amount = Number(match[1].replace(",", "."));
+  const amount2 = Number(match[1].replace(",", "."));
   const unit = (match[2] ?? "h").toLowerCase();
-  const minutes = Math.round(amount * (unit.startsWith("d") ? 480 : unit.startsWith("m") ? 1 : 60));
+  const minutes = Math.round(amount2 * (unit.startsWith("d") ? 480 : unit.startsWith("m") ? 1 : 60));
   return Number.isSafeInteger(minutes) && minutes > 0 && minutes <= 1e5 ? minutes : void 0;
 }
 
@@ -327,6 +342,131 @@ async function readBookedWindows(db, before) {
   });
 }
 
+// server/studioBooking.ts
+import { z as z3 } from "zod";
+import { formatInTimeZone as formatInTimeZone3 } from "date-fns-tz";
+import { parseISO as parseISO3, isValid, eachDayOfInterval, endOfMonth, format as format2 } from "date-fns";
+
+// src/lib/studioCatalog.ts
+import { z as z2 } from "zod";
+var id = z2.string().regex(/^[a-z0-9-]{1,100}$/);
+var amount = z2.number().finite().min(0).max(9999999).multipleOf(0.01);
+var range = z2.string().regex(/^(?:\d+(?:[.–-]\d+)?\+?)?$/);
+var categorySchema = z2.object({
+  id,
+  name: z2.string().trim().min(1).max(200),
+  nameEl: z2.string().trim().min(1).max(200),
+  description: z2.string().trim().min(1).max(4e3),
+  descriptionEl: z2.string().trim().min(1).max(4e3),
+  image: z2.string().max(2048).regex(/^(?:full|paint|hero|ceramic|wash|https:\/\/[^\s]+|\/(?!\/)[^\s]+)$/),
+  active: z2.boolean(),
+  featured: z2.boolean(),
+  order: z2.number().int()
+});
+var itemSchema = categorySchema.extend({
+  category: id,
+  surface: z2.boolean().default(false),
+  archived: z2.boolean().optional(),
+  price: amount.nullable(),
+  sizes: z2.array(amount).length(3).nullable(),
+  labour: range,
+  days: range,
+  years: range,
+  minutes: z2.number().int().min(0).max(1e5).nullable(),
+  mode: z2.enum(["quote", "appointment", "consultation", "upgrade"]),
+  included: z2.string().max(8e3),
+  includedEl: z2.string().max(8e3),
+  upgrades: z2.array(id).max(100),
+  group: z2.union([id, z2.literal("")]),
+  covers: z2.array(id).max(100)
+});
+var studioSchema = z2.object({
+  categories: z2.array(categorySchema).max(50),
+  items: z2.array(itemSchema).max(500)
+}).superRefine(({ categories, items }, ctx) => {
+  const fail = (message) => ctx.addIssue({ code: "custom", message });
+  for (const list of [categories, items]) {
+    if (new Set(list.map((x) => x.id)).size !== list.length) fail("Duplicate identifier");
+  }
+  for (const item of items) {
+    if (!categories.some((c) => c.id === item.category)) fail("Unknown category");
+    if (item.mode === "upgrade" && !item.group) fail("Upgrade-only items need a group");
+    if (new Set(item.upgrades).size !== item.upgrades.length) fail("Duplicate upgrade");
+    if (item.mode === "appointment" && (!item.minutes || item.minutes > 600 || !item.sizes && item.price == null || item.days))
+      fail("Appointment services need pricing, 1\u2013600 scheduled minutes and no multi-day range");
+    for (const upgrade of item.upgrades) {
+      const target = items.find((t) => t.id === upgrade);
+      if (!target || target.id === item.id || !target.group || conflicts(item, target))
+        fail("Invalid or already included upgrade for " + item.name);
+    }
+  }
+});
+var sizes = ["small", "medium", "large"];
+function conflicts(a, b) {
+  return a.id === b.id || !!a.group && a.group === b.group || a.covers.includes(b.group) || b.covers.includes(a.group);
+}
+
+// server/studioBooking.ts
+var requestSchema = publicRequest.omit({ date: true, time: true }).extend({
+  size: z3.enum(sizes).optional(),
+  revision: z3.string().min(1),
+  action: z3.enum(["quote", "book"]),
+  date: publicRequest.shape.date.optional(),
+  time: publicRequest.shape.time.optional()
+});
+var decisionSchema = z3.object({
+  requestId: publicRequest.shape.requestId,
+  action: z3.enum(["schedule", "close"]),
+  date: publicRequest.shape.date.optional(),
+  time: publicRequest.shape.time.optional(),
+  minutes: z3.number().int().positive().max(1e5).optional(),
+  price: z3.number().finite().min(0).max(9999999).multipleOf(0.01).optional()
+});
+function studioWindows(date, minutes, manual) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !isValid(parseISO3(date)) || !Number.isInteger(minutes) || minutes <= 0)
+    throw new Error("Invalid appointment");
+  return getBookingStartTimes(date).filter((time) => validStart(date, time, false) && (manual || fitsBookingDay(time, minutes))).map((time) => ({ time, ...appointmentWindow(date, time, 0, [], minutes), capacity: 1 }));
+}
+function fitsCalendar(slot, bookings, blocks) {
+  const overlaps = (b) => b.start < Date.parse(slot.occupiedUntil) && b.end > Date.parse(slot.preferredAt);
+  return !blocks.some(overlaps) && bookings.filter(overlaps).length < slot.capacity;
+}
+async function loadCalendar(db, before) {
+  const [bookings, blocks] = await Promise.all([
+    readBookedWindows(db, before),
+    db.from("admin_block").select("start_at,minutes").lt("start_at", before)
+  ]);
+  if (blocks.error) throw blocks.error;
+  const holds = blocks.data.map((b) => ({
+    start: Date.parse(b.start_at),
+    end: Date.parse(b.start_at) + b.minutes * 6e4
+  }));
+  return (slot) => fitsCalendar(slot, bookings, holds);
+}
+function displaySlot(slot) {
+  return { ...slot, until: formatInTimeZone3(slot.occupiedUntil, "Europe/Athens", "yyyy-MM-dd HH:mm") };
+}
+async function studioMonth(db, month, minutes, manual = false) {
+  const start = parseISO3(month + "-01");
+  if (!/^\d{4}-\d{2}$/.test(month) || !isValid(start)) throw new Error("Invalid month");
+  const dates = eachDayOfInterval({ start, end: endOfMonth(start) }).map((day) => format2(day, "yyyy-MM-dd"));
+  const days = dates.map((date) => ({ date, slots: studioWindows(date, minutes ?? 1, manual) }));
+  const last = days.flatMap((day) => day.slots).at(-1);
+  const available = last ? await loadCalendar(db, last.occupiedUntil) : () => false;
+  return Object.fromEntries(
+    days.map(({ date, slots }) => {
+      const times = slots.filter(available).map((slot) => ({ time: slot.time, until: displaySlot(slot).until }));
+      return [
+        date,
+        {
+          status: !slots.length ? "closed" : !times.length ? "full" : times.length < slots.length ? "limited" : "open",
+          times
+        }
+      ];
+    })
+  );
+}
+
 // server/entries/testing-admin-availability.ts
 async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
@@ -334,6 +474,13 @@ async function handler(req, res) {
   try {
     const identity = await workspaceIdentity(req);
     if (identity?.role !== "admin") return res.status(403).json({ error: "Admin access required." });
+    if (typeof req.query.month === "string") {
+      const raw = req.query.durationMinutes;
+      if (typeof raw !== "string" || !/^\d+$/.test(raw) || Number(raw) < 1 || Number(raw) > 1e5)
+        return res.status(400).json({ error: "Invalid duration." });
+      const days = await studioMonth(serverSupabase(), req.query.month, Number(raw), true);
+      return res.status(200).json({ days });
+    }
     const date = String(req.query.date ?? "");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: "Invalid date." });
     const db = serverSupabase();
@@ -343,20 +490,33 @@ async function handler(req, res) {
       return res.status(400).json({ error: "Invalid duration." });
     const minutes = rawMinutes === void 0 ? void 0 : Number(rawMinutes);
     const customService = { name: "Custom service", duration_min: 0 };
-    const { service, addons } = custom ? { service: customService, addons: [] } : selection(await publicCatalog(db, true), String(req.query.serviceId ?? ""), String(req.query.addonIds ?? "").split(",").filter(Boolean));
+    const { service, addons } = custom ? { service: customService, addons: [] } : selection(
+      await publicCatalog(db, true),
+      String(req.query.serviceId ?? ""),
+      String(req.query.addonIds ?? "").split(",").filter(Boolean)
+    );
     const maintenance = ["Exterior Maintenance Wash", "Complete Maintenance Detail"].includes(service.name);
     const times = getBookingStartTimes(date, maintenance);
-    const candidates = times.map((time) => ({ time, window: !checkStart(date, time, service) ? null : minutes !== void 0 ? appointmentWindow(date, time, 0, [], minutes) : bookingWindow(date, time, service, addons) }));
+    const candidates = times.map((time) => ({
+      time,
+      window: !checkStart(date, time, service) ? null : minutes !== void 0 ? appointmentWindow(date, time, 0, [], minutes) : bookingWindow(date, time, service, addons)
+    }));
     const ends = candidates.flatMap((c) => c.window ? [Date.parse(c.window.occupiedUntil)] : []);
     const bookedWindows = ends.length ? await readBookedWindows(db, new Date(Math.max(...ends) + 1).toISOString()) : [];
-    const slots = await Promise.all(candidates.map(async ({ time, window }) => {
-      if (!window) return { time, status: "unavailable", booked: false };
-      if (isBookedDuring(window.preferredAt, window.occupiedUntil, bookedWindows))
-        return { time, status: "booked", booked: true };
-      const { error } = await db.rpc("testing_workspace_assert_slot", { p_at: window.preferredAt, p_minutes: Math.max(1, window.durationMinutes), p_capacity: window.capacity });
-      if (error && !/no longer available|studio block/.test(error.message)) throw error;
-      return { time, status: error ? "unavailable" : "available", booked: false };
-    }));
+    const slots = await Promise.all(
+      candidates.map(async ({ time, window }) => {
+        if (!window) return { time, status: "unavailable", booked: false };
+        if (isBookedDuring(window.preferredAt, window.occupiedUntil, bookedWindows))
+          return { time, status: "booked", booked: true };
+        const { error } = await db.rpc("testing_workspace_assert_slot", {
+          p_at: window.preferredAt,
+          p_minutes: Math.max(1, window.durationMinutes),
+          p_capacity: window.capacity
+        });
+        if (error && !/no longer available|studio block/.test(error.message)) throw error;
+        return { time, status: error ? "unavailable" : "available", booked: false };
+      })
+    );
     return res.status(200).json({ slots, times: slots.filter((s) => s.status === "available").map((s) => s.time) });
   } catch {
     return res.status(400).json({ error: "Could not check availability." });

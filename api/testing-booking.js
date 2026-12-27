@@ -485,11 +485,11 @@ async function studioTimes(db, date, minutes, manual = false) {
   const available = await loadCalendar(db, slots[slots.length - 1].occupiedUntil);
   return slots.filter(available).map(displaySlot);
 }
-async function studioMonth(db, month, minutes) {
+async function studioMonth(db, month, minutes, manual = false) {
   const start = parseISO3(month + "-01");
   if (!/^\d{4}-\d{2}$/.test(month) || !isValid(start)) throw new Error("Invalid month");
   const dates = eachDayOfInterval({ start, end: endOfMonth(start) }).map((day) => format2(day, "yyyy-MM-dd"));
-  const days = dates.map((date) => ({ date, slots: studioWindows(date, minutes ?? 1, false) }));
+  const days = dates.map((date) => ({ date, slots: studioWindows(date, minutes ?? 1, manual) }));
   const last = days.flatMap((day) => day.slots).at(-1);
   const available = last ? await loadCalendar(db, last.occupiedUntil) : () => false;
   return Object.fromEntries(

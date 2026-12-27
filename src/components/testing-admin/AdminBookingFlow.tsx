@@ -32,8 +32,8 @@ const actionButton =
   "inline-flex min-h-12 items-center justify-center gap-2 border px-5 text-sm uppercase disabled:opacity-40";
 const prompts = [
   "Choose a service or specify custom parameters",
-  "When should we expect you?",
   "Any finishing touches?",
+  "When should we expect you?",
   "Client information",
 ];
 const timeLabel = (time: string) => {
@@ -76,6 +76,7 @@ export function AdminBookingFlow({
   const [customAddon, setCustomAddon] = useState(false);
   const [addonName, setAddonName] = useState("");
   const [addonPrice, setAddonPrice] = useState("");
+  const [addonHours, setAddonHours] = useState("");
   const [quotePrices, setQuotePrices] = useState<Record<string, string>>({});
   const [details, setDetails] = useState({
     first: "",
@@ -158,29 +159,34 @@ export function AdminBookingFlow({
   useEffect(() => {
     setPaidPrice(null);
   }, [calculatedPrice]);
-  const validExtras = extras.every(
-    (c) =>
-      !addons.includes(c.id) ||
-      !c.quote ||
-      (quotePrices[c.id] !== undefined && quotePrices[c.id] !== "" && Number(quotePrices[c.id]) >= 0),
-  );
+  const customAddonMinutes = addons.includes("custom") ? Math.round(Number(addonHours) * 60) : 0;
+  const validExtras =
+    Number.isFinite(customAddonMinutes) &&
+    customAddonMinutes >= 0 &&
+    extras.every(
+      (c) =>
+        !addons.includes(c.id) ||
+        !c.quote ||
+        (quotePrices[c.id] !== undefined && quotePrices[c.id] !== "" && Number(quotePrices[c.id]) >= 0),
+    );
   const days = eachDayOfInterval({ start: startOfMonth(month), end: endOfMonth(month) });
-  const defaultMinutes = bookingWorkMinutes(
-    date,
-    custom
-      ? (customMinutes ?? 0)
-      : (selected?.durationMinutes ?? (studioItem ? 0 : durationLabelMinutes(selected?.duration || "2 hours"))),
-    extras
-      .filter((a) => addons.includes(a.id))
-      .map((a) => ({
-        duration_min: a.durationMinutes ?? (!studioItem && a.duration ? durationLabelMinutes(a.duration) : 0),
-      })),
-  );
+  const defaultMinutes =
+    bookingWorkMinutes(
+      date,
+      custom
+        ? (customMinutes ?? 0)
+        : (selected?.durationMinutes ?? (studioItem ? 0 : durationLabelMinutes(selected?.duration || "2 hours"))),
+      extras
+        .filter((a) => addons.includes(a.id))
+        .map((a) => ({
+          duration_min: a.durationMinutes ?? (!studioItem && a.duration ? durationLabelMinutes(a.duration) : 0),
+        })),
+    ) + customAddonMinutes;
   const monthKey = format(month, "yyyy-MM");
   const checkMinutes = overrideMinutes ?? defaultMinutes;
   const availability = useQuery({
     queryKey: ["admin-booking-month", monthKey, checkMinutes],
-    enabled: connected && step >= 1 && !historical && validHours && checkMinutes > 0,
+    enabled: connected && step >= 2 && !historical && validHours && checkMinutes > 0,
     queryFn: () => adminMonthAvailability(monthKey, checkMinutes),
     staleTime: 15_000,
   });
@@ -299,7 +305,8 @@ export function AdminBookingFlow({
           ? customDuration
           : selected!.duration,
       estimatedMinutes:
-        overrideMinutes ?? (studioItem && defaultMinutes ? defaultMinutes : custom ? customMinutes : undefined),
+        overrideMinutes ??
+        ((studioItem || customAddonMinutes || custom) && defaultMinutes ? defaultMinutes : undefined),
       status: historical ? "Completed" : "Confirmed",
       receipt: false,
       tip: historical ? Number(tip || 0) : undefined,
@@ -414,6 +421,102 @@ export function AdminBookingFlow({
         </div>
       )}
       {step === 1 && (
+        <div className="mt-5 space-y-2">
+          {extras.length === 0 && <p className="text-sm text-[#aaa]">No optional upgrades for this service.</p>}
+          {extras.map((addon) => {
+            const option = studioExtras.find((item) => item.id === addon.id);
+            const disabled =
+              !!option &&
+              studioExtras.some((item) => item.id !== option.id && addons.includes(item.id) && conflicts(item, option));
+            return (
+              <div key={addon.id}>
+                <button
+                  disabled={disabled}
+                  aria-pressed={addons.includes(addon.id)}
+                  onClick={() =>
+                    setAddons((a) => (a.includes(addon.id) ? a.filter((id) => id !== addon.id) : [...a, addon.id]))
+                  }
+                  className={
+                    choice + " disabled:opacity-40 " + (addons.includes(addon.id) ? selectedChoice : defaultChoice)
+                  }
+                >
+                  <span>
+                    <span className="block">{addon.name}</span>
+                    <span className="mt-1 block text-xs opacity-70">{addon.description}</span>
+                  </span>
+                  <span className="text-sm">{addon.quote ? "Quote" : "From " + money(addon.price)}</span>
+                </button>
+                {addon.quote && addons.includes(addon.id) && (
+                  <Field label="Quoted price (€)">
+                    <input
+                      type="number"
+                      min="0"
+                      value={quotePrices[addon.id] ?? ""}
+                      onChange={(e) => setQuotePrices({ ...quotePrices, [addon.id]: e.target.value })}
+                      className={control}
+                    />
+                  </Field>
+                )}
+              </div>
+            );
+          })}
+          <button
+            onClick={() => {
+              setCustomAddon(!customAddon);
+              if (customAddon) setAddons((a) => a.filter((id) => id !== "custom"));
+            }}
+            className="w-full border border-dashed border-[#555] px-5 py-4 text-left text-[#aaa]"
+          >
+            + Custom add-on
+          </button>
+          {customAddon && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Add-on name">
+                <input
+                  value={addonName}
+                  onChange={(e) => {
+                    setAddonName(e.target.value);
+                    setAddons((a) =>
+                      e.target.value.trim() && addonPrice !== ""
+                        ? [...a.filter((id) => id !== "custom"), "custom"]
+                        : a.filter((id) => id !== "custom"),
+                    );
+                  }}
+                  className={control}
+                />
+              </Field>
+              <Field label="Price (€)">
+                <input
+                  type="number"
+                  min="0"
+                  value={addonPrice}
+                  onChange={(e) => {
+                    setAddonPrice(e.target.value);
+                    setAddons((a) =>
+                      addonName.trim() && e.target.value !== "" && Number(e.target.value) >= 0
+                        ? [...a.filter((id) => id !== "custom"), "custom"]
+                        : a.filter((id) => id !== "custom"),
+                    );
+                  }}
+                  className={control}
+                />
+              </Field>
+              <Field label="Duration (hours)">
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  value={addonHours}
+                  onChange={(e) => setAddonHours(e.target.value)}
+                  className={control}
+                  placeholder="0"
+                />
+              </Field>
+            </div>
+          )}
+        </div>
+      )}
+      {step === 2 && (
         <div className="mt-5">
           <label className="mb-5 flex items-center gap-2 text-sm text-[#ccc]">
             <input
@@ -601,6 +704,12 @@ export function AdminBookingFlow({
                   </button>
                 </div>
               )}
+              {date && monthDays?.[date]?.status === "limited" && availableTimes?.length === 0 && (
+                <p className="mt-3 text-sm text-neutral-300">
+                  This day has some free time, but no standard slot fits the total duration. Choose another day or enter
+                  a custom time.
+                </p>
+              )}
               {manualTime && (
                 <div className="mt-3">
                   <Field label="Custom time">
@@ -617,92 +726,7 @@ export function AdminBookingFlow({
           )}
         </div>
       )}
-      {step === 2 && (
-        <div className="mt-5 space-y-2">
-          {extras.length === 0 && <p className="text-sm text-[#aaa]">No optional upgrades for this service.</p>}
-          {extras.map((addon) => {
-            const option = studioExtras.find((item) => item.id === addon.id);
-            const disabled =
-              !!option &&
-              studioExtras.some((item) => item.id !== option.id && addons.includes(item.id) && conflicts(item, option));
-            return (
-              <div key={addon.id}>
-                <button
-                  disabled={disabled}
-                  aria-pressed={addons.includes(addon.id)}
-                  onClick={() =>
-                    setAddons((a) => (a.includes(addon.id) ? a.filter((id) => id !== addon.id) : [...a, addon.id]))
-                  }
-                  className={
-                    choice + " disabled:opacity-40 " + (addons.includes(addon.id) ? selectedChoice : defaultChoice)
-                  }
-                >
-                  <span>
-                    <span className="block">{addon.name}</span>
-                    <span className="mt-1 block text-xs opacity-70">{addon.description}</span>
-                  </span>
-                  <span className="text-sm">{addon.quote ? "Quote" : "From " + money(addon.price)}</span>
-                </button>
-                {addon.quote && addons.includes(addon.id) && (
-                  <Field label="Quoted price (€)">
-                    <input
-                      type="number"
-                      min="0"
-                      value={quotePrices[addon.id] ?? ""}
-                      onChange={(e) => setQuotePrices({ ...quotePrices, [addon.id]: e.target.value })}
-                      className={control}
-                    />
-                  </Field>
-                )}
-              </div>
-            );
-          })}
-          <button
-            onClick={() => {
-              setCustomAddon(!customAddon);
-              if (customAddon) setAddons((a) => a.filter((id) => id !== "custom"));
-            }}
-            className="w-full border border-dashed border-[#555] px-5 py-4 text-left text-[#aaa]"
-          >
-            + Custom add-on
-          </button>
-          {customAddon && (
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Add-on name">
-                <input
-                  value={addonName}
-                  onChange={(e) => {
-                    setAddonName(e.target.value);
-                    setAddons((a) =>
-                      e.target.value.trim() && addonPrice !== ""
-                        ? [...a.filter((id) => id !== "custom"), "custom"]
-                        : a.filter((id) => id !== "custom"),
-                    );
-                  }}
-                  className={control}
-                />
-              </Field>
-              <Field label="Price (€)">
-                <input
-                  type="number"
-                  min="0"
-                  value={addonPrice}
-                  onChange={(e) => {
-                    setAddonPrice(e.target.value);
-                    setAddons((a) =>
-                      addonName.trim() && e.target.value !== "" && Number(e.target.value) >= 0
-                        ? [...a.filter((id) => id !== "custom"), "custom"]
-                        : a.filter((id) => id !== "custom"),
-                    );
-                  }}
-                  className={control}
-                />
-              </Field>
-            </div>
-          )}
-        </div>
-      )}
-      {connected && !historical && step >= 2 && availableTimes && !validTime && (
+      {connected && !historical && step >= 2 && time && availableTimes && !validTime && (
         <p role="alert" className="mt-3 text-sm text-red-400">
           This time is unavailable. Go back and choose another time.
         </p>
@@ -816,7 +840,7 @@ export function AdminBookingFlow({
                 />
               </Field>
             </div>
-            <Field label="Estimated hours (optional)">
+            <Field label="Total working hours override (optional)">
               <input
                 type="number"
                 min="0.016"
@@ -917,11 +941,17 @@ export function AdminBookingFlow({
               step === 0
                 ? !validService
                 : step === 1
-                  ? !validTime
-                  : !validExtras || (customAddon && !addons.includes("custom"))
+                  ? !validExtras || (customAddon && !addons.includes("custom"))
+                  : !validTime
             }
             className={actionButton + " border-white bg-white text-black"}
-            onClick={() => setStep(step + 1)}
+            onClick={() => {
+              if (step === 1 && !historical) {
+                setTime("");
+                setManualTime(false);
+              }
+              setStep(step + 1);
+            }}
           >
             Continue <ArrowRight size={15} />
           </button>

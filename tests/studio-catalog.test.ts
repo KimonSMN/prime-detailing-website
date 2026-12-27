@@ -241,6 +241,14 @@ test("testing API enforces revision, catalogue prices, quotation routing and pen
   assert.equal(adminCalendar.days?.["2090-01-09"].status, "full");
   assert.equal(adminCalendar.days?.["2090-01-08"].status, "closed");
   assert.ok(adminCalendar.days?.["2090-01-11"].times.length);
+  // A full-day service may not fit even though the day still has free time.
+  blocks = [{ start_at: "2090-01-11T06:00:00Z", minutes: 60 }];
+  const shortService = await studioMonth(serverSupabase(), "2090-01", 180, true);
+  assert.ok(shortService["2090-01-11"].times.some((slot) => slot.time === "17:00"));
+  assert.ok(!shortService["2090-01-11"].times.some((slot) => slot.time === "18:00"));
+  const longService = await studioMonth(serverSupabase(), "2090-01", 600, true);
+  assert.equal(longService["2090-01-11"].status, "limited");
+  assert.deepEqual(longService["2090-01-11"].times, []);
   const past = await studioMonth(serverSupabase(), "2000-01", null);
   assert.equal(past["2000-01-03"].status, "closed");
   blocks = [];

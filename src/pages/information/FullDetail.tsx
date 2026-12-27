@@ -23,7 +23,7 @@ const FullDetail = () => {
         {/* Header */}
         <header className="border-b border-zinc-800 pb-4 mb-4">
           <h1 className="text-3xl font-bold tracking-tight mb-2">
-            {isGreek ? "Full Interior & Exterior Detail" : "Full Interior & Exterior Detail"}
+            {isGreek ? "Πλήρες εσωτερικό και εξωτερικό detailing" : "Full Interior & Exterior Detail"}
           </h1>
         </header>
 

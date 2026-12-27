@@ -1,3 +1,5 @@
+import { trackPublicEvent } from "@/seo/tracking";
+import { PageIntro } from "@/seo/PublicContent";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -54,6 +56,7 @@ const PaintCorrectionBooking = () => {
       }
 
       setSubmitted(true);
+      trackPublicEvent("generate_lead");
     } catch (error: any) {
       toast({
         title: t("error.title"),
@@ -125,6 +128,7 @@ const PaintCorrectionBooking = () => {
 
   return (
     <section className="min-h-screen bg-secondary/20">
+      <PageIntro path="/paint-correction-booking" />
       <div className="max-w-2xl mx-auto px-4 py-20 space-y-14">
         {/* STEP 1: SERVICE SELECTION */}
         <div className="space-y-6">

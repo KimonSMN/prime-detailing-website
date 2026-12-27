@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useMemo } from "react";
-import { supabase } from "@/lib/supabaseClient";
+import { PageIntro } from "@/seo/PublicContent";
+import { useTranslation } from "react-i18next";
 import ProjectGalleryModal from "@/components/ProjectGalleryModal";
 import { groupProjects, Project } from "@/components/groupProjects";
 
@@ -15,6 +16,7 @@ const FEATURED_PROJECTS = [
 ];
 
 export default function Gallery() {
+  const { t } = useTranslation();
   const [items, setItems] = useState<ManifestItem[]>([]);
   const [activeProject, setActiveProject] = useState<Project | null>(null);
   const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE);
@@ -28,6 +30,7 @@ export default function Gallery() {
       setItems([]);
 
       try {
+        const { supabase } = await import("@/lib/supabaseClient");
         // 1. Get folders (projects)
         const { data: folders, error } = await supabase.storage
           .from("images")
@@ -60,8 +63,9 @@ export default function Gallery() {
         });
 
         // 2. Loop each folder
-        for (const folder of folders) {
-          if (!folder.name) continue;
+        for (let i = 0; i < folders.length && isMounted; i += 4) {
+          const batch = await Promise.all(folders.slice(i, i + 4).map(async (folder) => {
+          if (!folder.name) return [];
 
           const { data: files, error: filesError } = await supabase.storage
             .from("images")
@@ -69,7 +73,7 @@ export default function Gallery() {
 
           if (filesError || !files) {
             console.error("Error fetching files:", filesError);
-            continue;
+            return [];
           }
 
           // Sort images alphabetically
@@ -102,11 +106,12 @@ export default function Gallery() {
           const folderItems = mapped.filter(Boolean) as ManifestItem[];
 
           if (!isMounted || folderItems.length === 0) {
-            continue;
+            return [];
           }
 
-          // Append each folder as soon as it is ready so cards render progressively.
-          setItems((prev) => [...prev, ...folderItems]);
+          return folderItems;
+          }));
+          if (isMounted) setItems((prev) => [...prev, ...batch.flat()]);
         }
       } catch (err) {
         console.error("Gallery load error:", err);
@@ -141,10 +146,11 @@ export default function Gallery() {
   const hasMore = visibleCount < projects.length;
 
   return (
-    <section className="px-4 py-14 md:py-20 bg-background">
+    <section className="px-4 pb-14 bg-background">
+      <PageIntro path="/gallery" />
       {loading && (
         <div className="text-center text-muted-foreground">
-          Loading gallery...
+          {t("portfolio.loading", "Loading gallery…")}
         </div>
       )}
 
@@ -193,7 +199,7 @@ export default function Gallery() {
                     {project.title}
                   </h3>
                   <p className="text-sm opacity-80">
-                    {project.items.length} photos
+                    {t("portfolio.photos", { count: project.items.length, defaultValue: "{{count}} photos" })}
                   </p>
                 </div>
               </div>
@@ -229,7 +235,7 @@ export default function Gallery() {
                 transition
               "
             >
-              Load more
+              {t("portfolio.more", "Load more")}
             </button>
           </div>
         )}

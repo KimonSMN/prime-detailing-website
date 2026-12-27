@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
-import { useEffect } from "react";
+import { useLocation } from "react-router-dom";
+import { localizedPath } from "@/seo/pages";
 
 function FlagEN() {
   // Simplified UK flag (Union Jack)
@@ -33,27 +34,10 @@ export function LanguageSwitcher() {
   const { i18n } = useTranslation();
   const isEL = i18n.resolvedLanguage?.startsWith("el");
 
-  const setLang = (lng: "en" | "el") => {
-    i18n.changeLanguage(lng);
-    localStorage.setItem("i18nextLng", lng);
-    document.documentElement.lang = lng;
-
-    // Update the URL without reload
-    const url = new URL(window.location.href);
-    url.searchParams.set("lng", lng);
-    window.history.pushState({}, "", url);
-  };
-
-  useEffect(() => {
-    // Sync on back/forward: if URL lng changes, update i18n
-    const onPopState = () => {
-      const url = new URL(window.location.href);
-      const lng = (url.searchParams.get("lng") as "en" | "el") || null;
-      if (lng && i18n.resolvedLanguage !== lng) i18n.changeLanguage(lng);
-    };
-    window.addEventListener("popstate", onPopState);
-    return () => window.removeEventListener("popstate", onPopState);
-  }, [i18n]);
+  const { pathname, search, hash } = useLocation();
+  const params = new URLSearchParams(search);
+  params.delete("lng");
+  const suffix = (params.size ? "?" + params.toString() : "") + hash;
 
   return (
     <div
@@ -69,30 +53,28 @@ export function LanguageSwitcher() {
           }`}
           aria-hidden="true"
         />
-        <button
-          type="button"
-          onClick={() => setLang("en")}
+        <a
+          lang="en" hrefLang="en" href={localizedPath(pathname, "en") + suffix}
           className={`relative z-10 flex items-center gap-2 px-3 py-1.5 rounded-full transition-colors ${
             !isEL
               ? "text-secondary"
               : "text-foreground/70 hover:text-foreground"
           }`}
-          aria-pressed={!isEL}
+          aria-current={!isEL}
         >
           <FlagEN />
           <span className="text-sm font-medium">EN</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setLang("el")}
+        </a>
+        <a
+          lang="el" hrefLang="el" href={localizedPath(pathname, "el") + suffix}
           className={`relative z-10 flex items-center gap-2 px-3 py-1.5 rounded-full transition-colors ${
             isEL ? "text-secondary" : "text-foreground/70 hover:text-foreground"
           }`}
-          aria-pressed={isEL}
+          aria-current={isEL}
         >
           <FlagEL />
           <span className="text-sm font-medium">EL</span>
-        </button>
+        </a>
       </div>
     </div>
   );

@@ -1,4 +1,10 @@
 {
+  "hero.location": "Detailing in Athens",
+  "hero.headingLocal": "Car detailing",
+  "hero.headingLocation": "in Cholargos",
+  "portfolio.loading": "Loading gallery…",
+  "portfolio.photos": "{{count}} photos",
+  "portfolio.more": "Load more",
   "christmasOffer": {
     "dates": "Christmas offer · December 7–31",
     "title": "Free spray sealant with every Full Detail",
@@ -343,7 +349,7 @@
       }
     },
     "hours": {
-      "title": "Working Hours",
+      "title": "Booking window",
       "quietTitle": "Quiet Hours",
       "quietDescription": "Noisy detailing equipment is not operated during quiet hours. Your vehicle may remain with us and work will continue afterwards."
     },

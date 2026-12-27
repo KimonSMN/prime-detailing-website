@@ -1,4 +1,54 @@
 {
-	"rewrites": [{ "source": "/(.*)", "destination": "/" }],
-	"crons": [{ "path": "/api/send-booking-reminders", "schedule": "0 17 * * *" }]
+  "rewrites": [
+    {
+      "source": "/testing-services/:serviceId",
+      "destination": "/testing-services"
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/send-booking-reminders",
+      "schedule": "0 17 * * *"
+    }
+  ],
+  "cleanUrls": true,
+  "trailingSlash": false,
+  "headers": [
+    {
+      "source": "/testing-:path*",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    },
+    {
+      "source": "/admin",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    },
+    {
+      "source": "/assets/:path*",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/detailing/:path*",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=86400"
+        }
+      ]
+    }
+  ]
 }

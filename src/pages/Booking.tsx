@@ -25,7 +25,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { useSearchParams } from "react-router-dom";
 import { isChristmasOfferAvailable, isFullDetail, qualifiesForChristmasOffer } from "@/lib/christmasOffer";
 import { useTranslation } from "react-i18next";
-import { Helmet } from "react-helmet-async";
+import { PageIntro } from "@/seo/PublicContent";
+import { trackPublicEvent } from "@/seo/tracking";
 import { Checkbox } from "@/components/ui/checkbox";
 import { bookingTimeStatus, overlapsBookingHours, fitsBookingDay, getBookingStartTimes, isExtraStaffPeriod, scheduledAddonMinutes, scheduledServiceMinutes } from "@/lib/bookingDuration";
 import { cn } from "@/lib/utils";
@@ -828,6 +829,7 @@ const Booking = () => {
         serviceName: selectedService?.name ?? "",
       });
       setBookingCompleted(true);
+      trackPublicEvent("booking_submitted");
 
       toast({ title: t("booking.toast.ok.title") });
 
@@ -1042,11 +1044,7 @@ const Booking = () => {
 
   return (
     <section className="min-h-screen bg-secondary/20">
-      <Helmet>
-        <title>{t("seo.booking.title")}</title>
-        <meta name="description" content={t("seo.booking.description")} />
-      </Helmet>
-
+      <PageIntro path="/booking" />
       <div className="max-w-6xl mx-auto px-4 py-20 grid lg:grid-cols-[1fr_360px] gap-12">
         {/* MAIN FLOW */}
         <div className="space-y-14">
@@ -1310,7 +1308,7 @@ const Booking = () => {
               <div className="grid md:grid-cols-2 gap-4">
                 <div className="md:col-span-2 rounded-2xl border border-secondary/30 bg-secondary/5 p-4 text-sm">
                   <div className="font-semibold text-secondary">
-                    {t("booking.hours.title", "Working Hours")}
+                    {t("booking.hours.title", "Booking window")}
                   </div>
                   <div className="mt-1 font-medium">08:00–20:00</div>
                   <div className="mt-2 text-muted-foreground">

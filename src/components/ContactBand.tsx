@@ -42,7 +42,7 @@ export default function ContactBand() {
           <div className="flex items-center gap-3">
             <MapPinned className="h-5 w-5 text-primary" />
             <div>
-              <p className="font-medium">Kleious 39 & Aetideon 46</p>
+              <p className="font-medium">46 Aetideon</p>
               <p className="text-sm text-muted-foreground">
                 Cholargos 15561, Athens
               </p>
@@ -55,7 +55,7 @@ export default function ContactBand() {
             <div>
               <p className="font-medium">Hours</p>
               <p className="text-sm text-muted-foreground">
-                Mon–Sat: 08:00–16:00 · Sun: Closed
+                By appointment
               </p>
             </div>
           </div>

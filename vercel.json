@@ -33,6 +33,15 @@
       ]
     },
     {
+      "source": "/testing-services/:serviceId",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    },
+    {
       "source": "/assets/:path*",
       "headers": [
         {

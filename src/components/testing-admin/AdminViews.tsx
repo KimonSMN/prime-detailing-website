@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { addDays, format, parseISO } from "date-fns";
-import { ArrowRight, ChevronDown, Download, Eye, EyeOff, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowRight, ChevronDown, Download, Eye, EyeOff, Loader2, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { type AdminData, type AdminBooking, type AdminClient, type CatalogItem, type QuickCompletedEntry, type BookingVisibilityAction, type ClientArchiveAction, type ChangeCoating, type BookingStatus, bookingVehicle, bookingClientName, bookingTotalPaid, clientVehicles, makeId, money } from "@/lib/testingAdminData";
 import { control, Empty, Field, heading, Modal, panel, primary, secondary } from "./AdminUI";
@@ -423,23 +423,25 @@ function CatalogEditor({ item, type, catalog, onClose, onSave }: { item: Catalog
   </form></Modal>;
 }
 
-export function CatalogCards({ items, catalog, type, busy, onToggle, onEdit, onDelete }: {
+export function CatalogCards({ items, catalog, type, busy, pendingId, onToggle, onEdit, onDelete }: {
   items: CatalogItem[];
   catalog: CatalogItem[];
   type: CatalogItem["type"];
   busy?: boolean;
+  pendingId?: string;
   onToggle: (item: CatalogItem) => void;
   onEdit: (item: CatalogItem) => void;
   onDelete?: (item: CatalogItem) => void;
 }) {
   return <>
     <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-      {items.map((item) => <article key={item.id} className={panel + " flex flex-col p-5"}>
+      {items.map((item) => <article key={item.id} aria-busy={pendingId === item.id} className={panel + " flex flex-col p-5"}>
         <div className="flex items-start justify-between gap-3"><h2 className="text-lg font-semibold">{item.name}</h2>
           <button role="switch" aria-checked={item.enabled} aria-label={"Enable " + item.name} disabled={busy} onClick={() => onToggle(item)}
-            className={"h-6 w-11 shrink-0 rounded-full p-1 transition-colors " + (item.enabled ? "bg-green-500" : "bg-[#555]") + " disabled:opacity-60"}><span className={"block size-4 rounded-full bg-white transition-transform " + (item.enabled ? "translate-x-5" : "")} /></button>
+            className={"h-6 w-11 shrink-0 rounded-full p-1 transition-colors " + (item.enabled ? "bg-green-500" : "bg-[#555]") + " disabled:opacity-60"}>{pendingId === item.id ? <Loader2 aria-hidden="true" size={16} className="mx-auto motion-safe:animate-spin" /> : <span className={"block size-4 rounded-full bg-white transition-transform " + (item.enabled ? "translate-x-5" : "")} />}</button>
         </div>
         <p className="mt-1 text-sm text-green-400">{item.quote ? "Upon quote" : "From " + money(item.price)}</p>
+        {pendingId === item.id && <p role="status" className="mt-1 text-xs text-neutral-300">{item.enabled ? "Disabling…" : "Enabling…"}</p>}
         {!item.enabled && item.adminOnly && <p className="mt-1 text-xs text-amber-300">Disabled for clients · Admin booking</p>}
         <p className="mt-4 text-sm text-[#aaa]">{item.description}</p>
         <div className="mt-5">
@@ -450,8 +452,8 @@ export function CatalogCards({ items, catalog, type, busy, onToggle, onEdit, onD
           </div>
         </div>
         <div className="mt-auto flex justify-end gap-4 pt-5 text-sm">
-          <button onClick={() => onEdit(item)} className="flex items-center gap-1 hover:text-white"><Pencil size={14} /> Edit</button>
-          {onDelete && <button onClick={() => onDelete(item)} className="flex items-center gap-1 text-red-400"><Trash2 size={14} /> Delete</button>}
+          <button disabled={busy} onClick={() => onEdit(item)} className="flex items-center gap-1 hover:text-white"><Pencil size={14} /> Edit</button>
+          {onDelete && <button disabled={busy} onClick={() => onDelete(item)} className="flex items-center gap-1 text-red-400"><Trash2 size={14} /> Delete</button>}
         </div>
       </article>)}
     </div>

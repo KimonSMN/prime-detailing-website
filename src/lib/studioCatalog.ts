@@ -21,6 +21,7 @@ export const categorySchema = z.object({
 export const itemSchema = categorySchema.extend({
   category: id,
   surface: z.boolean().default(false),
+  archived: z.boolean().optional(),
   price: amount.nullable(),
   sizes: z.array(amount).length(3).nullable(),
   labour: range,
@@ -73,7 +74,9 @@ export function conflicts(a: Treatment, b: Treatment) {
 export function published(c: StudioCatalog) {
   const byOrder = (a: Category, b: Category) => a.order - b.order;
   const categories = c.categories.filter((g) => g.active).sort(byOrder);
-  const items = c.items.filter((t) => t.active && categories.some((g) => g.id === t.category)).sort(byOrder);
+  const items = c.items
+    .filter((t) => !t.archived && t.active && categories.some((g) => g.id === t.category))
+    .sort(byOrder);
   return {
     categories: categories.filter((g) => items.some((t) => t.category === g.id && t.mode !== "upgrade")),
     items,
@@ -87,14 +90,16 @@ export function isInspectionEnquiry(item: Treatment) {
 export function testingServiceGroups(catalog: StudioCatalog | undefined, includeDisabled = false) {
   if (!catalog) return [];
   const { items } = includeDisabled ? catalog : published(catalog);
-  const services = items.filter((item) => item.mode !== "upgrade");
+  const services = items.filter((item) => !item.archived && item.mode !== "upgrade");
   return [
     { id: "auto", items: services.filter((item) => item.category === "auto") },
     { id: "correction", items: services.filter(isInspectionEnquiry) },
   ].filter((group) => group.items.length > 0);
 }
 export function availableUpgrades(c: StudioCatalog, service: Treatment) {
-  return c.items.filter((t) => t.active && t.group && service.upgrades.includes(t.id) && !conflicts(service, t));
+  return c.items.filter(
+    (t) => !t.archived && t.active && t.group && service.upgrades.includes(t.id) && !conflicts(service, t),
+  );
 }
 export function priceFor(t: Treatment, size: Size) {
   return t.sizes ? t.sizes[sizes.indexOf(size)] : t.price;

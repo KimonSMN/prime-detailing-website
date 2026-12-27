@@ -309,6 +309,28 @@ test("testing API enforces revision, catalogue prices, quotation routing and pen
   disabled.items.find((item) => item.id === "signature-detail")!.active = true;
   assert.equal(await send({ action: "save", catalog: disabled, revision }), 200);
   assert.ok(testingServiceGroups(published(saved)).some((g) => g.items.some((item) => item.id === "signature-detail")));
+  const savedEnquiry = {
+    ...base,
+    revision,
+    requestId: crypto.randomUUID(),
+    serviceId: "signature-detail",
+    addonIds: ["glass"],
+    action: "quote",
+  };
+  assert.equal(await send(savedEnquiry), 201);
+  const deleted = structuredClone(saved);
+  for (const id of ["signature-detail", "glass"]) {
+    Object.assign(deleted.items.find((item) => item.id === id)!, { active: false, archived: true });
+  }
+  assert.equal(await send({ action: "save", catalog: deleted, revision }), 200);
+  assert.ok(!testingServiceGroups(saved, true).some((g) => g.items.some((item) => item.id === "signature-detail")));
+  assert.ok(!published(saved).items.some((item) => item.id === "glass"));
+  assert.throws(() => estimate(saved, "single", "small", ["glass"]), /Invalid upgrade/);
+  assert.equal(
+    await send({ ...appointment, requestId: savedEnquiry.requestId, action: "schedule", minutes: 180, price: 250 }),
+    201,
+  );
+  assert.equal(bookings.at(-1)?.service, "Signature Detail");
 });
 
 test("package details expand the included work without adding it to the estimate", () => {

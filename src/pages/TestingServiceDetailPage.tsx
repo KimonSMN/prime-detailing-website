@@ -52,7 +52,14 @@ export default function TestingServiceDetailPage() {
                 <strong className="text-3xl">{cost(item, size)}</strong>
                 <span>{timing(item)}</span>
               </div>
-              <Link className={pill} to={"/testing-booking?service=" + item.id + (size ? "&size=" + size : "")}>
+              <Link
+                className={pill}
+                to={
+                  item.surface && group
+                    ? "/testing-booking?" + new URLSearchParams({ category: group.id, addon: item.id })
+                    : "/testing-booking?service=" + item.id + (size ? "&size=" + size : "")
+                }
+              >
                 {t(isInspectionEnquiry(item) ? "sendEnquiry" : item.mode === "appointment" ? "book" : "quote")}
               </Link>
               <p className="text-sm leading-relaxed text-neutral-400">{t("inspection")}</p>

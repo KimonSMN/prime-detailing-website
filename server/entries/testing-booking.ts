@@ -109,9 +109,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       input = requestSchema.parse(body);
       if (input.revision !== revision) return stale();
     }
-    const legacyQuote = quote?.source === "legacy" ? quote : undefined;
-    const selection = legacyQuote ? undefined : bookingEstimate(catalog, input.serviceId, input.size, input.addonIds);
-    const serviceName = legacyQuote?.service ?? selection!.service.name;
+    const archivedSelection =
+      quote &&
+      catalog.items.some((item) => item.archived && (item.id === quote.serviceId || quote.addonIds.includes(item.id)));
+    const savedSelection = quote?.source === "legacy" || archivedSelection ? quote : undefined;
+    const selection = savedSelection
+      ? undefined
+      : bookingEstimate(catalog, input.serviceId, input.size, input.addonIds);
+    const serviceName = savedSelection?.service ?? selection!.service.name;
     if (input.action === "quote") {
       if (input.date || input.time) {
         if (!selection?.canUseCalendar || !input.date || !input.time) throw new Error("Invalid appointment");
@@ -133,8 +138,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       throw new Error("Invalid appointment");
     const slot = (await studioTimes(db, input.date, minutes, manual)).find((s) => s.time === input.time);
     if (!slot) return res.status(409).json({ error: "That time is no longer available. Please choose another." });
-    const details = legacyQuote
-      ? input.addonIds.map((id, i) => ({ id, name: legacyQuote.upgrades[i], price: 0 }))
+    const details = savedSelection
+      ? input.addonIds.map((id, i) => ({ id, name: savedSelection.upgrades[i], price: 0 }))
       : selection!.addons.map((a) => ({
           id: a.id,
           name: a.name,
@@ -154,7 +159,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       ...slot,
       estimatedMinutes: minutes,
       service: serviceName,
-      ...(selection && { studioServiceId: selection.service.id }),
+      ...(quote?.source !== "legacy" && { studioServiceId: input.serviceId }),
       vehicleSize: input.size,
       addons: input.addonIds,
       addonDetails: details,

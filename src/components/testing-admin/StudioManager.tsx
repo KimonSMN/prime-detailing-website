@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, Plus, Search } from "lucide-react";
+import { ChevronDown, ClipboardList, Image, Layers, Loader2, Plus, Search, Settings2, Tags } from "lucide-react";
 import type { CatalogItem } from "@/lib/testingAdminData";
 import { studioImage } from "@/lib/useStudio";
 import { CatalogCards } from "./AdminViews";
@@ -63,19 +63,26 @@ function EditorSection({
   title,
   description,
   initialOpen,
+  icon: Icon,
   children,
 }: {
   title: string;
   description: string;
   initialOpen?: boolean;
+  icon: typeof Settings2;
   children: ReactNode;
 }) {
   return (
-    <details open={initialOpen} className="group rounded-xl border border-neutral-700 bg-neutral-900/70">
+    <details open={initialOpen} className="group rounded-xl border border-neutral-700 bg-[#1b1b1b]">
       <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-xl px-5 py-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white [&::-webkit-details-marker]:hidden">
-        <span>
-          <span className="block font-semibold text-white">{title}</span>
-          <span className="mt-1 block text-sm text-neutral-400">{description}</span>
+        <span className="flex items-center gap-3">
+          <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-[#393939] bg-[#262626] text-neutral-300">
+            <Icon size={17} aria-hidden="true" />
+          </span>
+          <span>
+            <span className="block font-semibold text-white">{title}</span>
+            <span className="mt-1 block text-sm text-neutral-400">{description}</span>
+          </span>
         </span>
         <ChevronDown
           size={18}
@@ -170,14 +177,20 @@ function Editor({
       size="wide"
     >
       <form
-        className="space-y-4"
+        className="mt-5 space-y-4"
+        aria-busy={busy}
         onSubmit={save}
         onInvalidCapture={(event) => {
           const section = (event.target as HTMLElement).closest("details");
           if (section) section.open = true;
         }}
       >
-        <EditorSection title="Overview" description="Service names, descriptions and visibility." initialOpen>
+        <EditorSection
+          icon={Settings2}
+          title="Overview"
+          description="Service names, descriptions and visibility."
+          initialOpen
+        >
           <div className={grid}>
             <Field label="Name">
               <input className={input} name="name" required defaultValue={value.name} />
@@ -189,21 +202,21 @@ function Editor({
           <Field label="Description">
             <textarea className={input} name="description" required rows={3} defaultValue={value.description} />
           </Field>
-          <div className="flex flex-wrap gap-5 text-sm">
-            <label>
+          <div className="flex flex-wrap gap-2 border-t border-[#303030] pt-4 text-sm">
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-[#393939] px-3 py-2 has-[:checked]:bg-[#292929]">
               <input type="checkbox" name="active" defaultChecked={value.active} /> Active
             </label>
-            <label>
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-[#393939] px-3 py-2 has-[:checked]:bg-[#292929]">
               <input type="checkbox" name="featured" defaultChecked={value.featured} /> Featured
             </label>
             {item && (
-              <label>
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-[#393939] px-3 py-2 has-[:checked]:bg-[#292929]">
                 <input type="checkbox" name="surface" defaultChecked={item.surface} /> Surface treatment
               </label>
             )}
           </div>
         </EditorSection>
-        <EditorSection title="Service image" description="Choose a site preset or paste the image URL.">
+        <EditorSection icon={Image} title="Service image" description="Choose a site preset or paste the image URL.">
           <div className={grid}>
             <img
               src={studioImage(image || "full")}
@@ -230,6 +243,7 @@ function Editor({
         {item && (
           <>
             <EditorSection
+              icon={Tags}
               title="Pricing & booking"
               description="Set vehicle prices, booking availability and working time."
               initialOpen
@@ -294,12 +308,17 @@ function Editor({
                 </Field>
               </div>
             </EditorSection>
-            <EditorSection title="What’s included" description="Edit the list shown on the service page.">
+            <EditorSection
+              icon={ClipboardList}
+              title="What’s included"
+              description="Edit the list shown on the service page."
+            >
               <Field label="Inclusions · one per line · # for section headings">
                 <textarea rows={7} className={input} name="included" defaultValue={item.included} />
               </Field>
             </EditorSection>
             <EditorSection
+              icon={Layers}
               title="Compatible upgrades"
               description="Choose add-ons and control which options can be combined."
             >
@@ -336,7 +355,7 @@ function Editor({
                 </label>
                 <div className="grid max-h-72 gap-2 overflow-auto text-sm sm:grid-cols-2">
                   {catalog.items
-                    .filter((a) => a.id !== item.id && a.group)
+                    .filter((a) => !a.archived && a.id !== item.id && a.group)
                     .map((a) => (
                       <label
                         key={a.id}
@@ -368,6 +387,7 @@ function Editor({
               Cancel
             </button>
             <button className={primary} disabled={busy}>
+              {busy && <Loader2 size={16} aria-hidden="true" className="motion-safe:animate-spin" />}
               {busy ? "Saving…" : "Save changes"}
             </button>
           </div>
@@ -465,7 +485,11 @@ export default function StudioManager({ children, refresh }: { children: ReactNo
   const [legacy, setLegacy] = useState(false);
   const [type, setType] = useState<CatalogItem["type"]>("service");
   const [edit, setEdit] = useState<Edit>();
-  const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState<CatalogItem>();
+  const [deletingBusy, setDeletingBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const [pendingId, setPendingId] = useState<string>();
+  const saving = !!pendingId;
   const [saveError, setSaveError] = useState("");
   const queryClient = useQueryClient();
   const { data, isError, refetch } = useQuery({
@@ -473,15 +497,16 @@ export default function StudioManager({ children, refresh }: { children: ReactNo
     queryFn: () => adminTestingRequest<CatalogResponse>(api + "?manage=1"),
     gcTime: 0,
     retry: 1,
-    refetchOnWindowFocus: !edit && !saving,
-    refetchOnReconnect: !edit && !saving,
+    refetchOnWindowFocus: !edit && !saving && !deleting,
+    refetchOnReconnect: !edit && !saving && !deleting,
   });
   const catalog = data?.catalog;
   const core = testingServiceGroups(catalog, true).flatMap((group) => group.items);
   const upgradeIds = new Set(core.flatMap((item) => item.upgrades));
   const upgrades =
     catalog?.items.filter(
-      (item) => upgradeIds.has(item.id) || (item.mode === "upgrade" && item.category !== "signature"),
+      (item) =>
+        !item.archived && (upgradeIds.has(item.id) || (item.mode === "upgrade" && item.category !== "signature")),
     ) ?? [];
   const cardItem = (item: Treatment, cardType: CatalogItem["type"]): CatalogItem => ({
     id: item.id,
@@ -510,7 +535,7 @@ export default function StudioManager({ children, refresh }: { children: ReactNo
 
   async function toggle(item: CatalogItem) {
     if (!data || saving) return;
-    setSaving(true);
+    setPendingId(item.id);
     setSaveError("");
     try {
       await post({
@@ -527,7 +552,31 @@ export default function StudioManager({ children, refresh }: { children: ReactNo
       setSaveError(error instanceof Error ? error.message : "Could not update service availability.");
     } finally {
       await reloadCatalogue();
-      setSaving(false);
+      setPendingId(undefined);
+    }
+  }
+
+  async function deleteItem() {
+    if (!data || !deleting || deletingBusy) return;
+    setDeletingBusy(true);
+    setDeleteError("");
+    try {
+      await post({
+        action: "save",
+        revision: data.revision,
+        catalog: {
+          ...data.catalog,
+          items: data.catalog.items.map((item) =>
+            item.id === deleting.id ? { ...item, active: false, archived: true } : item,
+          ),
+        },
+      });
+      setDeleting(undefined);
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : "Could not delete the catalogue item.");
+    } finally {
+      await reloadCatalogue();
+      setDeletingBusy(false);
     }
   }
 
@@ -589,7 +638,13 @@ export default function StudioManager({ children, refresh }: { children: ReactNo
           catalog={services}
           type={type}
           busy={saving}
+          pendingId={pendingId}
           onToggle={(item) => void toggle(item)}
+          onDelete={(item) => {
+            if (saving || deletingBusy) return;
+            setDeleteError("");
+            setDeleting(item);
+          }}
           onEdit={(item) => {
             const treatment = catalog.items.find((entry) => entry.id === item.id);
             if (treatment) setEdit({ item: treatment });
@@ -614,6 +669,37 @@ export default function StudioManager({ children, refresh }: { children: ReactNo
       <button className={secondary + " mt-5"} onClick={() => setLegacy(true)}>
         Legacy catalogue
       </button>
+      {deleting && (
+        <Modal
+          title={"Delete " + deleting.name + "?"}
+          onClose={() => {
+            if (!deletingBusy) setDeleting(undefined);
+          }}
+        >
+          <p className="text-sm leading-relaxed text-neutral-300">
+            This removes the item from the CRM catalogue, Testing Services, and Testing Booking. Existing booking
+            records are preserved.
+          </p>
+          {deleteError && (
+            <p role="alert" className="mt-4 text-sm text-red-300">
+              {deleteError}
+            </p>
+          )}
+          <div className="mt-6 flex justify-end gap-3">
+            <button type="button" className={secondary} disabled={deletingBusy} onClick={() => setDeleting(undefined)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="rounded-md bg-red-700 px-4 py-2 text-sm font-medium text-white hover:bg-red-600 disabled:opacity-50"
+              disabled={deletingBusy}
+              onClick={() => void deleteItem()}
+            >
+              {deletingBusy ? "Deleting…" : "Delete item"}
+            </button>
+          </div>
+        </Modal>
+      )}
       {edit && data && (
         <Editor
           data={data}

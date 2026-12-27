@@ -102,6 +102,7 @@ var categorySchema = z.object({
 var itemSchema = categorySchema.extend({
   category: id,
   surface: z.boolean().default(false),
+  archived: z.boolean().optional(),
   price: amount.nullable(),
   sizes: z.array(amount).length(3).nullable(),
   labour: range,
@@ -143,7 +144,7 @@ function conflicts(a, b) {
 function published(c) {
   const byOrder = (a, b) => a.order - b.order;
   const categories = c.categories.filter((g) => g.active).sort(byOrder);
-  const items = c.items.filter((t) => t.active && categories.some((g) => g.id === t.category)).sort(byOrder);
+  const items = c.items.filter((t) => !t.archived && t.active && categories.some((g) => g.id === t.category)).sort(byOrder);
   return {
     categories: categories.filter((g) => items.some((t) => t.category === g.id && t.mode !== "upgrade")),
     items
@@ -153,7 +154,9 @@ function isInspectionEnquiry(item) {
   return item.category === "correction" || item.category === "ceramic";
 }
 function availableUpgrades(c, service) {
-  return c.items.filter((t) => t.active && t.group && service.upgrades.includes(t.id) && !conflicts(service, t));
+  return c.items.filter(
+    (t) => !t.archived && t.active && t.group && service.upgrades.includes(t.id) && !conflicts(service, t)
+  );
 }
 function priceFor(t, size) {
   return t.sizes ? t.sizes[sizes.indexOf(size)] : t.price;
@@ -1005,9 +1008,10 @@ async function handler2(req, res) {
       input = requestSchema.parse(body);
       if (input.revision !== revision) return stale();
     }
-    const legacyQuote = quote?.source === "legacy" ? quote : void 0;
-    const selection2 = legacyQuote ? void 0 : bookingEstimate(catalog, input.serviceId, input.size, input.addonIds);
-    const serviceName = legacyQuote?.service ?? selection2.service.name;
+    const archivedSelection = quote && catalog.items.some((item) => item.archived && (item.id === quote.serviceId || quote.addonIds.includes(item.id)));
+    const savedSelection = quote?.source === "legacy" || archivedSelection ? quote : void 0;
+    const selection2 = savedSelection ? void 0 : bookingEstimate(catalog, input.serviceId, input.size, input.addonIds);
+    const serviceName = savedSelection?.service ?? selection2.service.name;
     if (input.action === "quote") {
       if (input.date || input.time) {
         if (!selection2?.canUseCalendar || !input.date || !input.time) throw new Error("Invalid appointment");
@@ -1029,7 +1033,7 @@ async function handler2(req, res) {
       throw new Error("Invalid appointment");
     const slot = (await studioTimes(db, input.date, minutes, manual)).find((s) => s.time === input.time);
     if (!slot) return res.status(409).json({ error: "That time is no longer available. Please choose another." });
-    const details = legacyQuote ? input.addonIds.map((id2, i) => ({ id: id2, name: legacyQuote.upgrades[i], price: 0 })) : selection2.addons.map((a) => ({
+    const details = savedSelection ? input.addonIds.map((id2, i) => ({ id: id2, name: savedSelection.upgrades[i], price: 0 })) : selection2.addons.map((a) => ({
       id: a.id,
       name: a.name,
       price: (input.size ? priceFor(a, input.size) : a.sizes ? Math.min(...a.sizes) : a.price) ?? 0
@@ -1047,7 +1051,7 @@ async function handler2(req, res) {
       ...slot,
       estimatedMinutes: minutes,
       service: serviceName,
-      ...selection2 && { studioServiceId: selection2.service.id },
+      ...quote?.source !== "legacy" && { studioServiceId: input.serviceId },
       vehicleSize: input.size,
       addons: input.addonIds,
       addonDetails: details,

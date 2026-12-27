@@ -30,6 +30,15 @@ import {
 } from "@/lib/studioCatalog";
 import "@fontsource-variable/inter";
 
+const emptyDetails = {
+  first: "",
+  last: "",
+  email: "",
+  phone: "",
+  brand: "",
+  model: "",
+  notes: "",
+};
 const cardStyle =
   "w-full border px-5 py-5 text-left transition-[opacity,background-color,border-color,color] duration-300 motion-reduce:transition-none sm:px-6";
 const fieldStyle =
@@ -47,10 +56,12 @@ export default function TestingBookingPage() {
   const locale = i18n.resolvedLanguage === "el" ? el : enGB;
   const [params] = useSearchParams();
   const [id, setId] = useState(params.get("service") ?? "");
-  const groups = testingServiceGroups(catalog);
+  const groups = testingServiceGroups(catalog)
+    .map((group) => ({ ...group, items: group.items.filter((item) => !item.surface) }))
+    .filter((group) => group.items.length > 0);
   const selectedGroup = groups.find((g) => g.items.some((item) => item.id === id));
   const selected = selectedGroup?.items.find((item) => item.id === id);
-  const [group, setGroup] = useState("");
+  const [group, setGroup] = useState(params.get("category") ?? "");
   const category = selectedGroup?.id ?? group;
   const [step, setStep] = useState(0);
   const size = sizes.find((s) => s === params.get("size"));
@@ -59,15 +70,7 @@ export default function TestingBookingPage() {
   const [month, setMonth] = useState(() => startOfMonth(today));
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
-  const [details, setDetails] = useState({
-    first: "",
-    last: "",
-    email: "",
-    phone: "",
-    brand: "",
-    model: "",
-    notes: "",
-  });
+  const [details, setDetails] = useState(emptyDetails);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [complete, setComplete] = useState(false);
@@ -118,7 +121,6 @@ export default function TestingBookingPage() {
           !!details.last.trim() &&
           !!details.email.trim() &&
           !!details.phone.trim();
-  const steps = ["serviceLabel", "enhancements", "schedule", "contact"];
   const headings = ["service", "finishing", "when", "finalize"];
   function go(next: number) {
     setFailed(false);
@@ -128,10 +130,31 @@ export default function TestingBookingPage() {
       title.current?.scrollIntoView();
     });
   }
+  function goBack() {
+    if (step === 0 || busy) return;
+    if (step === 1) {
+      setIds([]);
+    } else if (step === detailsStep) {
+      setDetails(emptyDetails);
+    } else {
+      setDate("");
+      setTime("");
+    }
+    go(step - 1);
+  }
   function choose(serviceId: string, categoryId: string) {
     setGroup(categoryId);
     setId(serviceId);
-    setIds([]);
+    const requestedAddon = params.get("addon");
+    const service = groups.find((group) => group.id === categoryId)?.items.find((item) => item.id === serviceId);
+    setIds(
+      catalog &&
+        service &&
+        requestedAddon &&
+        availableUpgrades(catalog, service).some((item) => item.id === requestedAddon)
+        ? [requestedAddon]
+        : [],
+    );
     setTime("");
     setDate("");
   }
@@ -252,9 +275,6 @@ export default function TestingBookingPage() {
                   else void submit();
                 }}
               >
-                <p className="mb-3 font-mono text-sm uppercase text-[#aaa]">
-                  {t(steps[step === detailsStep ? 3 : step])}
-                </p>
                 <h2 className="mb-6 text-3xl font-medium md:text-4xl">
                   {t(headings[step === detailsStep ? 3 : step])}
                 </h2>
@@ -521,7 +541,7 @@ export default function TestingBookingPage() {
                   <button
                     type="button"
                     disabled={step === 0 || busy}
-                    onClick={() => go(step - 1)}
+                    onClick={goBack}
                     className="inline-flex min-h-12 items-center gap-2 border border-[#555] px-5 text-sm uppercase disabled:opacity-30"
                   >
                     <ArrowLeft size={16} />

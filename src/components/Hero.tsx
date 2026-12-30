@@ -46,7 +46,7 @@ const Hero = ({
             width={1600}
             height={900}
             loading="eager"
-            fetchPriority="high"
+            {...{ fetchpriority: "high" }}
             decoding="async"
           />
         </picture>
@@ -241,13 +241,6 @@ const Hero = ({
           <div className="w-1 h-3 rounded-full mt-2 animate-pulse bg-secondary"></div>
         </div>
       </div>
-
-      <noscript>
-        <div className="sr-only">
-          Prime Detailing — Kleious 39 &amp; Aetideon 46, Cholargos 15561 —
-          (+30) 693 994 9788
-        </div>
-      </noscript>
 
       {showChristmasOffer && (
         <div

@@ -1,4 +1,20 @@
 {
-	"rewrites": [{ "source": "/(.*)", "destination": "/" }],
-	"crons": [{ "path": "/api/send-booking-reminders", "schedule": "0 17 * * *" }]
+  "cleanUrls": true,
+  "trailingSlash": false,
+  "redirects": [
+    { "source": "/__seo/:lang(el|en)-home", "destination": "/?lng=:lang", "permanent": true },
+    { "source": "/__seo/:lang(el|en)-:page(services|gallery|full-detail|ultimate-detail|maintenance-wash|booking|paint-correction-booking)", "destination": "/:page?lng=:lang", "permanent": true }
+  ],
+  "rewrites": [
+    { "source": "/", "has": [{ "type": "query", "key": "lng", "value": "(?<lang>el|en)" }], "destination": "/__seo/:lang-home" },
+    { "source": "/:page(services|gallery|full-detail|ultimate-detail|maintenance-wash|booking|paint-correction-booking)", "has": [{ "type": "query", "key": "lng", "value": "(?<lang>el|en)" }], "destination": "/__seo/:lang-:page" },
+    { "source": "/testing-services/:serviceId", "destination": "/testing-services" }
+  ],
+  "headers": [
+    { "source": "/:path(admin|testing-admin|testing-home-page|testing-services|testing-booking|testing-collection)", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }] },
+    { "source": "/testing-services/:serviceId", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }] },
+    { "source": "/:path(booking|paint-correction-booking)", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, follow" }] },
+    { "source": "/assets/:path*", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] }
+  ],
+  "crons": [{ "path": "/api/send-booking-reminders", "schedule": "0 17 * * *" }]
 }

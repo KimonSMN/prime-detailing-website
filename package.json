@@ -6,12 +6,13 @@
   "scripts": {
     "prebuild": "node scripts/build-testing-admin-api.mjs && node scripts/build-booking-api.mjs",
     "build": "vite build",
-    "postbuild": "node generate-sitemap.js",
+    "postbuild": "TSX_TSCONFIG_PATH=tsconfig.app.json node --import tsx scripts/build-seo.tsx",
     "dev": "vite",
     "dev:testing": "vite --mode testing-preview --host localhost",
     "preview": "vite preview",
     "lint": "eslint .",
-    "test:workspace": "node --import tsx --test tests/*.test.ts"
+    "test:workspace": "node --import tsx --test tests/*.test.ts",
+    "test:seo": "node scripts/verify-seo.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.1",

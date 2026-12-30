@@ -25,7 +25,6 @@ import { supabase } from "@/integrations/supabase/client";
 import { useSearchParams } from "react-router-dom";
 import { isChristmasOfferAvailable, isFullDetail, qualifiesForChristmasOffer } from "@/lib/christmasOffer";
 import { useTranslation } from "react-i18next";
-import { Helmet } from "react-helmet-async";
 import { Checkbox } from "@/components/ui/checkbox";
 import { bookingTimeStatus, overlapsBookingHours, fitsBookingDay, getBookingStartTimes, isExtraStaffPeriod, scheduledAddonMinutes, scheduledServiceMinutes } from "@/lib/bookingDuration";
 import { cn } from "@/lib/utils";
@@ -1042,11 +1041,6 @@ const Booking = () => {
 
   return (
     <section className="min-h-screen bg-secondary/20">
-      <Helmet>
-        <title>{t("seo.booking.title")}</title>
-        <meta name="description" content={t("seo.booking.description")} />
-      </Helmet>
-
       <div className="max-w-6xl mx-auto px-4 py-20 grid lg:grid-cols-[1fr_360px] gap-12">
         {/* MAIN FLOW */}
         <div className="space-y-14">

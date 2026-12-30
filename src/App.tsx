@@ -10,16 +10,18 @@ import { SpeedInsights } from "@vercel/speed-insights/react";
 import { I18nextProvider } from "react-i18next";
 import { testingI18n } from "./i18n";
 import TopNavbar from "./components/TopNavbar";
-import { Hreflang } from "./components/Hreflang";
-import SiteNavigation from "./components/SiteNavigation";
+import { SiteMetadata } from "./seo/SiteMetadata";
+
 import SmoothScrollProvider from "./components/SmoothScrollProvider";
-import AdminTestingGate from "./components/AdminTestingGate";
+
 
 // Home stays eager
 import Index from "./pages/Index";
 import CoolServices from "./pages/CoolServices";
 
 // Route-split everything else
+const SiteNavigation = React.lazy(() => import("./components/SiteNavigation"));
+const AdminTestingGate = React.lazy(() => import("./components/AdminTestingGate"));
 const TestingHomePage = React.lazy(() => import("./pages/TestingHomePage"));
 const TestingServicesPage = React.lazy(() => import("./pages/TestingServicesPage"));
 const TestingServiceDetailPage = React.lazy(() => import("./pages/TestingServiceDetailPage"));
@@ -59,7 +61,7 @@ const App = () => {
 
         <BrowserRouter>
           <SmoothScrollProvider>
-          <Hreflang />
+          <SiteMetadata />
           <LegacyNavigation />
 
           {/* Keep route suspense minimal */}

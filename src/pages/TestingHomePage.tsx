@@ -124,12 +124,7 @@ export default function HomePage({
                     )}
                   >
                     <img
-                      className={cn(
-                        "absolute inset-0 h-full",
-                        index === 0
-                          ? "ml-[-19.24%] w-[119.26%] max-w-none object-fill"
-                          : "w-full object-cover",
-                      )}
+                      className="absolute inset-0 h-full w-full object-cover"
                       src={image}
                       alt=""
                       loading="lazy"

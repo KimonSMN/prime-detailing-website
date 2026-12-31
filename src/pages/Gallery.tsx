@@ -14,10 +14,11 @@ const FEATURED_PROJECTS = [
   "GLC 220d",
 ];
 
-export default function Gallery() {
+export default function Gallery({ variant = "gallery" }: { variant?: "gallery" | "collection" }) {
+  const isCollection = variant === "collection";
   const [items, setItems] = useState<ManifestItem[]>([]);
   const [activeProject, setActiveProject] = useState<Project | null>(null);
-  const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE);
+  const [visibleCount, setVisibleCount] = useState(isCollection ? 6 : INITIAL_VISIBLE);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -141,7 +142,14 @@ export default function Gallery() {
   const hasMore = visibleCount < projects.length;
 
   return (
-    <section className="px-4 py-14 md:py-20 bg-background">
+    <section className={isCollection
+      ? "mx-auto w-[91%] max-w-[1650px] pb-16 pt-6 sm:pt-8"
+      : "px-4 py-14 md:py-20 bg-background"}>
+      {isCollection && (
+        <h1 className="mb-8 border-b-2 border-white/40 pb-5 text-[clamp(3rem,4.6vw,5.5rem)] font-medium leading-[1.14] tracking-tight sm:mb-12">
+          Our<br />Work.
+        </h1>
+      )}
       {loading && (
         <div className="text-center text-muted-foreground">
           Loading gallery...
@@ -149,9 +157,35 @@ export default function Gallery() {
       )}
 
       <>
-        <div className="max-w-6xl mx-auto grid gap-6 grid-cols-1 md:grid-cols-2">
+        <div className={isCollection
+          ? "grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3"
+          : "max-w-6xl mx-auto grid gap-6 grid-cols-1 md:grid-cols-2"}>
           {visibleProjects.map((project, idx) => {
             const cover = project.items[0];
+
+            if (isCollection) {
+              return (
+                <button
+                  key={project.id}
+                  type="button"
+                  aria-label={`View ${project.title} project photos`}
+                  onClick={() => setActiveProject(project)}
+                  className="group relative block aspect-square w-full touch-manipulation overflow-hidden bg-white/5 text-left focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+                >
+                  <img
+                    src={cover.src}
+                    alt=""
+                    loading={idx < 3 ? "eager" : "lazy"}
+                    decoding="async"
+                    className="absolute inset-0 size-full object-cover"
+                  />
+                  <div className="pointer-events-none absolute inset-0 flex flex-col justify-end bg-gradient-to-t from-black via-black/40 to-transparent p-[7%] text-white opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none [@media(hover:none)]:opacity-100">
+                    <h2 className="text-xl font-bold leading-tight">{project.title}</h2>
+                    <p className="mt-1 text-xs text-white/75">{project.items.length} {project.items.length === 1 ? "photo" : "photos"}</p>
+                  </div>
+                </button>
+              );
+            }
 
             return (
               <div
@@ -213,10 +247,12 @@ export default function Gallery() {
             <button
               onClick={() =>
                 setVisibleCount((c) =>
-                  Math.min(c + LOAD_MORE_STEP, projects.length),
+                  Math.min(c + (isCollection ? 6 : LOAD_MORE_STEP), projects.length),
                 )
               }
-              className="
+              className={isCollection
+                ? "min-h-11 border border-white/35 px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-white hover:text-black focus-visible:outline focus-visible:outline-white"
+                : `
                 rounded-xl
                 border
                 border-secondary
@@ -227,7 +263,7 @@ export default function Gallery() {
                 hover:bg-secondary
                 hover:text-black
                 transition
-              "
+              `}
             >
               Load more
             </button>

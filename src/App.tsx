@@ -75,7 +75,7 @@ const App = () => {
                   <Route path="/testing-services" element={<TestingServicesPage />} />
                   <Route path="/testing-services/:serviceId" element={<TestingServiceDetailPage />} />
                   <Route path="/testing-booking" element={<TestingBookingPage />} />
-                  <Route path="/testing-collection" element={<div className="min-h-screen bg-[#0d0d0d] text-white"><SiteNavigation /><Gallery /></div>} />
+                  <Route path="/testing-collection" element={<div className="min-h-screen bg-[#0d0d0d] text-white"><SiteNavigation /><Gallery variant="collection" /></div>} />
                 </Route>
                 <Route path="/testing-admin" element={<TestingAdminPage />} />
               </Route>

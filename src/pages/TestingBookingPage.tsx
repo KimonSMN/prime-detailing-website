@@ -16,6 +16,7 @@ import {
 import { el, enGB } from "date-fns/locale";
 import { useTranslation } from "react-i18next";
 import SiteNavigation from "@/components/SiteNavigation";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useStudio } from "@/lib/useStudio";
 import { adminTestingRequest, isLocalTestingPreview, testingCatalogueRequest } from "@/lib/testingBackend";
 import { athensDateKey, getBookingStartTimes } from "@/lib/bookingDuration";
@@ -39,6 +40,8 @@ const emptyDetails = {
   model: "",
   notes: "",
 };
+const bookingLayout = "grid items-start gap-10 lg:grid-cols-[minmax(0,2.6fr)_minmax(230px,1fr)] lg:gap-[9%]";
+const skeletonTone = "bg-white/[.08] motion-reduce:animate-none";
 const cardStyle =
   "w-full border px-5 py-5 text-left transition-[opacity,background-color,border-color,color] duration-300 motion-reduce:transition-none sm:px-6";
 const fieldStyle =
@@ -107,6 +110,7 @@ export default function TestingBookingPage() {
     retry: 1,
   });
   const calendarDays = calendar.data?.days;
+  const calendarLoading = calendar.isPending;
   const slot = calendarDays?.[date]?.times.find((s) => s.time === time);
   const action = isEnquiry ? "sendEnquiry" : "submit";
   const canContinue =
@@ -252,9 +256,27 @@ export default function TestingBookingPage() {
         {isError ? (
           <p role="alert">{t("error")}</p>
         ) : !catalog ? (
-          <p role="status">{t("loading")}</p>
+          <div className={bookingLayout} aria-busy="true">
+            <span className="sr-only" role="status">{t("loading")}</span>
+            <div aria-hidden="true">
+              <Skeleton className={skeletonTone + " mb-6 h-9 w-3/5 max-w-80 rounded-none md:h-10"} />
+              <div className="grid gap-3 sm:grid-cols-2">
+                {[0, 1].map((key) => (
+                  <div key={key} className="space-y-3 border border-white/10 px-5 py-5 sm:px-6">
+                    <Skeleton className={skeletonTone + " h-6 w-3/5 rounded-none"} />
+                    <Skeleton className={skeletonTone + " h-4 w-4/5 rounded-none"} />
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div aria-hidden="true" className="w-full max-w-[410px] space-y-4 justify-self-center rounded-2xl bg-[#1b1b1b] p-5 sm:p-6 lg:justify-self-end">
+              <Skeleton className={skeletonTone + " h-3 w-20"} />
+              <Skeleton className={skeletonTone + " h-6 w-2/3"} />
+              <Skeleton className={skeletonTone + " h-4 w-1/2"} />
+            </div>
+          </div>
         ) : (
-          <div className="grid items-start gap-10 lg:grid-cols-[minmax(0,2.6fr)_minmax(230px,1fr)] lg:gap-[9%]">
+          <div className={bookingLayout}>
             {complete ? (
               <div role="status">
                 <h2 className="text-2xl">{t("received")}</h2>
@@ -404,7 +426,7 @@ export default function TestingBookingPage() {
                         ),
                       )}
                     </div>
-                    <div className="grid grid-cols-7 gap-1.5 sm:gap-2" aria-busy={calendar.isLoading}>
+                    <div className="grid grid-cols-7 gap-1.5 sm:gap-2" aria-busy={calendarLoading}>
                       {eachDayOfInterval({ start: startOfWeek(month), end: endOfWeek(month) }).map((d) => (
                         <span key={d.getDay()} className="pb-2 text-center text-xs text-[#aaa]">
                           {format(d, "EEE", { locale })}
@@ -414,18 +436,13 @@ export default function TestingBookingPage() {
                         (day) => {
                           const key = format(day, "yyyy-MM-dd");
                           const outside = day.getMonth() !== month.getMonth();
-                          if (calendar.isLoading) {
+                          if (calendarLoading) {
                             return (
-                              <div
+                              <Skeleton
                                 key={key}
                                 aria-hidden="true"
-                                className={
-                                  "grid aspect-square place-items-center rounded-lg border border-[#333] bg-[#191a1a]" +
-                                  (outside ? " invisible" : "")
-                                }
-                              >
-                                <span className="size-2 rounded-full bg-white/40 motion-safe:animate-pulse" />
-                              </div>
+                                className={skeletonTone + " aspect-square rounded-lg" + (outside ? " invisible" : "")}
+                              />
                             );
                           }
                           const closed = day.getDay() === 0 || day < today || calendarDays?.[key]?.status === "closed";
@@ -465,20 +482,30 @@ export default function TestingBookingPage() {
                         },
                       )}
                     </div>
-                    <p className="mb-3 mt-5 text-xs uppercase text-[#aaa]" role="status">
-                      {t(
-                        calendar.isError
-                          ? "failed"
-                          : !calendarDays
-                            ? "loading"
+                    {calendarLoading ? (
+                      <div className="mb-3 mt-5">
+                        <span className="sr-only" role="status">{t("loading")}</span>
+                        <Skeleton aria-hidden="true" className={skeletonTone + " h-4 w-32 rounded-none"} />
+                        <div className="mt-3 grid grid-cols-3 gap-2 sm:gap-3" aria-hidden="true">
+                          {[0, 1, 2].map((key) => (
+                            <Skeleton key={key} className={skeletonTone + " h-11 rounded-none"} />
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="mb-3 mt-5 text-xs uppercase text-[#aaa]" role="status">
+                        {t(
+                          calendar.isError
+                            ? "failed"
                             : !date
                               ? "chooseDay"
-                              : calendarDays[date]?.times.length
+                              : calendarDays?.[date]?.times.length
                                 ? "times"
                                 : "empty",
-                      )}
-                    </p>
-                    {date && (
+                        )}
+                      </p>
+                    )}
+                    {date && !calendarLoading && (
                       <div className="grid grid-cols-3 gap-2 sm:gap-3">
                         {getBookingStartTimes(date).map((start) => {
                           const available = calendarDays?.[date]?.times.some((s) => s.time === start);
@@ -556,8 +583,17 @@ export default function TestingBookingPage() {
                     type="submit"
                     className="inline-flex min-h-12 items-center gap-2 bg-white px-6 text-sm uppercase text-black disabled:opacity-40"
                   >
-                    {t(busy ? "sending" : step === detailsStep ? action : "next")}
-                    <ArrowRight size={16} />
+                    {busy ? (
+                      <>
+                        <span className="sr-only" role="status">{t("sending")}</span>
+                        <Skeleton aria-hidden="true" className="h-4 w-24 rounded-none bg-black/35 motion-reduce:animate-none" />
+                      </>
+                    ) : (
+                      <>
+                        {t(step === detailsStep ? action : "next")}
+                        <ArrowRight size={16} />
+                      </>
+                    )}
                   </button>
                 </div>
               </form>

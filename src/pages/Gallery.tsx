@@ -1,10 +1,12 @@
 import React, { useEffect, useState, useMemo } from "react";
 import { supabase } from "@/lib/supabaseClient";
+import { Skeleton } from "@/components/ui/skeleton";
 import ProjectGalleryModal from "@/components/ProjectGalleryModal";
 import { groupProjects, Project } from "@/components/groupProjects";
 
 const INITIAL_VISIBLE = 4;
 const LOAD_MORE_STEP = 4;
+const COLLECTION_PAGE_SIZE = 6;
 
 // List the 4 projects you want to feature first (use folder names)
 const FEATURED_PROJECTS = [
@@ -18,7 +20,7 @@ export default function Gallery({ variant = "gallery" }: { variant?: "gallery" |
   const isCollection = variant === "collection";
   const [items, setItems] = useState<ManifestItem[]>([]);
   const [activeProject, setActiveProject] = useState<Project | null>(null);
-  const [visibleCount, setVisibleCount] = useState(isCollection ? 6 : INITIAL_VISIBLE);
+  const [visibleCount, setVisibleCount] = useState(isCollection ? COLLECTION_PAGE_SIZE : INITIAL_VISIBLE);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -140,6 +142,7 @@ export default function Gallery({ variant = "gallery" }: { variant?: "gallery" |
 
   const visibleProjects = projects.slice(0, visibleCount);
   const hasMore = visibleCount < projects.length;
+  const skeletonCount = isCollection && loading ? visibleCount - visibleProjects.length : 0;
 
   return (
     <section className={isCollection
@@ -150,7 +153,7 @@ export default function Gallery({ variant = "gallery" }: { variant?: "gallery" |
           Our<br />Work.
         </h1>
       )}
-      {loading && (
+      {loading && !isCollection && (
         <div className="text-center text-muted-foreground">
           Loading gallery...
         </div>
@@ -159,7 +162,8 @@ export default function Gallery({ variant = "gallery" }: { variant?: "gallery" |
       <>
         <div className={isCollection
           ? "grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3"
-          : "max-w-6xl mx-auto grid gap-6 grid-cols-1 md:grid-cols-2"}>
+          : "max-w-6xl mx-auto grid gap-6 grid-cols-1 md:grid-cols-2"}
+          aria-busy={skeletonCount > 0 || undefined}>
           {visibleProjects.map((project, idx) => {
             const cover = project.items[0];
 
@@ -233,6 +237,13 @@ export default function Gallery({ variant = "gallery" }: { variant?: "gallery" |
               </div>
             );
           })}
+          {Array.from({ length: skeletonCount }, (_, index) => (
+            <Skeleton
+              key={index}
+              aria-hidden="true"
+              className="aspect-square rounded-none bg-white/[.07] motion-reduce:animate-none"
+            />
+          ))}
         </div>
 
         {!loading && projects.length === 0 && (
@@ -247,7 +258,7 @@ export default function Gallery({ variant = "gallery" }: { variant?: "gallery" |
             <button
               onClick={() =>
                 setVisibleCount((c) =>
-                  Math.min(c + (isCollection ? 6 : LOAD_MORE_STEP), projects.length),
+                  Math.min(c + (isCollection ? COLLECTION_PAGE_SIZE : LOAD_MORE_STEP), projects.length),
                 )
               }
               className={isCollection

@@ -4,6 +4,7 @@ import { zonedTimeToUtc } from "date-fns-tz";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useSmoothScroll } from "@/components/SmoothScrollProvider";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Popover,
@@ -15,6 +16,7 @@ import { useToast } from "@/hooks/use-toast";
 import {
   Calendar as CalendarIcon,
   Check,
+  ChevronDown,
   Droplets,
   Shield,
   Crown,
@@ -153,7 +155,9 @@ function isValidEmail(value: string) {
 
 const Booking = ({ preview = false }: { preview?: boolean }) => {
   const [previewStep, setPreviewStep] = useState(1);
+  const [previewSummaryOpen, setPreviewSummaryOpen] = useState(false);
   const previewHeading = useRef<HTMLDivElement>(null);
+  const scroll = useSmoothScroll();
   const [searchParams] = useSearchParams();
   const preselectFullDetail = searchParams.get("service") === "full-detail";
   const { t, i18n } = useTranslation();
@@ -946,7 +950,11 @@ const Booking = ({ preview = false }: { preview?: boolean }) => {
     : ["Service", "Add-ons", "Date & time", "Vehicle", "Contact"];
   function openPreviewStep(next: number) {
     setPreviewStep(next);
-    requestAnimationFrame(() => previewHeading.current?.focus());
+    requestAnimationFrame(() => {
+      previewHeading.current?.focus({ preventScroll: true });
+      if (scroll?.current) scroll.current.scrollTo(0, { immediate: true });
+      else window.scrollTo(0, 0);
+    });
   }
 
   const totalMinutes = totalSelectedMinutes;
@@ -1070,27 +1078,31 @@ const Booking = ({ preview = false }: { preview?: boolean }) => {
   return (
     <section className="min-h-screen bg-secondary/20">
       <div className={preview
-        ? "mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-12"
+        ? "mx-auto max-w-6xl px-3 py-5 min-[375px]:px-4 sm:px-6 sm:py-12"
         : "max-w-6xl mx-auto px-4 py-20 grid lg:grid-cols-[1fr_360px] gap-12"}>
         {preview && (
-          <header className="mb-6 sm:mb-8">
-            <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">
+          <header className="mb-4 sm:mb-8">
+            <h1 className="text-3xl font-semibold tracking-tight sm:text-5xl">
               {greek ? "Κλείστε το ραντεβού σας" : "Book your detail"}
             </h1>
             <p className="mt-2 text-sm text-muted-foreground">
               {greek ? "Δοκιμαστική σελίδα. Δεν γίνεται κράτηση." : "Preview only. No appointment will be booked."}
             </p>
-            <nav aria-label={greek ? "Βήματα κράτησης" : "Booking steps"} className="mt-6">
+            <nav aria-label={greek ? "Βήματα κράτησης" : "Booking steps"} className="mt-4 sm:mt-6">
+              <p className="mb-1 text-xs font-medium text-muted-foreground sm:hidden">
+                {greek ? "Βήμα" : "Step"} {currentStep}/{stepNames.length} · {stepNames[currentStep - 1]}
+              </p>
               <ol className="grid grid-cols-5 gap-1 border-b border-border sm:gap-3">
                 {stepNames.map((name, index) => {
                   const number = index + 1;
                   return <li key={name}>
                     <button type="button" aria-current={number === currentStep ? "step" : undefined}
+                      aria-label={name}
                       disabled={number > latestStep} onClick={() => openPreviewStep(number)}
-                      className={cn("flex w-full flex-col items-center gap-2 border-b-2 px-1 pb-3 text-center text-[11px] leading-tight sm:flex-row sm:text-left sm:text-sm",
+                      className={cn("flex min-h-11 w-full items-center justify-center gap-2 border-b-2 px-1 text-sm leading-tight sm:justify-start sm:pb-3 sm:text-left",
                         number === currentStep ? "border-secondary font-semibold text-foreground" : "border-transparent text-muted-foreground disabled:opacity-55")}>
                       <span className={cn("grid size-6 shrink-0 place-items-center rounded-full border", number === currentStep && "border-secondary bg-secondary/15 text-secondary")}>{number}</span>
-                      {name}
+                      <span className="hidden sm:inline">{name}</span>
                     </button>
                   </li>;
                 })}
@@ -1100,7 +1112,7 @@ const Booking = ({ preview = false }: { preview?: boolean }) => {
         )}
         <div className={preview ? "grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start" : "contents"}>
         {/* MAIN FLOW */}
-        <div className={preview ? "rounded-2xl border bg-card p-4 sm:p-7" : "space-y-14"} ref={preview ? previewHeading : undefined} tabIndex={preview ? -1 : undefined}>
+        <div className={preview ? "min-w-0 scroll-mt-20 rounded-2xl border bg-card p-3.5 outline-none sm:p-7" : "space-y-14"} ref={preview ? previewHeading : undefined} tabIndex={preview ? -1 : undefined}>
           {/* STEP 1 */}
           {(!preview || currentStep === 1) && <div className="space-y-6">
             <StepHeader
@@ -1579,8 +1591,12 @@ const Booking = ({ preview = false }: { preview?: boolean }) => {
               />
 
               <div className="space-y-3">
+                {preview && <label htmlFor="preview-vehicle" className="block text-sm font-medium">
+                  {greek ? "Μάρκα και μοντέλο" : "Make and model"}
+                </label>}
                 <Input
-                  placeholder={t("booking.ph.vehicleName")}
+                  id={preview ? "preview-vehicle" : undefined}
+                  placeholder={preview ? (greek ? "π.χ. VW Golf" : "e.g. VW Golf") : t("booking.ph.vehicleName")}
                   value={formData.vehicleName}
                   onChange={(e) =>
                     setFormData((p) => ({
@@ -1589,15 +1605,16 @@ const Booking = ({ preview = false }: { preview?: boolean }) => {
                       vehicleInfo: e.target.value,
                     }))
                   }
-                  className="border-secondary/20 focus-visible:ring-secondary/30"
+                  className={cn("border-secondary/20 focus-visible:ring-secondary/30", preview && "min-h-11 text-base")}
                 />
                 <Textarea
-                  placeholder={t("booking.ph.notes")}
+                  placeholder={preview ? (greek ? "Σημειώσεις (προαιρετικό)" : "Notes (optional)") : t("booking.ph.notes")}
+                  aria-label={preview ? (greek ? "Σημειώσεις (προαιρετικό)" : "Notes (optional)") : undefined}
                   value={formData.notes}
                   onChange={(e) =>
                     setFormData((p) => ({ ...p, notes: e.target.value }))
                   }
-                  className="min-h-[110px] border-secondary/20 focus-visible:ring-secondary/30"
+                  className={cn("border-secondary/20 focus-visible:ring-secondary/30", preview ? "min-h-20 text-base sm:min-h-[110px]" : "min-h-[110px]")}
                 />
               </div>
             </div>
@@ -1620,7 +1637,7 @@ const Booking = ({ preview = false }: { preview?: boolean }) => {
                   onChange={(e) =>
                     setFormData((p) => ({ ...p, name: e.target.value }))
                   }
-                  className="border-secondary/20 focus-visible:ring-secondary/30"
+                  className={cn("border-secondary/20 focus-visible:ring-secondary/30", preview && "min-h-11 text-base")}
                 />
                 <Input
                   placeholder={t("booking.ph.phone")}
@@ -1628,7 +1645,7 @@ const Booking = ({ preview = false }: { preview?: boolean }) => {
                   onChange={(e) =>
                     setFormData((p) => ({ ...p, phone: e.target.value }))
                   }
-                  className="border-secondary/20 focus-visible:ring-secondary/30"
+                  className={cn("border-secondary/20 focus-visible:ring-secondary/30", preview && "min-h-11 text-base")}
                 />
                 <Input
                   placeholder={t("booking.ph.email")}
@@ -1636,7 +1653,7 @@ const Booking = ({ preview = false }: { preview?: boolean }) => {
                   onChange={(e) =>
                     setFormData((p) => ({ ...p, email: e.target.value }))
                   }
-                  className="border-secondary/20 focus-visible:ring-secondary/30"
+                  className={cn("border-secondary/20 focus-visible:ring-secondary/30", preview && "min-h-11 text-base")}
                 />
 
                 <Button
@@ -1664,12 +1681,12 @@ const Booking = ({ preview = false }: { preview?: boolean }) => {
           )}
           {preview && currentStep < 5 && (
             <div className="mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5">
-              {currentStep > 1 ? <Button type="button" variant="outline" onClick={() => openPreviewStep(currentStep - 1)}>
+              {currentStep > 1 ? <Button type="button" variant="outline" className="min-h-11" onClick={() => openPreviewStep(currentStep - 1)}>
                 {greek ? "Πίσω" : "Back"}
               </Button> : <span />}
               <Button type="button" disabled={currentStep === 3 ? !step3Done : currentStep === 4 ? !step5Done : !step1Done}
                 onClick={() => openPreviewStep(currentStep + 1)}
-                className="bg-secondary text-black hover:bg-secondary-hover">
+                className="min-h-11 bg-secondary text-black hover:bg-secondary-hover">
                 {greek ? "Συνέχεια" : currentStep === 2 && selectedAddonIds.size === 0 ? "Skip add-ons" : "Continue"}
               </Button>
             </div>
@@ -1679,8 +1696,19 @@ const Booking = ({ preview = false }: { preview?: boolean }) => {
         {/* SUMMARY */}
         {selectedService && (
           <aside className={cn("h-fit rounded-2xl border bg-card overflow-hidden", preview ? "lg:sticky lg:top-24" : "sticky top-24")}>
-            <div className="p-6 border-b">
-              <div className="flex items-center justify-between gap-3">
+            {preview && (
+              <button type="button" aria-expanded={previewSummaryOpen} aria-controls="preview-summary-details"
+                className="flex min-h-12 w-full items-center gap-3 px-4 py-3 text-left text-sm lg:hidden"
+                onClick={() => setPreviewSummaryOpen((open) => !open)}>
+                <span className="font-semibold">{t("booking.summary.title")}</span>
+                <span className="ml-auto font-medium text-secondary">{formatEuro(totalPrice)}</span>
+                <ChevronDown size={16} aria-hidden="true" className={cn(previewSummaryOpen && "rotate-180")} />
+              </button>
+            )}
+            <div id={preview ? "preview-summary-details" : undefined}
+              className={preview ? cn("lg:block", !previewSummaryOpen && "hidden") : "contents"}>
+            <div className={preview ? "border-b p-4 lg:p-6" : "p-6 border-b"}>
+              <div className={cn("items-center justify-between gap-3", preview ? "hidden lg:flex" : "flex")}>
                 <h3 className="font-semibold">{t("booking.summary.title")}</h3>
                 <div className="text-xs px-2 py-1 rounded-full border border-secondary/40 text-secondary">
                   {formatEuro(totalPrice)}
@@ -1733,7 +1761,7 @@ const Booking = ({ preview = false }: { preview?: boolean }) => {
               </div>
             </div>
 
-            <div className="p-6 space-y-3 text-sm">
+            <div className={cn("space-y-3 text-sm", preview ? "p-4 lg:p-6" : "p-6")}>
               <div className="flex items-start justify-between gap-3">
                 <span className="text-muted-foreground">
                   {t("booking.summary.dateTime")}
@@ -1781,6 +1809,7 @@ const Booking = ({ preview = false }: { preview?: boolean }) => {
                   </div>
                 </div>
               </div>}
+            </div>
             </div>
           </aside>
         )}

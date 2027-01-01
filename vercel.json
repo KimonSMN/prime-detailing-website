@@ -11,7 +11,7 @@
     { "source": "/testing-services/:serviceId", "destination": "/testing-services" }
   ],
   "headers": [
-    { "source": "/:path(admin|testing-admin|testing-home-page|testing-services|testing-booking|testing-collection)", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }] },
+    { "source": "/:path(admin|testing-admin|testing-home-page|testing-services|testing-booking|testing-collection|old-booking-test)", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }] },
     { "source": "/testing-services/:serviceId", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }] },
     { "source": "/:path(booking|paint-correction-booking)", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, follow" }] },
     { "source": "/assets/:path*", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] }

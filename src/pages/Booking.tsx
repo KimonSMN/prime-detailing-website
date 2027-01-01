@@ -3,6 +3,7 @@ import { format } from "date-fns";
 import { zonedTimeToUtc } from "date-fns-tz";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Popover,
@@ -150,7 +151,9 @@ function isValidEmail(value: string) {
 
 /* ============================ Component ============================ */
 
-const Booking = () => {
+const Booking = ({ preview = false }: { preview?: boolean }) => {
+  const [previewStep, setPreviewStep] = useState(1);
+  const previewHeading = useRef<HTMLDivElement>(null);
   const [searchParams] = useSearchParams();
   const preselectFullDetail = searchParams.get("service") === "full-detail";
   const { t, i18n } = useTranslation();
@@ -164,6 +167,7 @@ const Booking = () => {
     serviceName: string;
   } | null>(null);
 
+  const [servicesLoading, setServicesLoading] = useState(true);
   const [services, setServices] = useState<ServiceRow[]>([]);
   const [addons, setAddons] = useState<AddonRow[]>([]);
   const [selectedAddonIds, setSelectedAddonIds] = useState<Set<string>>(
@@ -572,6 +576,7 @@ const Booking = () => {
         .eq("active", true)
         .order("name");
 
+      setServicesLoading(false);
       if (error) {
         toast({
           title: t("booking.toast.servicesFailTitle", "Couldn’t load services"),
@@ -787,6 +792,12 @@ const Booking = () => {
       return;
     }
 
+    if (preview) {
+      setConfirmedBooking({ name, date, time, serviceName: selectedService?.name ?? "" });
+      setBookingCompleted(true);
+      return;
+    }
+
     setLoading(true);
     try {
       const res = await fetch("/api/book", {
@@ -927,6 +938,17 @@ const Booking = () => {
     !!formData.date &&
     !!formData.time;
 
+  const greek = i18n.language?.startsWith("el");
+  const latestStep = step5Done ? 5 : step3Done ? 4 : step1Done ? 3 : 1;
+  const currentStep = Math.min(previewStep, latestStep);
+  const stepNames = greek
+    ? ["Υπηρεσία", "Πρόσθετα", "Ραντεβού", "Όχημα", "Επικοινωνία"]
+    : ["Service", "Add-ons", "Date & time", "Vehicle", "Contact"];
+  function openPreviewStep(next: number) {
+    setPreviewStep(next);
+    requestAnimationFrame(() => previewHeading.current?.focus());
+  }
+
   const totalMinutes = totalSelectedMinutes;
   const totalPrice = totalSelectedPrice;
 
@@ -940,7 +962,12 @@ const Booking = () => {
     title: string;
     done: boolean;
     hint?: string;
-  }) => (
+  }) => preview ? (
+    <div>
+      <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h2>
+      {hint && <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{hint}</p>}
+    </div>
+  ) : (
     <div className="flex items-start justify-between gap-4">
       <div className="flex items-start gap-3">
         <div
@@ -980,11 +1007,11 @@ const Booking = () => {
           </div>
 
           <h1 className="text-3xl font-semibold tracking-tight">
-            {t("afterBooking.title", "Appointment booked")}
+            {preview ? (greek ? "Η δοκιμή ολοκληρώθηκε" : "Preview complete") : t("afterBooking.title", "Appointment booked")}
           </h1>
 
           <p className="mt-3 text-muted-foreground">
-            {t(
+            {preview ? (greek ? "Δεν υποβλήθηκε αίτημα κράτησης." : "No booking request was submitted.") : t(
               "afterBooking.subtitle",
               "Your booking request has been submitted successfully.",
             )}
@@ -1029,9 +1056,10 @@ const Booking = () => {
             onClick={() => {
               setConfirmedBooking(null);
               setBookingCompleted(false);
+              if (preview) setPreviewStep(1);
             }}
           >
-            {t("afterBooking.bookAnother", "Book another appointment")}
+            {preview ? (greek ? "Επιστροφή στην αρχή" : "Back to the start") : t("afterBooking.bookAnother", "Book another appointment")}
           </Button>
         </div>
       </div>
@@ -1041,11 +1069,40 @@ const Booking = () => {
 
   return (
     <section className="min-h-screen bg-secondary/20">
-      <div className="max-w-6xl mx-auto px-4 py-20 grid lg:grid-cols-[1fr_360px] gap-12">
+      <div className={preview
+        ? "mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-12"
+        : "max-w-6xl mx-auto px-4 py-20 grid lg:grid-cols-[1fr_360px] gap-12"}>
+        {preview && (
+          <header className="mb-6 sm:mb-8">
+            <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">
+              {greek ? "Κλείστε το ραντεβού σας" : "Book your detail"}
+            </h1>
+            <p className="mt-2 text-sm text-muted-foreground">
+              {greek ? "Δοκιμαστική σελίδα. Δεν γίνεται κράτηση." : "Preview only. No appointment will be booked."}
+            </p>
+            <nav aria-label={greek ? "Βήματα κράτησης" : "Booking steps"} className="mt-6">
+              <ol className="grid grid-cols-5 gap-1 border-b border-border sm:gap-3">
+                {stepNames.map((name, index) => {
+                  const number = index + 1;
+                  return <li key={name}>
+                    <button type="button" aria-current={number === currentStep ? "step" : undefined}
+                      disabled={number > latestStep} onClick={() => openPreviewStep(number)}
+                      className={cn("flex w-full flex-col items-center gap-2 border-b-2 px-1 pb-3 text-center text-[11px] leading-tight sm:flex-row sm:text-left sm:text-sm",
+                        number === currentStep ? "border-secondary font-semibold text-foreground" : "border-transparent text-muted-foreground disabled:opacity-55")}>
+                      <span className={cn("grid size-6 shrink-0 place-items-center rounded-full border", number === currentStep && "border-secondary bg-secondary/15 text-secondary")}>{number}</span>
+                      {name}
+                    </button>
+                  </li>;
+                })}
+              </ol>
+            </nav>
+          </header>
+        )}
+        <div className={preview ? "grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start" : "contents"}>
         {/* MAIN FLOW */}
-        <div className="space-y-14">
+        <div className={preview ? "rounded-2xl border bg-card p-4 sm:p-7" : "space-y-14"} ref={preview ? previewHeading : undefined} tabIndex={preview ? -1 : undefined}>
           {/* STEP 1 */}
-          <div className="space-y-6">
+          {(!preview || currentStep === 1) && <div className="space-y-6">
             <StepHeader
               num={1}
               title={t("booking.steps.package.title")}
@@ -1053,7 +1110,10 @@ const Booking = () => {
               hint={t("booking.steps.package.hint")}
             />
 
-            <div className="grid md:grid-cols-2 gap-4">
+            <div className="grid md:grid-cols-2 gap-4" aria-busy={preview && servicesLoading || undefined}>
+              {preview && servicesLoading && [0, 1, 2, 3].map((key) => (
+                <Skeleton key={key} aria-hidden="true" className="h-[88px] rounded-2xl bg-secondary/10 motion-reduce:animate-none" />
+              ))}
               {sortedServices.map((s) => {
                 const active = s.id === formData.serviceId;
                 const isPriceOnArrangementService =
@@ -1088,10 +1148,10 @@ const Booking = () => {
                 );
               })}
             </div>
-          </div>
+          </div>}
 
           {/* STEP 2 */}
-          {step1Done && (
+          {step1Done && (!preview || currentStep === 2) && (
             <div className="space-y-6">
               <StepHeader
                 num={2}
@@ -1292,7 +1352,7 @@ const Booking = () => {
           )}
 
           {/* STEP 3 */}
-          {step1Done && step2Done && (
+          {step1Done && step2Done && (!preview || currentStep === 3) && (
             <div className="space-y-6">
               <StepHeader
                 num={3}
@@ -1509,7 +1569,7 @@ const Booking = () => {
           )}
 
           {/* STEP 4 */}
-          {step4Done && (
+          {step4Done && (!preview || currentStep === 4) && (
             <div className="space-y-6">
               <StepHeader
                 num={4}
@@ -1544,7 +1604,7 @@ const Booking = () => {
           )}
 
           {/* STEP 5 */}
-          {step5Done && (
+          {step5Done && (!preview || currentStep === 5) && (
             <div className="space-y-6">
               <StepHeader
                 num={5}
@@ -1589,7 +1649,7 @@ const Booking = () => {
                   disabled={loading || !canSubmit}
                   onClick={(e) => void handleSubmit(e)}
                 >
-                  {loading
+                  {preview ? (greek ? "Ολοκλήρωση δοκιμής" : "Finish preview") : loading
                     ? t("booking.btn.submitting")
                     : t("booking.btn.submit")}
                 </Button>
@@ -1602,11 +1662,23 @@ const Booking = () => {
               </div>
             </div>
           )}
+          {preview && currentStep < 5 && (
+            <div className="mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5">
+              {currentStep > 1 ? <Button type="button" variant="outline" onClick={() => openPreviewStep(currentStep - 1)}>
+                {greek ? "Πίσω" : "Back"}
+              </Button> : <span />}
+              <Button type="button" disabled={currentStep === 3 ? !step3Done : currentStep === 4 ? !step5Done : !step1Done}
+                onClick={() => openPreviewStep(currentStep + 1)}
+                className="bg-secondary text-black hover:bg-secondary-hover">
+                {greek ? "Συνέχεια" : currentStep === 2 && selectedAddonIds.size === 0 ? "Skip add-ons" : "Continue"}
+              </Button>
+            </div>
+          )}
         </div>
 
         {/* SUMMARY */}
         {selectedService && (
-          <aside className="sticky top-24 h-fit rounded-2xl border bg-card overflow-hidden">
+          <aside className={cn("h-fit rounded-2xl border bg-card overflow-hidden", preview ? "lg:sticky lg:top-24" : "sticky top-24")}>
             <div className="p-6 border-b">
               <div className="flex items-center justify-between gap-3">
                 <h3 className="font-semibold">{t("booking.summary.title")}</h3>
@@ -1684,7 +1756,7 @@ const Booking = () => {
                 </span>
               </div>
 
-              {formData.notes && (
+              {!preview && formData.notes && (
                 <div className="pt-2">
                   <div className="text-muted-foreground mb-1">
                     {t("booking.summary.notes")}
@@ -1695,7 +1767,7 @@ const Booking = () => {
                 </div>
               )}
 
-              <div className="pt-2">
+              {!preview && <div className="pt-2">
                 <div className="text-muted-foreground mb-1">
                   {t("booking.summary.contact")}
                 </div>
@@ -1708,10 +1780,11 @@ const Booking = () => {
                     {formData.email || "—"}
                   </div>
                 </div>
-              </div>
+              </div>}
             </div>
           </aside>
         )}
+        </div>
       </div>
     </section>
   );

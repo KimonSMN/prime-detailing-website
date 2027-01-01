@@ -38,7 +38,7 @@ for (const value of urls) {
   const bare = await dist(name === "home" ? "index.html" : name + ".html");
   assert.ok(bare.includes(`rel="canonical" href="${site + pathname}?lng=el"`));
 }
-for (const page of ["admin", "testing-admin", "testing-home-page", "testing-services", "testing-booking", "testing-collection", "404", "booking", "paint-correction-booking"]) {
+for (const page of ["admin", "testing-admin", "testing-home-page", "testing-services", "testing-booking", "testing-collection", "old-booking-test", "404", "booking", "paint-correction-booking"]) {
   const html = await dist(page + ".html");
   assert.ok(html.includes('name="robots" content="noindex,'), page);
   assert.ok(!html.includes('rel="canonical"'), page);
@@ -47,4 +47,4 @@ for (const page of ["admin", "testing-admin", "testing-home-page", "testing-serv
 assert.ok(!config.rewrites.some(rule => rule.source === "/(.*)"));
 assert.ok(config.rewrites.some(rule => rule.source === "/testing-services/:serviceId"));
 assert.ok((await dist("robots.txt")).includes("Sitemap: " + site + "/sitemap.xml"));
-console.log("Verified 12 localized indexable documents, sitemap reciprocity, metadata, JSON-LD and nine noindex shells.");
+console.log("Verified 12 localized indexable documents, sitemap reciprocity, metadata, JSON-LD and ten noindex shells.");

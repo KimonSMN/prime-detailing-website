@@ -43,7 +43,7 @@ export const pages: Record<string, Page> = {
   },
 };
 
-export const privatePaths = ["/admin", "/testing-admin", "/testing-home-page", "/testing-services", "/testing-booking", "/testing-collection"];
+export const privatePaths = ["/admin", "/testing-admin", "/testing-home-page", "/testing-services", "/testing-booking", "/testing-collection", "/old-booking-test"];
 export const publicPaths = Object.keys(pages);
 export const indexablePaths = publicPaths.filter(path => !pages[path].transactional);
 export const localeUrl = (path: string, lang: Language) => SITE + path + "?lng=" + lang;

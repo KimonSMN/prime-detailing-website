@@ -81,6 +81,7 @@ const App = () => {
               </Route>
               <Route path="/admin" element={<AdminBookings />} />
               <Route path="/booking" element={<Booking />} />
+              <Route path="/old-booking-test" element={<Booking preview />} />
               <Route path="/gallery" element={<Gallery />} />
               <Route path="/services" element={<Services />} />
               {/* <Route path="/services-cool" element={<CoolServices />} /> */}
